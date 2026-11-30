@@ -85,6 +85,7 @@ class Fn:
         self.g, self.start, self.ins = g, start, ins
         self.lo, self.hi = ins[0][0], ins[-1][0] + 16
         self.labels, self.unimpl = set(), collections.Counter()
+        self.swtargets = {}
 
     # --- constantes y direcciones -------------------------------------------------
     def const(self, s, addr, nxt):
@@ -244,6 +245,7 @@ class Fn:
                     if v is None or not (self.lo <= v < self.hi) or len(cases) > 4096: break
                     cases.append(v)
                     self.labels.add(v)
+                self.swtargets[addr] = cases
                 sw = " ".join(f"case {i}: goto L{v:x};" for i, v in enumerate(cases))
                 return f"switch ({m.group(1)}) {{ {sw} default: TRAP(0x{addr:x}); }}"
             tgt = self.rd(t, 32, addr, nxt)
@@ -372,6 +374,91 @@ class Fn:
         out.append("}")
         return "\n".join(out)
 
+    def liveness(self):
+        """Registros vivos a la entrada de cada instruccion (analisis hacia atras sobre el CFG).
+        Unidades: 7 registros generales, 'fl' (flags) y x0..x7. esp se guarda siempre."""
+        U = ["eax", "ecx", "edx", "ebx", "esi", "edi", "ebp", "fl"] + [f"x{i}" for i in range(8)]
+        B = {u: 1 << i for i, u in enumerate(U)}
+        alias = dict(R16); alias.update(R8L); alias.update(R8H)
+        ALLX = sum(B[f"x{i}"] for i in range(8))
+        n = len(self.ins)
+        idx = {a: i for i, (a, _, _) in enumerate(self.ins)}
+        use, dfn, succ = [0] * n, [0] * n, [[] for _ in range(n)]
+        FULLDEF = {"mov", "movzx", "movsx", "lea", "pop", "cvttsd2si", "cvtsd2si", "movd", "movq",
+                   "movapd", "movaps", "movdqa", "movdqu", "movups", "movupd", "cvtsi2sd"}
+        FLAGW = {"add", "sub", "cmp", "and", "or", "xor", "test", "shl", "shr", "sar", "imul", "neg",
+                 "ucomisd", "comisd", "ucomiss", "comiss", "adc", "sbb", "inc", "dec"}
+        def regs(s):
+            m = 0
+            for r in re.findall(r"\b(e[a-ds][xip]|e[sd]i|e[bs]p|[a-d][xlh]|[sd]il|xmm[0-7])\b", s):
+                r = alias.get(r, r)
+                if r.startswith("xmm"): m |= B["x" + r[3:]]
+                elif r in B: m |= B[r]
+            return m
+        for i, (addr, op, a) in enumerate(self.ins):
+            A = [s.strip() for s in re.split(r",(?![^\[]*\])", a)] if a else []
+            u = d = 0
+            if op == "call":
+                u = B["ecx"] | B["edx"] | regs(A[0] if A else "")
+                d = B["eax"] | B["ecx"] | B["edx"] | B["fl"] | ALLX
+            elif op == "ret":
+                u = B["eax"] | B["edx"]
+            elif op in CC or op == "jmp":
+                if op in CC: u |= B["fl"]
+                if op == "jmp" and not re.match(r"^0x[0-9a-f]+$", A[0]) and addr not in self.swtargets:
+                    u |= B["eax"] | B["ecx"] | B["edx"] | regs(A[0])
+                else:
+                    u |= regs(A[0]) if not re.match(r"^0x", A[0]) else 0
+                    if re.match(r"^0x", A[0]) and not (self.lo <= int(A[0], 16) < self.hi):
+                        u |= B["eax"] | B["ecx"] | B["edx"]  # salto de cola: como call + ret
+            elif op.startswith("set") or op.startswith("cmov") or op in ("adc", "sbb"):
+                u |= B["fl"]
+            if op not in ("call", "ret") and A and not (op in CC or op == "jmp"):
+                dst, src = A[0], A[1:]
+                for s_ in src: u |= regs(s_)
+                if "[" in dst or ":" in dst:
+                    u |= regs(dst)
+                else:
+                    r = regs(dst)
+                    partial = dst in R16 or dst in R8L or dst in R8H or op.startswith("set")
+                    xorself = op in ("xor", "sub", "xorpd", "xorps", "pxor") and len(A) == 2 and A[0] == A[1]
+                    if xorself: pass
+                    elif op in FULLDEF and not partial and not (op in ("movq", "movsd") and False): pass
+                    elif op == "movsd" and src and "[" in src[0]: pass  # carga: escribe los 128 bits
+                    elif op in ("cmp", "test", "ucomisd", "comisd", "ucomiss", "comiss", "push"): u |= r
+                    else: u |= r
+                    if op not in ("cmp", "test", "ucomisd", "comisd", "ucomiss", "comiss", "push"):
+                        d |= r
+            if op in FLAGW:
+                d |= B["fl"]
+                if op in ("inc", "dec"): u |= B["fl"]  # conservan cf
+            use[i], dfn[i] = u, d
+            # sucesores
+            t = A[0] if A else ""
+            if op == "ret" or (op == "jmp" and not re.match(r"^0x[0-9a-f]+$", t) and addr not in self.swtargets):
+                pass
+            elif op == "jmp" and addr in self.swtargets:
+                succ[i] = [idx[v] for v in self.swtargets[addr] if v in idx]
+            elif op == "jmp":
+                tv = int(t, 16)
+                if tv in idx: succ[i] = [idx[tv]]
+            else:
+                if i + 1 < n: succ[i].append(i + 1)
+                if op in CC and re.match(r"^0x[0-9a-f]+$", t) and int(t, 16) in idx:
+                    succ[i].append(idx[int(t, 16)])
+        live = [0] * n
+        changed = True
+        while changed:
+            changed = False
+            for i in range(n - 1, -1, -1):
+                out_ = 0
+                for s_ in succ[i]: out_ |= live[s_]
+                v = use[i] | (out_ & ~dfn[i])
+                if v != live[i]:
+                    live[i] = v; changed = True
+        self.LIVE_U, self.LIVE_B = U, B
+        return {a: live[i] for i, (a, _, _) in enumerate(self.ins)}
+
     def emit_chunked(self, body):
         """Funciones gigantes (gcc tarda horas): trozos de CHUNK instrucciones que comparten el
         estado en una estructura; cada trozo devuelve la direccion por la que seguir (0 = ret)."""
@@ -389,38 +476,52 @@ class Fn:
             for _, line in c:
                 for t in rx.findall(line):
                     if cid(int(t, 16)) != k: entries[cid(int(t, 16))].add(int(t, 16))
+        # identificadores pequenos y consecutivos para las entradas: un switch sobre la direccion
+        # x86 generaba una tabla de saltos de ~32 000 casos por trozo (horas de gcc y x10 de codigo)
+        allent = sorted(set().union(*entries) | {c[0][0] for c in chunks})
+        ID = {a: i + 1 for i, a in enumerate(allent)}
+        # solo cruzan entre trozos los registros vivos en la entrada de destino
+        live = self.liveness()
+        U, Bm = self.LIVE_U, self.LIVE_B
+        def names(a):
+            v = live.get(a, (1 << len(U)) - 1); r = ["esp"]
+            for u in U:
+                if v & Bm[u]: r += ["zf", "cf", "sf", "of", "pf"] if u == "fl" else [u]
+            return r
+        def save(a, nx):
+            return "{ " + " ".join(f"s->{r} = {r};" for r in names(a)) + f" return {nx}u; }}"
+        rsave = "{ s->esp = esp; s->eax = eax; s->edx = edx; return 0u; }"
         for k, c in enumerate(chunks):
             out.append(f"static uint32_t c_{self.start:x}_{k}({S} *s, uint32_t pc) {{")
-            out.append("  uint32_t " + ", ".join(f"{r} = s->{r}" for r in REGS) + "; uint32_t nx = 0;")
-            out.append("  X128 " + ", ".join(f"{x} = s->{x}" for x in XR) + ";")
-            ents = sorted(entries[k] | ({c[0][0]} if k else set()))
-            if ents:
-                out.append("  switch (pc) { " + " ".join(f"case 0x{a:x}u: goto L{a:x};" for a in ents) +
-                           " default: break; }")
+            out.append("  uint32_t " + ", ".join(f"{r} = 0" for r in REGS) + ";")
+            out.append("  X128 " + ", ".join(f"{x} = {{{{0}}}}" for x in XR) + ";")
+            ents = sorted(entries[k] | {c[0][0]})
+            out.append("  switch (pc) { " + " ".join(
+                f"case {ID[a]}: " + " ".join(f"{r} = s->{r};" for r in names(a)) + f" goto L{a:x};"
+                for a in ents) + " default: return 0u; }")
             for addr, line in c:
-                if addr in self.labels or addr in entries[k] or (k and addr == c[0][0]):
+                if addr in self.labels or addr in ents:
                     out.append(f"L{addr:x}:;")
                 line = rx.sub(lambda m: m.group(0) if cid(int(m.group(1), 16)) == k
-                              else f"{{ nx = 0x{m.group(1)}u; goto XOUT; }}", line)
-                line = line.replace(ret, "g_esp = esp; nx = 0; goto XOUT;")
+                              else save(int(m.group(1), 16), ID[int(m.group(1), 16)]), line)
+                line = line.replace(ret, f"g_esp = esp; {rsave}")
                 line = re.sub(r"g_esp = esp; return (\w+\([^;]*\));",
                               r"{ uint64_t r = \1; eax = (uint32_t)r; edx = (uint32_t)(r >> 32); "
-                              r"esp = g_esp; nx = 0; goto XOUT; }", line)
-                line = re.sub(r"g_esp = esp; return (dispatch\(t\)\(esp, ecx, edx\));",
-                              r"{ uint64_t r = \1; eax = (uint32_t)r; edx = (uint32_t)(r >> 32); "
-                              r"esp = g_esp; nx = 0; goto XOUT; }", line)
+                              r"esp = g_esp; " + rsave.replace("\\", "\\\\") + " }", line)
                 out.append("  " + line)
-            nxt = f"0x{chunks[k + 1][0][0]:x}u" if k + 1 < len(chunks) else "0"
-            out.append(f"  nx = {nxt}; esp = esp;")
-            out.append("XOUT:")
-            out.append("  " + " ".join(f"s->{r} = {r};" for r in REGS + tuple(XR)) + " return nx;")
+            if k + 1 < len(chunks):
+                a = chunks[k + 1][0][0]
+                out.append("  " + save(a, ID[a]))
+            else:
+                out.append("  g_esp = esp; " + rsave)
             out.append("}")
         out.append(f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{")
         out.append(f"  {S} s; memset(&s, 0, sizeof s); s.esp = esp; s.ecx = ecx; s.edx = edx;")
-        out.append(f"  uint32_t pc = 0x{self.start:x}u;")
+        out.append(f"  uint32_t pc = {ID[chunks[0][0][0]]}u;")
         out.append("  while (pc) {")
-        for k, (lo, hi) in enumerate(bounds):
-            out.append(f"    {'else ' if k else ''}if (pc < 0x{hi:x}u) pc = c_{self.start:x}_{k}(&s, pc);")
+        for k in range(len(chunks)):
+            last = ID[chunks[k + 1][0][0]] if k + 1 < len(chunks) else len(allent) + 1
+            out.append(f"    {'else ' if k else ''}if (pc < {last}u) pc = c_{self.start:x}_{k}(&s, pc);")
         out.append("  }")
         out.append("  g_esp = s.esp; return s.eax | ((uint64_t)s.edx << 32);")
         out.append("}")

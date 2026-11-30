@@ -1,0 +1,20 @@
+# Rivals of Aether → PS Vita
+
+Hablar en español. Estado y tareas: `docs/ROADMAP.md` (leerlo primero). Cifras: `docs/VIABILIDAD.md`. Traductor: `docs/TRADUCTOR.md`.
+
+## Separación entre proyectos
+- Este proyecto vive **solo** en `D:\Proyectos\GameMaker\RivalsVita`. No modificar ValdisStoryVita, MomodoraVita ni otros proyectos: de ellos solo se leen documentos y experiencias.
+- Lo común entre proyectos va a `D:\Proyectos\_VitaComun` (guías en `conocimiento\00_INDICE.md`), **solo añadiendo**: no cambiar lo que escribieron otros proyectos.
+- Herramientas propias en `tools/` (UndertaleModTool CLI copiado en `tools/utmt_cli/`, ignorado por git).
+
+## Vita
+- 192.168.1.42 (PCH-1101), compartida con Momodora. Agente: `~/wsl-agent-rivals.sh` (configuración `~/vita-agent-config-rivals`, ver `tools/local.env`).
+- **Una sola sesión de agente a la vez**: antes de nada, `pgrep -af vita_agent.py` en WSL y `system snapshot` (mirar `foreground`). Si otro proyecto la está usando, esperar.
+
+## Reglas del encargo
+- Solo la copia legal de Steam (App 383980). Nada del juego (ni el C traducido) en el repositorio ni en un VPK público: todo eso va en `work/`.
+- 60 fps fijos; RAM < 381 MiB (DMR), VRAM < 112 MiB, informadas en cada build; audio < 1 ms por frame.
+- Relojes 500/222 MHz: los sube el usuario con PSVshell (avisar de calor y desgaste).
+- Logs de rendimiento con [CPU-bound]/[GPU-bound]/[VMEM-bound]/[RAM-bound]/[bandwidth-bound] y la causa.
+- Nunca decir "funciona" sin haberlo visto en la Vita; mantener la lista ✅/🖥️/⬜ del roadmap.
+- Ruta elegida (30-11): **runtime nativo** (sección 9 del roadmap). El aviso de CPU ya se dio: no repetirlo.

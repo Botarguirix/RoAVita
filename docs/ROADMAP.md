@@ -19,6 +19,8 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | H7 | Juego offline completo (versus, historia, Abyss, tutoriales, entrenamiento) | Lista de comprobación de la sección 7 | ⬜ |
 | H8 | Entrega | Modelo de publicación decidido (ver 8.2) | ⬜ |
 
+**Decisión del 30-11:** el usuario eligió la ruta del **runtime nativo** (sección 9): las funciones del runtime de GameMaker más llamadas se reescriben en C optimizado para la Vita en vez de traducirse. Primer objetivo: 1 contra 1 a 60 fps.
+
 **Puerta de decisión tras H2 y H5:** si la lógica de un combate 1 contra 1 no baja de ~12 ms por paso en la Vita a 500 MHz, se replantea antes de seguir (ver «Riesgos»).
 
 ## Qué falta (resumen, 30-11)
@@ -165,6 +167,15 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 8.4 | Menú de trucos | ⬜ |
 
 ---
+
+## 9. Runtime nativo (decisión del 30-11)
+
+| # | Tarea | Estado | Notas |
+|---|---|---|---|
+| 9.1 | Identificar las funciones del runtime más llamadas | ⬜ | En Zetterburn: `0x401680` (18 534 llamadas), `0x5555f00`, `0x55575c0`, `0x453880`, `0x5557a60`... |
+| 9.2 | Documentar el ABI de YYC (RValue, instancias, variables, `with`) | ⬜ | |
+| 9.3 | Reescribirlas en C y conectarlas por dirección (sustituyen a la traducción) | ⬜ | Comprobar con huellas que el resultado es idéntico (2.2) |
+| 9.4 | Medir la ganancia por función en la Vita | ⬜ | |
 
 ## Riesgos (con números)
 
