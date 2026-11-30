@@ -359,6 +359,8 @@ class Fn:
                 self.unimpl[op] += 1
                 c = f"UNIMPL(0x{addr:x}); /* {op} {a} */"
             body.append((addr, c))
+        if len(body) > CHUNK:
+            return self.emit_chunked(body)
         out = [f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{",
                "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = 0;",
                "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;",
@@ -369,6 +371,63 @@ class Fn:
         out.append("  g_esp = esp; return eax | ((uint64_t)edx << 32);")
         out.append("}")
         return "\n".join(out)
+
+    def emit_chunked(self, body):
+        """Funciones gigantes (gcc tarda horas): trozos de CHUNK instrucciones que comparten el
+        estado en una estructura; cada trozo devuelve la direccion por la que seguir (0 = ret)."""
+        REGS = ("eax", "ecx", "edx", "ebx", "esp", "esi", "edi", "ebp", "zf", "cf", "sf", "of", "pf")
+        XR = [f"x{i}" for i in range(8)]
+        chunks = [body[i:i + CHUNK] for i in range(0, len(body), CHUNK)]
+        bounds = [(c[0][0], chunks[k + 1][0][0] if k + 1 < len(chunks) else self.hi) for k, c in enumerate(chunks)]
+        cid = lambda a: next(k for k, (lo, hi) in enumerate(bounds) if lo <= a < hi)
+        S = f"S_{self.start:x}"
+        ret = "g_esp = esp; return eax | ((uint64_t)edx << 32);"
+        out = [f"typedef struct {{ uint32_t {', '.join(REGS)}; X128 {', '.join(XR)}; }} {S};"]
+        entries = [set() for _ in chunks]
+        rx = re.compile(r"goto L([0-9a-f]+);")
+        for k, c in enumerate(chunks):
+            for _, line in c:
+                for t in rx.findall(line):
+                    if cid(int(t, 16)) != k: entries[cid(int(t, 16))].add(int(t, 16))
+        for k, c in enumerate(chunks):
+            out.append(f"static uint32_t c_{self.start:x}_{k}({S} *s, uint32_t pc) {{")
+            out.append("  uint32_t " + ", ".join(f"{r} = s->{r}" for r in REGS) + "; uint32_t nx = 0;")
+            out.append("  X128 " + ", ".join(f"{x} = s->{x}" for x in XR) + ";")
+            ents = sorted(entries[k] | ({c[0][0]} if k else set()))
+            if ents:
+                out.append("  switch (pc) { " + " ".join(f"case 0x{a:x}u: goto L{a:x};" for a in ents) +
+                           " default: break; }")
+            for addr, line in c:
+                if addr in self.labels or addr in entries[k] or (k and addr == c[0][0]):
+                    out.append(f"L{addr:x}:;")
+                line = rx.sub(lambda m: m.group(0) if cid(int(m.group(1), 16)) == k
+                              else f"{{ nx = 0x{m.group(1)}u; goto XOUT; }}", line)
+                line = line.replace(ret, "g_esp = esp; nx = 0; goto XOUT;")
+                line = re.sub(r"g_esp = esp; return (\w+\([^;]*\));",
+                              r"{ uint64_t r = \1; eax = (uint32_t)r; edx = (uint32_t)(r >> 32); "
+                              r"esp = g_esp; nx = 0; goto XOUT; }", line)
+                line = re.sub(r"g_esp = esp; return (dispatch\(t\)\(esp, ecx, edx\));",
+                              r"{ uint64_t r = \1; eax = (uint32_t)r; edx = (uint32_t)(r >> 32); "
+                              r"esp = g_esp; nx = 0; goto XOUT; }", line)
+                out.append("  " + line)
+            nxt = f"0x{chunks[k + 1][0][0]:x}u" if k + 1 < len(chunks) else "0"
+            out.append(f"  nx = {nxt}; esp = esp;")
+            out.append("XOUT:")
+            out.append("  " + " ".join(f"s->{r} = {r};" for r in REGS + tuple(XR)) + " return nx;")
+            out.append("}")
+        out.append(f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{")
+        out.append(f"  {S} s; memset(&s, 0, sizeof s); s.esp = esp; s.ecx = ecx; s.edx = edx;")
+        out.append(f"  uint32_t pc = 0x{self.start:x}u;")
+        out.append("  while (pc) {")
+        for k, (lo, hi) in enumerate(bounds):
+            out.append(f"    {'else ' if k else ''}if (pc < 0x{hi:x}u) pc = c_{self.start:x}_{k}(&s, pc);")
+        out.append("  }")
+        out.append("  g_esp = s.esp; return s.eax | ((uint64_t)s.edx << 32);")
+        out.append("}")
+        return "\n".join(out)
+
+
+CHUNK = 8000
 
 
 class Gen:
@@ -409,7 +468,7 @@ class Gen:
             fo.write('#include "x86rt.h"\n')
             for e in ents: fo.write(f"uint64_t f_{e:x}(uint32_t, uint32_t, uint32_t);\n")
             for x in sorted(self.externs): fo.write(f"extern uint64_t {x}(uint32_t, uint32_t, uint32_t);\n")
-            fo.write("\n\n".join(fns) + "\n")
+            fo.write("".join("\n/*FN*/\n" + f for f in fns) + "\n")
         print(f"funciones {len(ents)}, instrucciones {n}, sin traducir {sum(unimpl.values())}, "
               f"externas {len(self.externs)}", file=sys.stderr)
         for o, c in unimpl.most_common(15): print(f"  sin traducir: {o} x{c}", file=sys.stderr)

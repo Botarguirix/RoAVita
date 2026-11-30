@@ -1,0 +1,177 @@
+# Rivals of Aether PSVITA — Roadmap
+
+Actualizado: 2026-11-30 (día 1: viabilidad hecha, traductor x86 → C v0 funcionando en PC, Vita 192.168.1.42 conectada)
+
+Leyenda: ✅ verificado EN LA VITA · 🖥️ solo probado en PC · ⬜ pendiente · 🔶 en curso o a medias · ⚠️ estimación sin confirmar
+
+Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRADUCTOR.md](TRADUCTOR.md) (diseño y medidas del traductor).
+
+## Alcanzables (lo que vas a poder ver, en orden)
+
+| # | Alcanzable | Cómo se demuestra | Estado |
+|---|---|---|---|
+| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | ⬜ (un personaje ya compila: ×1,14) |
+| H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | ⬜ |
+| H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ⬜ |
+| H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ⬜ |
+| H5 | **Combate 1 contra 1 a 60 fps** (Zetterburn contra Orcane) | ms de lógica y de dibujo por paso, carga por núcleo, GIF | ⬜ |
+| H6 | Combates de 4 jugadores, todos los escenarios | Medición por escenario; sin bajar de 60 | ⬜ |
+| H7 | Juego offline completo (versus, historia, Abyss, tutoriales, entrenamiento) | Lista de comprobación de la sección 7 | ⬜ |
+| H8 | Entrega | Modelo de publicación decidido (ver 8.2) | ⬜ |
+
+**Puerta de decisión tras H2 y H5:** si la lógica de un combate 1 contra 1 no baja de ~12 ms por paso en la Vita a 500 MHz, se replantea antes de seguir (ver «Riesgos»).
+
+## Qué falta (resumen, 30-11)
+
+### A. En curso (Claude)
+
+| Punto | Qué falta |
+|---|---|
+| 1.2 Funciones gigantes | 🔶 `state_update` y `hurtbox_collision` (≈600 KiB de x86 cada una) no compilaban con gcc `-O2` en 1 h. Ya se trocean en partes de 8000 instrucciones; compilando para medir |
+| 1.3 Desensamblar el `.exe` entero | ⬜ Siguiente paso tras 1.2 |
+
+### B. Lo puede comprobar Claude en la Vita (agente: capturas, entradas, archivos)
+
+| Punto | Qué ver |
+|---|---|
+| 0.4 Relojes | Leerlos en el log del primer VPK (objetivo 500/222 MHz) |
+| 2.4 Velocidad real del código traducido | Ejecutar en la Vita un banco de funciones traducidas y comparar con el original |
+| H3 en adelante | Capturas, GIF y mediciones de cada alcanzable |
+
+### C. Necesita al usuario (a mano)
+
+| Punto | Qué hacer |
+|---|---|
+| 0.5 Overclock | **Subir los relojes a 500 MHz CPU / 222 MHz GPU con PSVshell.** Lo tienes que hacer tú; da más calor y puede acortar la vida del hardware |
+| 2.3 Medida del original en PC | Permitirme abrir Rivals en tu PC (o abrirlo tú) para medir cuánta CPU gasta un combate: es la referencia de la puerta de decisión |
+| 5.x Controles | Más adelante: comodidad del mapeo en la Vita (botones, L/R, panel trasero) |
+
+### D. Decisiones abiertas
+
+| Punto | Estado |
+|---|---|
+| 6.4 Filtro «Togsvik» | Sin identificar: no aparece en ninguna búsqueda. No se implementa hasta saber qué es |
+| 8.2 Publicación | El C traducido deriva del juego: no puede ir en un VPK público. Propuesta: publicar solo las herramientas y que cada usuario genere su build con su propio `.exe` |
+| 7.6 Alcance offline | Online, Workshop online y Steam quedan fuera. Los personajes del Workshop ya descargados podrían ir más adelante (8.3) |
+
+### E. Ideas para después
+
+| Punto | Estado |
+|---|---|
+| 8.3 Personajes y escenarios del Workshop (archivos locales) | ⬜ |
+| 8.4 Menú de trucos a partir de las herramientas de prueba | ⬜ |
+
+---
+
+## 0. Verificado en la consola
+
+| Qué | Dato |
+|---|---|
+| 0.1 Conexión del agente con la .42 (PCH-1101, firmware 3.65) | ✅ emparejada (`~/wsl-agent-momodora.sh`), nadie usando la consola |
+| 0.2 Plugins | ✅ cargados: DMR, CapUnlocker, PSVshell, kubridge, vita-agent |
+| 0.3 Espacio libre en `ux0:` | ✅ 8,4 GB |
+| 0.4 Relojes | ⬜ sin leer |
+| 0.5 Overclock a 500/222 | ⬜ lo hace el usuario |
+| 0.6 `libshacccg.suprx` (necesaria para vitaGL) | ⬜ comprobar en `ur0:data/` |
+
+---
+
+## 1. Traductor x86 → C (H1)
+
+| # | Tarea | Estado | Notas |
+|---|---|---|---|
+| 1.1 | Traducir las instrucciones del código YYC | 🖥️ | 483 124 instrucciones (Zetterburn completo, `state_update`, `hurtbox_collision`): **0 sin traducir** |
+| 1.2 | Trocear funciones gigantes | 🔶 | gcc `-O2` no terminaba en 1 h (1,5 GB de RAM por función) |
+| 1.3 | Desensamblar el `.exe` entero (81 MiB de código) | ⬜ | |
+| 1.4 | Delimitar también las funciones del runtime (no tienen nombre `gml_`) | ⬜ | Entradas = tabla `gml_` + destinos de `call` + punteros a código de `.reloc` |
+| 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | ⬜ | |
+| 1.6 | Coma flotante igual que en x86 | ⬜ | Lección de Momodora: la Vita aplana los denormales (FPSCR FZ) → diferencias en 2 de 4 funciones. Revisar si afecta a la física |
+| 1.7 | Excepciones C++ y SEH (`fs:0`) | ⬜ | Hoy son un bloque global; hay que ver si el runtime las lanza en juego normal |
+| 1.8 | Compilar todo para ARM: tamaño y tiempo | ⬜ | ⚠️ ~92 MiB de código si se mantiene ×1,14. A ~1 min por cada 700 KiB con 6 hilos: ~2 h de compilación completa |
+| 1.9 | Optimizaciones del traductor | ⬜ | Registros en locales entre trozos, flags perezosos, eliminar las escrituras del número de línea (`[esi+0x280]`) |
+
+## 2. Arnés en PC (H2) — «arnés de PC primero, consola después»
+
+| # | Tarea | Estado | Notas |
+|---|---|---|---|
+| 2.1 | Compilar el C traducido como programa Windows de 32 bits enlazado con las DLL reales | ⬜ | El mismo código que irá a la Vita, depurable en el PC |
+| 2.2 | Huellas de estado (posiciones, daño, estado de cada jugador por paso) original frente a traducido | ⬜ | Como en Valdis: idénticas tras cada cambio |
+| 2.3 | Coste del original en PC por paso de combate | ⬜ | Necesita abrir el juego (punto C) |
+| 2.4 | Banco de funciones traducidas en la Vita | ⬜ | Factor de velocidad real Vita/PC |
+
+## 3. Capa nativa Vita: las 247 importaciones (H3)
+
+| # | Tarea | Estado | Notas |
+|---|---|---|---|
+| 3.1 | KERNEL32 (123): archivos, memoria, hilos, tiempo, cadenas | ⬜ | `sceIo` en bloques grandes (newlib `fread` iba a 3 MB/s) |
+| 3.2 | USER32 / GDI / COMCTL / SHELL / ADVAPI (~75): ventana y sistema | ⬜ | Casi todo stubs |
+| 3.3 | D3D11 + DXGI (COM por vtable) → vitaGL | ⬜ | Lo que use el runtime: buffers, texturas, shaders, estados, `Present` |
+| 3.4 | Shaders: los 14 en GLSL ES → vitaGL con caché | ⬜ | Precisión `lowp`/`mediump`/`highp` elegida y justificada por shader |
+| 3.5 | Entrada: XInput (cargada con `LoadLibrary`) → `sceCtrl` | ⬜ | |
+| 3.6 | Audio: la salida de la capa tipo OpenAL interna → `sceAudioOut` | ⬜ | < 1 ms por frame; mezcla en un hilo propio |
+| 3.7 | Vídeo de introducción `rivals_intro_h264.mp4` | ⬜ | H.264 + AAC por hardware (`sceAvPlayer`) |
+| 3.8 | Steam, red (WS2_32, WININET), `GMSched`, `execute_shell`, etc. | ⬜ | Stubs que responden «sin conexión» |
+| 3.9 | Memoria: DMR 381 MiB, sonda al arrancar, informe en cada build | ⬜ | |
+
+## 4. Datos (H4)
+
+| # | Tarea | Estado | Notas |
+|---|---|---|---|
+| 4.1 | Texturas comprimidas (1099 MiB en RGBA) | ⬜ | DXT5 = 1/4; paquete propio generado en PC |
+| 4.2 | Carga por combate: personajes + escenario + HUD | ⬜ | VRAM < 112 MiB; subidas a GPU repartidas entre frames (7–18 ms por 4 MB) |
+| 4.3 | `audiogroup*.dat` (~128 MB) y 149 OGG | ⬜ | Música en streaming; efectos en memoria con tope |
+| 4.4 | Lectura de los datos desde `ux0:` sin bloquear | ⬜ | Hilo cargador en el núcleo 2 |
+
+## 5. Rendimiento (H5, H6)
+
+| # | Tarea | Estado | Notas |
+|---|---|---|---|
+| 5.1 | 60 fps bloqueados con vcount | ⬜ | El juego avanza 60 pasos fijos por segundo; no se admiten 30 en un juego de lucha |
+| 5.2 | Medición por paso: lógica, dibujo, audio | ⬜ | Cada línea con [CPU-bound]/[GPU-bound]/… y su causa |
+| 5.3 | Cuatro núcleos | ⬜ | 0: lógica · 1: dibujo/envío a GPU · 2: carga · 3: audio y vídeo (CapUnlocker). Informe de carga por núcleo |
+| 5.4 | NEON | ⬜ | Conversión de texturas, mezcla de audio y vértices; medir antes y después |
+| 5.5 | Combate 1 contra 1 a 60 fps | ⬜ | Puerta de decisión |
+| 5.6 | Combate de 4 a 60 fps | ⬜ | |
+| 5.7 | Tiempo para nuestros propios sistemas | ⬜ | Audio, cargas y vídeo usan el tiempo real transcurrido (delta time); la lógica del juego conserva su paso fijo original |
+
+## 6. Gráficos
+
+| # | Tarea | Estado | Notas |
+|---|---|---|---|
+| 6.1 | 960×540 → 960×544 | ⬜ | Escala 1:1 y 2 líneas de borde |
+| 6.2 | Cambio de paleta (`shColorReplaceBlendExt`, colores de personaje) | ⬜ | Es el shader más largo (15,7 KB) |
+| 6.3 | Efectos (ondas de choque, puerta, fondos del CSS) | ⬜ | Evitar pases que vacíen las teselas |
+| 6.4 | Filtro «Togsvik» | ⬜ | Ver D |
+
+## 7. Juego completo y pruebas (H7)
+
+| # | Tarea | Estado |
+|---|---|---|
+| 7.1 | Versus local con todos los personajes | ⬜ |
+| 7.2 | Historia | ⬜ |
+| 7.3 | Abyss y modos de un jugador | ⬜ |
+| 7.4 | Tutoriales y entrenamiento | ⬜ |
+| 7.5 | Guardado de opciones, perfiles y progreso | ⬜ |
+| 7.6 | Física y estado iguales que en el original (huellas, ralentizaciones, interactivos) | ⬜ |
+| 7.7 | Suspender y reanudar la Vita | ⬜ |
+| 7.8 | Capturas PNG de frames fijos y GIF del movimiento en cada prueba | ⬜ |
+
+## 8. Entrega
+
+| # | Tarea | Estado |
+|---|---|---|
+| 8.1 | VPK privado para tu consola | ⬜ |
+| 8.2 | Modelo público (herramientas + tu `.exe` → tu build) | ⬜ |
+| 8.3 | Workshop local | ⬜ |
+| 8.4 | Menú de trucos | ⬜ |
+
+---
+
+## Riesgos (con números)
+
+| Recurso | Riesgo | Qué se hace |
+|---|---|---|
+| **CPU** [CPU-bound] | Una de cada diez instrucciones llama al runtime de GameMaker; en el Cortex-A9 a 500 MHz, `state_update` por jugador y por paso puede no caber en 16,7 ms | Medir en 2.3/2.4 antes de la capa nativa; 1.9; si no llega: reducir a 1 contra 1, o reescribir a mano en C las funciones del runtime más llamadas |
+| **RAM** [RAM-bound] | ⚠️ ~92 MiB de código + heap del juego + audio | Medir en 1.8; la sonda de 3.9 en cada build |
+| **VRAM** [VMEM-bound] | 1099 MiB de texturas | 4.1 y 4.2 |
+| Compilación | Funciones gigantes | 1.2 |

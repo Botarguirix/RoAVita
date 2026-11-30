@@ -12,7 +12,7 @@ Nada de este documento se ha probado todavía en la Vita.
 ## Medido en el PC 🖥️
 | Dato | Valor |
 |---|---|
-| Motor | GameMaker Studio 1.x, bytecode 17, **YYC** (`data.win` sin `CODE`/`VARI`/`FUNC`) |
+| Motor | Runtime de **GameMaker Studio 2** (bytecode 17, Direct3D 11; el juego nació en GMS1 y se migró), **YYC** (`data.win` sin `CODE`/`VARI`/`FUNC`) |
 | Lógica | PE x86 de 32 bits, `.text` **83,7 MiB** (Momodora: 7,8 MiB), 6128 nombres `gml_*`, tabla `.reloc` de 3,5 MiB |
 | Recursos | 418 objetos, 122 salas, 5145 sprites, 3922 scripts, 1061 sonidos, 6 fuentes, 14 shaders (GLSL ES) |
 | Resolución | 960×540 (87 salas con vista 960×540): encaja casi exacta en 960×544 |
@@ -35,14 +35,18 @@ Nada de este documento se ha probado todavía en la Vita.
 | Ancho de banda | Bajo: 2D, 960×544, pocos shaders |
 
 ## Ruta de render: vitaGL
-- El original dibuja sprites 2D por lotes (D3D9 en Windows) y trae los shaders en GLSL ES: vitaGL los compila con `libshacccg.suprx` y los cachea (`HAVE_SHADER_CACHE`).
+- El original dibuja sprites 2D por lotes (Direct3D 11 en Windows) y trae los shaders en GLSL ES: vitaGL los compila con `libshacccg.suprx` y los cachea (`HAVE_SHADER_CACHE`).
 - Ya llevó Valdis (GameMaker 1.x) a 60 fps en la consola ✅.
 - vkvita no aplica: el origen no es Vulkan ni SDL3 GPU (y es GPL-3.0).
 - sceGxm nativo solo si las mediciones muestran que vitaGL no cabe en el frame.
 
 ## Plan
 1. **Prueba de concepto (decide si se sigue):** traducir el código de un personaje y el bucle de un combate y medir en la Vita los ms por paso y el inflado del código.
-2. Si sale viable: traductor completo, runtime de Windows/D3D9 sobre vitaGL, audio y paquete de texturas comprimidas.
+2. Si sale viable: traductor completo, capa nativa para las 247 importaciones de Windows (D3D11 sobre vitaGL, entrada, archivos, hilos), audio y paquete de texturas comprimidas.
 3. 60 fps bloqueados (ritmo original del juego; un juego de lucha no admite 30).
 
 El código traducido deriva del juego: queda en `work/` y no entra en el repositorio ni en un VPK público.
+
+## Importaciones de Windows 🖥️
+247 funciones: KERNEL32 123, USER32 64, WS2_32 25 (red: fuera), WININET 10 (fuera), D3D11/DXGI (se dibuja con interfaces COM, por vtable), WINMM 3, y unas pocas más.
+El audio no aparece importado: el runtime lleva una capa tipo OpenAL interna (cadena `OpenAL`) cuya salida se carga en tiempo de ejecución. XInput (`xinput1_3.dll`) también se carga con `LoadLibrary`. En la Vita se sustituyen la salida de audio por `sceAudioOut` y XInput por `sceCtrl`.
