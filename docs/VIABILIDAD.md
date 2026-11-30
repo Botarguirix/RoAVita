@@ -30,7 +30,7 @@ Nada de este documento se ha probado todavía en la Vita.
 | Recurso | Riesgo |
 |---|---|
 | **CPU** [CPU-bound] | El YYC de GMS1 ya es pesado en PC; traducido y en un Cortex-A9 a 500 MHz puede no llegar a 16,7 ms con 4 personajes. Es el riesgo principal |
-| **RAM** [RAM-bound] | 83,7 MiB de x86 pueden volverse 150–250 MiB de ARM al traducir. Junto al heap del juego y el audio, cerca de 381 MiB. Hay que medir el inflado en la prueba |
+| **RAM** [RAM-bound] | Medido en Zetterburn: el código ARM ocupa ×1,14 lo que ocupaba el x86, así que ~92 MiB para todo el juego ⚠️ (ver `TRADUCTOR.md`). Queda margen para el heap y el audio dentro de 381 MiB |
 | **VRAM** [VMEM-bound] | 1099 MiB RGBA no caben en 112 MiB: comprimir (DXT5 = 1/4) y cargar por combate (personajes + escenario + HUD) |
 | Ancho de banda | Bajo: 2D, 960×544, pocos shaders |
 

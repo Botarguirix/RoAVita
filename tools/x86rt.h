@@ -1,0 +1,38 @@
+/* Runtime minimo del codigo x86 traducido (Vita: punteros de 32 bits, little endian). */
+#pragma once
+#include <stdint.h>
+#include <string.h>
+
+typedef union { double d[2]; float f[4]; uint32_t u[4]; uint64_t q[2]; } X128;
+typedef uint64_t (*xfn)(uint32_t, uint32_t, uint32_t);
+
+extern uint32_t g_esp;      /* esp tras volver de una funcion traducida */
+extern double g_st0;        /* st(0): valor double devuelto por una llamada */
+extern uint32_t g_delta;    /* desplazamiento de la imagen de datos del .exe en la Vita */
+extern uint32_t g_fs[16];   /* bloque fs: (cadena SEH) */
+xfn dispatch(uint32_t guest_code_addr);
+void TRAP(uint32_t at);
+void UNIMPL(uint32_t at);
+
+#define D(a) ((uint32_t)(a) + g_delta)
+#define FS(o) ((uint32_t)(uintptr_t)&g_fs[0] + (o))
+#define P(a) ((void *)(uintptr_t)(uint32_t)(a))
+
+static inline uint32_t LD8(uint32_t a) { return *(volatile uint8_t *)P(a); }
+static inline uint32_t LD16(uint32_t a) { uint16_t v; memcpy(&v, P(a), 2); return v; }
+static inline uint32_t LD32(uint32_t a) { uint32_t v; memcpy(&v, P(a), 4); return v; }
+static inline uint64_t LD64(uint32_t a) { uint64_t v; memcpy(&v, P(a), 8); return v; }
+static inline double LDD(uint32_t a) { double v; memcpy(&v, P(a), 8); return v; }
+static inline float LDF(uint32_t a) { float v; memcpy(&v, P(a), 4); return v; }
+static inline X128 LDX(uint32_t a) { X128 v; memcpy(&v, P(a), 16); return v; }
+static inline void ST8(uint32_t a, uint32_t v) { *(volatile uint8_t *)P(a) = (uint8_t)v; }
+static inline void ST16(uint32_t a, uint32_t v) { uint16_t x = (uint16_t)v; memcpy(P(a), &x, 2); }
+static inline void ST32(uint32_t a, uint32_t v) { memcpy(P(a), &v, 4); }
+static inline void ST64(uint32_t a, uint64_t v) { memcpy(P(a), &v, 8); }
+static inline void STD(uint32_t a, double v) { memcpy(P(a), &v, 8); }
+static inline void STF(uint32_t a, float v) { memcpy(P(a), &v, 4); }
+static inline void STX(uint32_t a, X128 v) { memcpy(P(a), &v, 16); }
+static inline uint32_t PF(uint32_t r) { return !__builtin_parity(r & 0xffu); }
+/* cvttsd2si / cvtsd2si: fuera de rango o NaN devuelve 0x80000000 como en x86 */
+static inline uint32_t CVTT(double v) { return (v > -2147483649.0 && v < 2147483648.0) ? (uint32_t)(int32_t)v : 0x80000000u; }
+static inline uint32_t CVTR(double v) { return (v > -2147483649.0 && v < 2147483648.0) ? (uint32_t)(int32_t)__builtin_nearbyint(v) : 0x80000000u; }

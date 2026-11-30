@@ -1,0 +1,419 @@
+"""Traductor estatico x86 (32 bits, codigo YYC de GameMaker) -> C, para la Vita.
+
+Uso: x86c.py EXE DESENSAMBLADO TABLA_GML SALIDA.c
+  DESENSAMBLADO: salida de objdump -M intel --no-show-raw-insn (una linea por instruccion,
+  opcionalmente con el nombre de la funcion delante y un tabulador).
+Todo lo que genera deriva del juego: solo en work/, nunca en el repositorio.
+
+Modelo (ver docs/TRADUCTOR.md):
+- Los punteros del juego son punteros de 32 bits de la Vita (sin base); las direcciones de datos
+  de la imagen que lleva la tabla .reloc se desplazan con D(); las de codigo se quedan como estan
+  y se resuelven con dispatch().
+- ABI cdecl/thiscall de MSVC: ebx, esi, edi y ebp los conserva quien es llamado, asi que viven
+  en variables locales; se pasan esp, ecx y edx; vuelven eax y edx; el esp final va en g_esp.
+- st(0) solo aparece como valor de retorno double (fstp tras call): global g_st0.
+"""
+import collections, json, re, struct, sys
+
+R32 = ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi")
+R16 = {"ax": "eax", "cx": "ecx", "dx": "edx", "bx": "ebx", "sp": "esp", "bp": "ebp", "si": "esi", "di": "edi"}
+R8L = {"al": "eax", "cl": "ecx", "dl": "edx", "bl": "ebx"}
+R8H = {"ah": "eax", "ch": "ecx", "dh": "edx", "bh": "ebx"}
+SIZE = {"BYTE": 8, "WORD": 16, "DWORD": 32, "QWORD": 64, "XMMWORD": 128}
+CC = {"je": "zf", "jne": "!zf", "jb": "cf", "jae": "!cf", "jbe": "(cf|zf)", "ja": "!(cf|zf)",
+      "jl": "(sf!=of)", "jge": "(sf==of)", "jle": "(zf|(sf!=of))", "jg": "(!zf&&sf==of)",
+      "js": "sf", "jns": "!sf", "jp": "pf", "jnp": "!pf", "jo": "of", "jno": "!of"}
+
+
+class PE:
+    def __init__(self, path):
+        d = self.d = open(path, "rb").read()
+        pe = struct.unpack_from("<I", d, 0x3C)[0]
+        nsec, optsz = struct.unpack_from("<H", d, pe + 6)[0], struct.unpack_from("<H", d, pe + 20)[0]
+        o = pe + 24
+        self.base = struct.unpack_from("<I", d, o + 28)[0]
+        relrva, relsz = struct.unpack_from("<II", d, o + 96 + 5 * 8)
+        self.secs, s = [], o + optsz
+        for _ in range(nsec):
+            n = d[s:s + 8].rstrip(b"\0").decode()
+            vs, va, rs, ro = struct.unpack_from("<IIII", d, s + 8)
+            self.secs.append((n, self.base + va, max(vs, rs), ro, rs))
+            s += 40
+        t = [x for x in self.secs if x[0] == ".text"][0]
+        self.text = (t[1], t[1] + t[2])
+        self.lo, self.hi = self.base, max(va + vs for _, va, vs, _, _ in self.secs)
+        self.relocs, p = set(), self.va2off(self.base + relrva)
+        end = p + relsz
+        while p < end:
+            page, size = struct.unpack_from("<II", d, p)
+            if size < 8: break
+            for i in range((size - 8) // 2):
+                e = struct.unpack_from("<H", d, p + 8 + 2 * i)[0]
+                if e >> 12 == 3: self.relocs.add(self.base + page + (e & 0xFFF))
+            p += size
+
+    def va2off(self, va):
+        for _, sva, vs, ro, rs in self.secs:
+            if sva <= va < sva + rs: return ro + va - sva
+        return None
+
+    def u32(self, va):
+        o = self.va2off(va)
+        return None if o is None else struct.unpack_from("<I", self.d, o)[0]
+
+    def intext(self, v): return self.text[0] <= v < self.text[1]
+
+
+def parse(path):
+    """-> lista ordenada de (direccion, op, args)."""
+    out = []
+    for l in open(path, encoding="utf-8", errors="replace"):
+        p = l.rstrip("\n").split("\t")
+        m = [x for x in p if re.match(r"^\s*[0-9a-f]+:$", x)]
+        if not m: continue
+        ins = p[-1].split("<")[0].split("#")[0].strip()
+        op, _, a = ins.partition(" ")
+        out.append((int(m[0].strip()[:-1], 16), op, a.strip()))
+    out.sort()
+    return out
+
+
+class Fn:
+    """Traduce una funcion; tr() devuelve lineas de C por instruccion."""
+
+    def __init__(self, g, start, ins):
+        self.g, self.start, self.ins = g, start, ins
+        self.lo, self.hi = ins[0][0], ins[-1][0] + 16
+        self.labels, self.unimpl = set(), collections.Counter()
+
+    # --- constantes y direcciones -------------------------------------------------
+    def const(self, s, addr, nxt):
+        v = int(s, 16) if s.startswith("0x") else int(s)
+        v &= 0xFFFFFFFF
+        reloc = any(a in self.g.pe.relocs for a in range(addr, nxt))
+        if reloc and self.g.pe.lo <= v < self.g.pe.hi and not self.g.pe.intext(v):
+            return f"D(0x{v:x}u)"
+        return f"0x{v:x}u"
+
+    def ea(self, s, addr, nxt):
+        s = s.split("PTR")[-1].strip()
+        if s.startswith("fs:"): return "FS(" + self.const(s[3:], addr, nxt) + ")"
+        if s.startswith("ds:"): return self.const(s[3:], addr, nxt)
+        s = re.sub(r"^[cdes]s:", "", s)
+        inner = s[s.index("[") + 1:s.rindex("]")]
+        terms = re.findall(r"[+-]?[^+-]+", inner)
+        parts = []
+        for t in terms:
+            sign = "-" if t.startswith("-") else "+"
+            t = t.lstrip("+-")
+            if t == "eiz" or t.startswith("eiz*"): continue
+            if "*" in t:
+                r, k = t.split("*")
+                parts.append(f"{sign}{r}*{k}u" if k != "1" else f"{sign}{r}")
+            elif t in R32:
+                parts.append(sign + t)
+            else:
+                c = self.const(t, addr, nxt)
+                parts.append(sign + c)
+        e = "".join(parts).lstrip("+") or "0u"
+        return f"(uint32_t)({e})"
+
+    def width(self, o, other=None):
+        m = re.match(r"^(BYTE|WORD|DWORD|QWORD|XMMWORD) PTR", o)
+        if m: return SIZE[m.group(1)]
+        if o in R32: return 32
+        if o in R16: return 16
+        if o in R8L or o in R8H: return 8
+        if other is not None: return self.width(other)
+        return 32
+
+    def ismem(self, o): return "[" in o or re.search(r"\b[cdefgs]s:", o) is not None
+
+    def rd(self, o, w, addr, nxt):
+        if o in R32: return o
+        if o in R16: return f"({R16[o]}&0xffffu)"
+        if o in R8L: return f"({R8L[o]}&0xffu)"
+        if o in R8H: return f"(({R8H[o]}>>8)&0xffu)"
+        if self.ismem(o): return f"LD{w}({self.ea(o, addr, nxt)})"
+        return self.const(o, addr, nxt)
+
+    def wr(self, o, v, w, addr, nxt):
+        if o in R32: return f"{o} = (uint32_t)({v});"
+        if o in R16: r = R16[o]; return f"{r} = ({r}&0xffff0000u)|((uint32_t)({v})&0xffffu);"
+        if o in R8L: r = R8L[o]; return f"{r} = ({r}&0xffffff00u)|((uint32_t)({v})&0xffu);"
+        if o in R8H: r = R8H[o]; return f"{r} = ({r}&0xffff00ffu)|(((uint32_t)({v})&0xffu)<<8);"
+        if self.ismem(o): return f"ST{w}({self.ea(o, addr, nxt)}, {v});"
+        raise NotImplementedError("destino " + o)
+
+    # --- xmm ------------------------------------------------------------------------
+    def x(self, o): return f"x{o[3:]}" if o.startswith("xmm") else None
+
+    def xrd64(self, o, addr, nxt, kind="d"):
+        """lee 64 bits de xmm o memoria como double (d) o uint64 (q)."""
+        if o.startswith("xmm"): return f"{self.x(o)}.{kind}[0]"
+        a = self.ea(o, addr, nxt)
+        return f"LDD({a})" if kind == "d" else f"LD64({a})"
+
+    def xrd128(self, o, addr, nxt):
+        if o.startswith("xmm"): return self.x(o)
+        return f"LDX({self.ea(o, addr, nxt)})"
+
+    # --- una instruccion -----------------------------------------------------------
+    def tr(self, addr, op, a, nxt):
+        A = [s.strip() for s in re.split(r",(?![^\[]*\])", a)] if a else []
+        g = self.g
+        if op in ("nop", "xchg", "data16", "fnop") or op.startswith("nop"):
+            return ";"
+        if op == "int3": return "TRAP(0x%x);" % addr
+        if op == "mov" or op == "movzx" or op == "movsx":
+            w = self.width(A[0], A[1])
+            ws = self.width(A[1]) if op != "mov" else w
+            v = self.rd(A[1], ws, addr, nxt)
+            if op == "movsx": v = f"(uint32_t)(int32_t)(int{ws}_t){v}"
+            return self.wr(A[0], v, w, addr, nxt)
+        if op == "lea": return f"{A[0]} = {self.ea(A[1], addr, nxt)};"
+        if op == "push":
+            return f"{{ uint32_t v = {self.rd(A[0], 32, addr, nxt)}; esp -= 4; ST32(esp, v); }}"
+        if op == "pop":
+            return f"{{ uint32_t v = LD32(esp); esp += 4; {self.wr(A[0], 'v', 32, addr, nxt)} }}"
+        if op in ("add", "sub", "cmp", "adc", "sbb", "and", "or", "xor", "test"):
+            w = self.width(A[0], A[1])
+            m, sb = ("0xffffffffu", 31) if w == 32 else ((f"0x{(1 << w) - 1:x}u"), w - 1)
+            a_, b_ = self.rd(A[0], w, addr, nxt), self.rd(A[1], w, addr, nxt)
+            if op in ("xor", "sub") and A[0] == A[1] and A[0] in R32:
+                return f"{A[0]} = 0; zf = 1; sf = 0; cf = 0; of = 0; pf = 1;"
+            body = f"uint32_t a = {a_}, b = {b_}, r; "
+            if op in ("add", "adc"):
+                c = " + cf" if op == "adc" else ""
+                body += (f"uint64_t t = (uint64_t)a + b{c}; r = (uint32_t)t & {m}; "
+                         f"cf = (t >> {w}) & 1; of = (((a^r)&(b^r)) >> {sb}) & 1; ")
+            elif op in ("sub", "cmp", "sbb"):
+                c = " - cf" if op == "sbb" else ""
+                body += (f"uint64_t t = (uint64_t)a - b{c}; r = (uint32_t)t & {m}; "
+                         f"cf = (t >> 63) & 1; of = (((a^b)&(a^r)) >> {sb}) & 1; ")
+            else:
+                c = {"and": "&", "test": "&", "or": "|", "xor": "^"}[op]
+                body += f"r = a {c} b; cf = 0; of = 0; "
+            body += f"zf = r == 0; sf = (r >> {sb}) & 1; pf = PF(r); "
+            if op not in ("cmp", "test"): body += self.wr(A[0], "r", w, addr, nxt)
+            return "{ " + body + " }"
+        if op in ("inc", "dec", "neg", "not"):
+            w = self.width(A[0])
+            m, sb = ("0xffffffffu", 31) if w == 32 else ((f"0x{(1 << w) - 1:x}u"), w - 1)
+            a_ = self.rd(A[0], w, addr, nxt)
+            if op == "not": return self.wr(A[0], f"~{a_}", w, addr, nxt)
+            e = {"inc": "a + 1", "dec": "a - 1", "neg": "0u - a"}[op]
+            of = {"inc": f"r == (1u << {sb})", "dec": f"a == (1u << {sb})", "neg": f"a == (1u << {sb})"}[op]
+            extra = "cf = a != 0; " if op == "neg" else ""
+            return (f"{{ uint32_t a = {a_}, r = ({e}) & {m}; {extra}of = {of}; zf = r == 0; "
+                    f"sf = (r >> {sb}) & 1; pf = PF(r); {self.wr(A[0], 'r', w, addr, nxt)} }}")
+        if op in ("shl", "shr", "sar"):
+            w = self.width(A[0])
+            if w != 32: raise NotImplementedError(op + " " + a)
+            n = A[1] if len(A) > 1 else "1"
+            cnt = "(ecx&31u)" if n == "cl" else f"({int(n, 0) & 31}u)"
+            a_ = self.rd(A[0], 32, addr, nxt)
+            e = {"shl": "a << n", "shr": "a >> n", "sar": "(uint32_t)((int32_t)a >> n)"}[op]
+            return (f"{{ uint32_t a = {a_}, n = {cnt}; if (n) {{ uint32_t r = {e}; zf = r == 0; "
+                    f"sf = r >> 31; pf = PF(r); {self.wr(A[0], 'r', 32, addr, nxt)} }} }}")
+        if op == "imul" and len(A) >= 2:
+            s1, s2 = (A[0], A[1]) if len(A) == 2 else (A[1], A[2])
+            return (f"{{ int64_t p = (int64_t)(int32_t){self.rd(s1, 32, addr, nxt)} * "
+                    f"(int32_t){self.rd(s2, 32, addr, nxt)}; cf = of = p != (int32_t)p; "
+                    f"{self.wr(A[0], '(uint32_t)p', 32, addr, nxt)} }}")
+        if op == "cdq": return "edx = (uint32_t)((int32_t)eax >> 31);"
+        if op.startswith("set") and "j" + op[3:] in CC:
+            return self.wr(A[0], CC["j" + op[3:]], 8, addr, nxt)
+        if op.startswith("cmov") and "j" + op[4:] in CC:
+            return f"if ({CC['j' + op[4:]]}) {self.wr(A[0], self.rd(A[1], 32, addr, nxt), 32, addr, nxt)}"
+        # control de flujo
+        if op in CC or op == "jmp":
+            t = A[0]
+            if re.match(r"^0x[0-9a-f]+$", t):
+                tv = int(t, 16)
+                cond = "" if op == "jmp" else f"if ({CC[op]}) "
+                if self.lo <= tv < self.hi:
+                    self.labels.add(tv)
+                    return f"{cond}goto L{tv:x};"
+                return f"{cond}{{ {g.callexpr(tv, tail=True)} }}"
+            m = re.match(r"^DWORD PTR \[(e[a-z]{2})\*4\+0x([0-9a-f]+)\]$", t)
+            if op == "jmp" and m:
+                tbl, cases = int(m.group(2), 16), []
+                while True:
+                    v = g.pe.u32(tbl + 4 * len(cases))
+                    if v is None or not (self.lo <= v < self.hi) or len(cases) > 4096: break
+                    cases.append(v)
+                    self.labels.add(v)
+                sw = " ".join(f"case {i}: goto L{v:x};" for i, v in enumerate(cases))
+                return f"switch ({m.group(1)}) {{ {sw} default: TRAP(0x{addr:x}); }}"
+            tgt = self.rd(t, 32, addr, nxt)
+            return f"{{ uint32_t t = {tgt}; esp += 0; g_esp = esp; return dispatch(t)(esp, ecx, edx); }}"
+        if op == "call":
+            t = A[0]
+            if re.match(r"^0x[0-9a-f]+$", t):
+                return g.callexpr(int(t, 16))
+            return (f"{{ uint32_t t = {self.rd(t, 32, addr, nxt)}; esp -= 4; uint64_t r = "
+                    f"dispatch(t)(esp, ecx, edx); eax = (uint32_t)r; edx = (uint32_t)(r >> 32); esp = g_esp; }}")
+        if op == "ret":
+            n = int(A[0], 0) if A else 0
+            return f"esp += {4 + n}; g_esp = esp; return eax | ((uint64_t)edx << 32);"
+        # x87: solo st(0) devuelto por una llamada
+        if op == "fstp":
+            w = self.width(A[0])
+            if A[0].startswith("st"): return ";"
+            return (f"STD({self.ea(A[0], addr, nxt)}, g_st0);" if w == 64
+                    else f"STF({self.ea(A[0], addr, nxt)}, (float)g_st0);")
+        if op == "fld":
+            w = self.width(A[0])
+            return f"g_st0 = {'LDD' if w == 64 else '(double)LDF'}({self.ea(A[0], addr, nxt)});"
+        # SSE
+        d0 = self.x(A[0]) if A else None
+        if op in ("movsd", "movq") and len(A) == 2:
+            if d0:
+                if A[1].startswith("xmm"):
+                    return (f"{d0}.q[0] = {self.x(A[1])}.q[0];" if op == "movsd"
+                            else f"{d0}.q[0] = {self.x(A[1])}.q[0]; {d0}.q[1] = 0;")
+                return f"{d0}.q[0] = {self.xrd64(A[1], addr, nxt, 'q')}; {d0}.q[1] = 0;"
+            return f"ST64({self.ea(A[0], addr, nxt)}, {self.x(A[1])}.q[0]);"
+        if op in ("movlpd", "movlps"):
+            if d0: return f"{d0}.q[0] = {self.xrd64(A[1], addr, nxt, 'q')};"
+            return f"ST64({self.ea(A[0], addr, nxt)}, {self.x(A[1])}.q[0]);"
+        if op == "movss":
+            if d0:
+                if A[1].startswith("xmm"): return f"{d0}.f[0] = {self.x(A[1])}.f[0];"
+                return f"{d0}.u[0] = LD32({self.ea(A[1], addr, nxt)}); {d0}.u[1] = {d0}.u[2] = {d0}.u[3] = 0;"
+            return f"ST32({self.ea(A[0], addr, nxt)}, {self.x(A[1])}.u[0]);"
+        if op == "movd":
+            if d0: return f"{d0}.u[0] = {self.rd(A[1], 32, addr, nxt)}; {d0}.u[1] = {d0}.u[2] = {d0}.u[3] = 0;"
+            return self.wr(A[0], f"{self.x(A[1])}.u[0]", 32, addr, nxt)
+        if op in ("movapd", "movaps", "movdqa", "movdqu", "movups", "movupd"):
+            if d0: return f"{d0} = {self.xrd128(A[1], addr, nxt)};"
+            return f"STX({self.ea(A[0], addr, nxt)}, {self.x(A[1])});"
+        if op in ("addsd", "subsd", "mulsd", "divsd", "minsd", "maxsd"):
+            s = self.xrd64(A[1], addr, nxt)
+            if op in ("minsd", "maxsd"):
+                c = "<" if op == "minsd" else ">"
+                return f"{{ double b = {s}; {d0}.d[0] = ({d0}.d[0] {c} b) ? {d0}.d[0] : b; }}"
+            c = {"addsd": "+", "subsd": "-", "mulsd": "*", "divsd": "/"}[op]
+            return f"{d0}.d[0] = {d0}.d[0] {c} {s};"
+        if op in ("addss", "subss", "mulss", "divss"):
+            c = {"addss": "+", "subss": "-", "mulss": "*", "divss": "/"}[op]
+            s = f"{self.x(A[1])}.f[0]" if A[1].startswith("xmm") else f"LDF({self.ea(A[1], addr, nxt)})"
+            return f"{d0}.f[0] = {d0}.f[0] {c} {s};"
+        if op in ("xorpd", "xorps", "pxor", "andpd", "andps", "pand", "orpd", "orps", "por",
+                  "andnpd", "andnps", "pandn"):
+            if op in ("xorpd", "xorps", "pxor") and A[0] == A[1]:
+                return f"{d0}.q[0] = 0; {d0}.q[1] = 0;"
+            s = self.xrd128(A[1], addr, nxt)
+            c = "^" if "xor" in op else "&" if "and" in op else "|"
+            n = "~" if "andn" in op else ""
+            return (f"{{ X128 s = {s}; {d0}.q[0] = ({n}{d0}.q[0]) {c} s.q[0]; "
+                    f"{d0}.q[1] = ({n}{d0}.q[1]) {c} s.q[1]; }}")
+        if op in ("ucomisd", "comisd"):
+            s = self.xrd64(A[1], addr, nxt)
+            return (f"{{ double a = {d0}.d[0], b = {s}; int u = (a != a) || (b != b); "
+                    f"zf = u || a == b; cf = u || a < b; pf = u; sf = 0; of = 0; }}")
+        if op in ("ucomiss", "comiss"):
+            s = f"{self.x(A[1])}.f[0]" if A[1].startswith("xmm") else f"LDF({self.ea(A[1], addr, nxt)})"
+            return (f"{{ float a = {d0}.f[0], b = {s}; int u = (a != a) || (b != b); "
+                    f"zf = u || a == b; cf = u || a < b; pf = u; sf = 0; of = 0; }}")
+        m = re.match(r"^cmp(eq|lt|le|unord|neq|nlt|nle|ord)sd$", op)
+        if m:
+            s = self.xrd64(A[1], addr, nxt)
+            e = {"eq": "a == b", "lt": "a < b", "le": "a <= b", "unord": "a != a || b != b",
+                 "neq": "!(a == b)", "nlt": "!(a < b)", "nle": "!(a <= b)", "ord": "a == a && b == b"}[m.group(1)]
+            return f"{{ double a = {d0}.d[0], b = {s}; {d0}.q[0] = ({e}) ? ~0ull : 0ull; }}"
+        if op in ("cvttsd2si", "cvtsd2si"):
+            s = self.xrd64(A[1], addr, nxt)
+            f = "CVTT" if op == "cvttsd2si" else "CVTR"
+            return self.wr(A[0], f"{f}({s})", 32, addr, nxt)
+        if op in ("cvttss2si", "cvtss2si"):
+            s = f"{self.x(A[1])}.f[0]" if A[1].startswith("xmm") else f"LDF({self.ea(A[1], addr, nxt)})"
+            f = "CVTT" if op == "cvttss2si" else "CVTR"
+            return self.wr(A[0], f"{f}((double){s})", 32, addr, nxt)
+        if op == "cvtsd2ss": return f"{d0}.f[0] = (float){self.xrd64(A[1], addr, nxt)};"
+        if op == "cvtss2sd":
+            s = f"{self.x(A[1])}.f[0]" if A[1].startswith("xmm") else f"LDF({self.ea(A[1], addr, nxt)})"
+            return f"{d0}.d[0] = (double){s};"
+        if op == "cvtsi2sd": return f"{d0}.d[0] = (double)(int32_t){self.rd(A[1], 32, addr, nxt)};"
+        if op == "cvtsi2ss": return f"{d0}.f[0] = (float)(int32_t){self.rd(A[1], 32, addr, nxt)};"
+        if op == "punpckldq":
+            s = self.xrd128(A[1], addr, nxt)
+            return (f"{{ X128 s = {s}, d = {d0}; {d0}.u[0] = d.u[0]; {d0}.u[1] = s.u[0]; "
+                    f"{d0}.u[2] = d.u[1]; {d0}.u[3] = s.u[1]; }}")
+        if op == "punpcklqdq":
+            s = self.xrd128(A[1], addr, nxt)
+            return f"{{ X128 s = {s}; {d0}.q[1] = s.q[0]; }}"
+        if op in ("unpcklpd",):
+            s = self.xrd128(A[1], addr, nxt)
+            return f"{{ X128 s = {s}; {d0}.q[1] = s.q[0]; }}"
+        raise NotImplementedError(op + " " + a)
+
+    def emit(self):
+        body = []
+        for i, (addr, op, a) in enumerate(self.ins):
+            nxt = self.ins[i + 1][0] if i + 1 < len(self.ins) else addr + 1
+            try:
+                c = self.tr(addr, op, a, nxt)
+            except (NotImplementedError, ValueError, IndexError) as e:
+                self.unimpl[op] += 1
+                c = f"UNIMPL(0x{addr:x}); /* {op} {a} */"
+            body.append((addr, c))
+        out = [f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{",
+               "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = 0;",
+               "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;",
+               "  X128 " + ", ".join(f"x{i} = {{{{0}}}}" for i in range(8)) + ";"]
+        for addr, c in body:
+            if addr in self.labels: out.append(f"L{addr:x}:;")
+            out.append("  " + c)
+        out.append("  g_esp = esp; return eax | ((uint64_t)edx << 32);")
+        out.append("}")
+        return "\n".join(out)
+
+
+class Gen:
+    def __init__(self, exe, dis, table):
+        self.pe = PE(exe)
+        self.ins = parse(dis)
+        gml = json.load(open(table))
+        have = {a for a, _, _ in self.ins}
+        entries = {v for v in gml.values() if v in have}
+        for a, op, x in self.ins:  # destinos de call directos dentro de lo desensamblado
+            if op == "call" and re.match(r"^0x[0-9a-f]+$", x) and int(x, 16) in have:
+                entries.add(int(x, 16))
+        self.entries = entries
+        self.externs = set()
+
+    def callexpr(self, tv, tail=False):
+        name = f"f_{tv:x}" if tv in self.entries else f"rt_{tv:x}"
+        if tv not in self.entries: self.externs.add(name)
+        if tail:
+            return f"g_esp = esp; return {name}(esp, ecx, edx);"
+        return (f"{{ esp -= 4; uint64_t r = {name}(esp, ecx, edx); eax = (uint32_t)r; "
+                f"edx = (uint32_t)(r >> 32); esp = g_esp; }}")
+
+    def run(self, out):
+        ents = sorted(self.entries)
+        groups, k = collections.defaultdict(list), 0
+        import bisect
+        for ins in self.ins:
+            k = bisect.bisect_right(ents, ins[0]) - 1
+            if k >= 0: groups[ents[k]].append(ins)
+        fns, unimpl, n = [], collections.Counter(), 0
+        for e in ents:
+            f = Fn(self, e, groups[e])
+            fns.append(f.emit())
+            unimpl.update(f.unimpl)
+            n += len(groups[e])
+        with open(out, "w") as fo:
+            fo.write('#include "x86rt.h"\n')
+            for e in ents: fo.write(f"uint64_t f_{e:x}(uint32_t, uint32_t, uint32_t);\n")
+            for x in sorted(self.externs): fo.write(f"extern uint64_t {x}(uint32_t, uint32_t, uint32_t);\n")
+            fo.write("\n\n".join(fns) + "\n")
+        print(f"funciones {len(ents)}, instrucciones {n}, sin traducir {sum(unimpl.values())}, "
+              f"externas {len(self.externs)}", file=sys.stderr)
+        for o, c in unimpl.most_common(15): print(f"  sin traducir: {o} x{c}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    Gen(sys.argv[1], sys.argv[2], sys.argv[3]).run(sys.argv[4])
