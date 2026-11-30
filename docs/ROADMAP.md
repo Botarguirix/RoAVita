@@ -27,7 +27,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | Punto | Qué falta |
 |---|---|
-| 1.2 Funciones gigantes | 🔶 `state_update` y `hurtbox_collision` (≈600 KiB de x86 cada una) no compilaban con gcc `-O2` en 1 h. Ya se trocean en partes de 8000 instrucciones; compilando para medir |
+| 1.2 Funciones gigantes | 🔶 `state_update` y `hurtbox_collision` (≈600 KiB de x86 cada una) no compilan en más de 1 h ni troceadas. Diagnosticar |
 | 1.3 Desensamblar el `.exe` entero | ⬜ Siguiente paso tras 1.2 |
 
 ### B. Lo puede comprobar Claude en la Vita (agente: capturas, entradas, archivos)
@@ -80,7 +80,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
 | 1.1 | Traducir las instrucciones del código YYC | 🖥️ | 483 124 instrucciones (Zetterburn completo, `state_update`, `hurtbox_collision`): **0 sin traducir** |
-| 1.2 | Trocear funciones gigantes | 🔶 | gcc `-O2` no terminaba en 1 h (1,5 GB de RAM por función) |
+| 1.2 | Trocear funciones gigantes | 🔶 | gcc no termina `state_update` ni `hurtbox_collision`: `-O2` más de 1 h (1,5 GB), `-O1` más de 1 h, troceadas en partes de 8000 instrucciones más de 1 h (2,3 GB). Las demás (hasta 1,5 MB de C) compilan en segundos. Sospecha: sus `switch` enormes y los saltos entre trozos. Diagnosticar con trozos más pequeños y `-ftime-report` |
 | 1.3 | Desensamblar el `.exe` entero (81 MiB de código) | ⬜ | |
 | 1.4 | Delimitar también las funciones del runtime (no tienen nombre `gml_`) | ⬜ | Entradas = tabla `gml_` + destinos de `call` + punteros a código de `.reloc` |
 | 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | ⬜ | |
