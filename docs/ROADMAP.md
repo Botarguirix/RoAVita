@@ -43,7 +43,6 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | Punto | Qué hacer |
 |---|---|
 | 0.5 Overclock | **Subir los relojes a 500 MHz CPU / 222 MHz GPU con PSVshell.** Lo tienes que hacer tú; da más calor y puede acortar la vida del hardware |
-| 2.3 Medida del original en PC | Permitirme abrir Rivals en tu PC (o abrirlo tú) para medir cuánta CPU gasta un combate: es la referencia de la puerta de decisión |
 | 5.x Controles | Más adelante: comodidad del mapeo en la Vita (botones, L/R, panel trasero) |
 
 ### D. Decisiones abiertas
@@ -96,8 +95,8 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 |---|---|---|---|
 | 2.1 | Compilar el C traducido como programa Windows de 32 bits enlazado con las DLL reales | ⬜ | El mismo código que irá a la Vita, depurable en el PC |
 | 2.2 | Huellas de estado (posiciones, daño, estado de cada jugador por paso) original frente a traducido | ⬜ | Como en Valdis: idénticas tras cada cambio |
-| 2.3 | Coste del original en PC por paso de combate | ⬜ | Necesita abrir el juego (punto C) |
-| 2.4 | Banco de funciones traducidas en la Vita | ⬜ | Factor de velocidad real Vita/PC |
+| 2.3 | Coste del original en PC por paso de combate | 🖥️ | Demo de 4 jugadores: hilo principal 2,0–3,4 ms/frame (media ~2,5) en un i7-4770 |
+| 2.4 | Proporción Vita/PC con el mismo código traducido | 🔶 | Funciones matemáticas: ~14–20× a 500 MHz ⚠️. Falta medirlo con código del runtime de GameMaker (que persigue punteros) |
 
 ## 3. Capa nativa Vita: las 247 importaciones (H3)
 
@@ -171,7 +170,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | Recurso | Riesgo | Qué se hace |
 |---|---|---|
-| **CPU** [CPU-bound] | Una de cada diez instrucciones llama al runtime de GameMaker; en el Cortex-A9 a 500 MHz, `state_update` por jugador y por paso puede no caber en 16,7 ms | Medir en 2.3/2.4 antes de la capa nativa; 1.9; si no llega: reducir a 1 contra 1, o reescribir a mano en C las funciones del runtime más llamadas |
+| **CPU** [CPU-bound] | **Proyección: 1 contra 1 ~20–45 ms, 4 jugadores ~35–80 ms por frame frente a 16,7 ms** (ver VIABILIDAD, «CPU»). Una de cada diez instrucciones llama al runtime | Medir en 2.3/2.4 antes de la capa nativa; 1.9; si no llega: reducir a 1 contra 1, o reescribir a mano en C las funciones del runtime más llamadas |
 | **RAM** [RAM-bound] | ⚠️ ~92 MiB de código + heap del juego + audio | Medir en 1.8; la sonda de 3.9 en cada build |
 | **VRAM** [VMEM-bound] | 1099 MiB de texturas | 4.1 y 4.2 |
 | Compilación | Funciones gigantes | 1.2 |
