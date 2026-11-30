@@ -28,3 +28,30 @@ Lo que genera deriva del juego: **solo en `work/`**, nunca en el repositorio ni 
 - Tamaño ARM (gcc 15.2, `-O2 -mthumb`, Cortex-A9): **723,4 KiB de x86 → 821,2 KiB de ARM (×1,14)**.
   Si se mantiene en todo el juego, los 81 MiB de código serían ~92 MiB en la Vita ⚠️.
 - Nada probado todavía en la Vita; falta el runtime (las 147 funciones externas) para poder ejecutarlo.
+
+## Funciones gigantes (1.2) 🖥️ (30-11-2026)
+`state_update` (598 KiB de x86, 145 799 instrucciones) y `hurtbox_collision` (607 KiB) no compilaban en más de 1 h.
+
+**Causa real: un fallo del traductor, no gcc.** Cada `switch` de GML sale en x86 como `cmp reg, N; ja default; jmp [reg*4+tabla]`, y MSVC deja todas las tablas de una función pegadas. El traductor leía la tabla hasta encontrar una dirección fuera de la función, así que se tragaba las tablas vecinas: `switch` de ~2700 casos en lugar de 14, miles de etiquetas falsas y cientos de entradas falsas entre trozos (un trozo de 2000 instrucciones: 1,08 MB de C, 138 KB de ARM y 81 s).
+**Arreglo:** `swcount()` toma el número de casos del `cmp reg, N` previo (los 447 `switch` de lo traducido siguen ese patrón). El C de lo traducido pasa de 117 MB a 40 MB.
+
+**Cortes por coste** (`cuts()`, `SMART`): cada frontera se busca entre 0,6 y 1,4 × `CHUNK` donde menos cuesta: 4 × saltos que la cruzan + registros vivos + 1 si se sigue de largo (no hay `jmp`/`ret` justo antes). Reduce las entradas entre trozos un 35–48 %.
+
+`state_update`, gcc 15.2 `-O2`, 8 procesos en paralelo (i7-4770), ya con el arreglo:
+| Trozo | Cortes | Archivos | Entradas entre trozos | ARM | ×x86 | Pared | CPU | Trozo más lento |
+|---|---|---|---|---|---|---|---|---|
+| 1000 | fijos | 147 | — | 844 KB | 1,41 | 74 s | 581 s | 8 s |
+| 2000 | fijos | 74 | 890 | 782 KB | 1,31 | 60 s | 472 s | 11 s |
+| 4000 | fijos | 38 | 533 | 740 KB | 1,24 | 64 s | 482 s | 22 s |
+| 8000 | fijos | 20 | 376 | 721 KB | 1,20 | 89 s | 631 s | 47 s |
+| 2000 | por coste | 88 | 595 | 750 KB | 1,25 | 69 s | 545 s | 16 s |
+| **4000** | **por coste** | 44 | 341 | **725 KB** | **1,21** | 76 s | 547 s | 29 s |
+| 8000 | por coste | 23 | 197 | 704 KB | 1,18 | 93 s | 600 s | 56 s |
+| 4000 `-O1` | por coste | 44 | 341 | 763 KB | 1,27 | 41 s | 304 s | 16 s |
+(Tiempos con ruido: el PC compilaba otras cosas a la vez.) Antes del arreglo: más de 1 h y 132 KB por cada trozo de 8000.
+
+Elegido: **`CHUNK = 4000` con cortes por coste y `-O2`** (`-O1` ahorra 45 % de CPU pero da +5 % de código; estas funciones se ejecutan en cada paso de cada jugador, así que se prima el código).
+`tools/split.py` ahora pone cada trozo en su propio `.c` para compilarlos en paralelo.
+
+**Lote completo** (47 funciones, 1,86 MiB de x86, 173 archivos): **2,23 MiB de ARM (×1,20)**, 398 s de pared y 2884 s de CPU con 8 procesos; el archivo más lento 52 s.
+Pendiente: probar la función entera sin trocear ahora que el `switch` está arreglado (la prueba quedó invalidada por un fallo del guion de medida) y medir en la Vita el coste de los saltos entre trozos.

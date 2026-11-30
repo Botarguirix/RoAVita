@@ -87,6 +87,18 @@ class Fn:
         self.labels, self.unimpl = set(), collections.Counter()
         self.swtargets = {}
 
+    def swcount(self, addr, reg):
+        """Numero de casos de `jmp [reg*4+tabla]`: MSVC lo precede de `cmp reg, N; ja default`.
+        Sin ese limite las tablas contiguas de la misma funcion se leian juntas (2700 casos en
+        lugar de 14), con codigo gigante y miles de entradas falsas entre trozos."""
+        if not hasattr(self, "idx"): self.idx = {a: i for i, (a, _, _) in enumerate(self.ins)}
+        i = self.idx[addr]
+        for j in range(i - 1, max(i - 5, -1), -1):
+            _, op, a = self.ins[j]
+            m = re.match(rf"^{reg},(0x[0-9a-f]+|\d+)$", a.replace(" ", ""))
+            if op == "cmp" and m: return int(m.group(1), 0) + 1
+        return None
+
     # --- constantes y direcciones -------------------------------------------------
     def const(self, s, addr, nxt):
         v = int(s, 16) if s.startswith("0x") else int(s)
@@ -240,7 +252,8 @@ class Fn:
             m = re.match(r"^DWORD PTR \[(e[a-z]{2})\*4\+0x([0-9a-f]+)\]$", t)
             if op == "jmp" and m:
                 tbl, cases = int(m.group(2), 16), []
-                while True:
+                n = self.swcount(addr, m.group(1))
+                while n is None or len(cases) < n:
                     v = g.pe.u32(tbl + 4 * len(cases))
                     if v is None or not (self.lo <= v < self.hi) or len(cases) > 4096: break
                     cases.append(v)
@@ -459,19 +472,55 @@ class Fn:
         self.LIVE_U, self.LIVE_B = U, B
         return {a: live[i] for i, (a, _, _) in enumerate(self.ins)}
 
+    def cuts(self, body, live, rx):
+        """Fronteras de los trozos: cada corte se busca entre 0,6 y 1,4 veces CHUNK donde menos
+        cuesta cruzar: saltos que lo atraviesan + registros vivos + seguir de largo (no hay
+        jmp/ret justo antes). Devuelve [(inicio, fin)] en indices de body."""
+        n = len(body)
+        if not SMART:
+            return [(i, min(i + CHUNK, n)) for i in range(0, n, CHUNK)]
+        pos = {a: i for i, (a, _) in enumerate(body)}
+        diff = [0] * (n + 2)
+        for i, (_, line) in enumerate(body):
+            for t in rx.findall(line):
+                j = pos.get(int(t, 16))
+                if j is None or j == i + 1: continue
+                lo, hi = min(i, j), max(i, j)
+                diff[lo + 1] += 1; diff[hi + 1] -= 1
+        cross, c = [0] * (n + 1), 0
+        for p in range(n + 1):
+            c += diff[p]; cross[p] = c
+        ops = [op for _, op, _ in self.ins]
+        idx = {a: i for i, (a, _, _) in enumerate(self.ins)}
+        def cost(p):
+            a = body[p][0]
+            prev = ops[idx[body[p - 1][0]]]
+            fall = 0 if prev in ("jmp", "ret") else 1 + bin(live.get(a, 0)).count("1")
+            return 4 * cross[p] + fall
+        out, s = [], 0
+        while n - s > int(CHUNK * 1.4):
+            p = min(range(s + int(CHUNK * 0.6), s + int(CHUNK * 1.4)), key=cost)
+            out.append((s, p)); s = p
+        out.append((s, n))
+        return out
+
     def emit_chunked(self, body):
         """Funciones gigantes (gcc tarda horas): trozos de CHUNK instrucciones que comparten el
         estado en una estructura; cada trozo devuelve la direccion por la que seguir (0 = ret)."""
         REGS = ("eax", "ecx", "edx", "ebx", "esp", "esi", "edi", "ebp", "zf", "cf", "sf", "of", "pf")
         XR = [f"x{i}" for i in range(8)]
-        chunks = [body[i:i + CHUNK] for i in range(0, len(body), CHUNK)]
+        rx = re.compile(r"goto L([0-9a-f]+);")
+        live = self.liveness()
+        U, Bm = self.LIVE_U, self.LIVE_B
+        chunks = [body[i:j] for i, j in self.cuts(body, live, rx)]
         bounds = [(c[0][0], chunks[k + 1][0][0] if k + 1 < len(chunks) else self.hi) for k, c in enumerate(chunks)]
-        cid = lambda a: next(k for k, (lo, hi) in enumerate(bounds) if lo <= a < hi)
+        los = [b[0] for b in bounds]
+        import bisect
+        cid = lambda a: bisect.bisect_right(los, a) - 1
         S = f"S_{self.start:x}"
         ret = "g_esp = esp; return eax | ((uint64_t)edx << 32);"
         out = [f"typedef struct {{ uint32_t {', '.join(REGS)}; X128 {', '.join(XR)}; }} {S};"]
         entries = [set() for _ in chunks]
-        rx = re.compile(r"goto L([0-9a-f]+);")
         for k, c in enumerate(chunks):
             for _, line in c:
                 for t in rx.findall(line):
@@ -481,8 +530,6 @@ class Fn:
         allent = sorted(set().union(*entries) | {c[0][0] for c in chunks})
         ID = {a: i + 1 for i, a in enumerate(allent)}
         # solo cruzan entre trozos los registros vivos en la entrada de destino
-        live = self.liveness()
-        U, Bm = self.LIVE_U, self.LIVE_B
         def names(a):
             v = live.get(a, (1 << len(U)) - 1); r = ["esp"]
             for u in U:
@@ -528,7 +575,8 @@ class Fn:
         return "\n".join(out)
 
 
-CHUNK = 8000
+CHUNK = 4000  # medido 30-11: 2000-8000 dan tiempos parecidos; 4000 equilibra tamano y trozo mas lento
+SMART = True  # cortes elegidos por coste (cuts); False = cada CHUNK instrucciones
 
 
 class Gen:

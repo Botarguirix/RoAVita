@@ -10,7 +10,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Alcanzable | Cómo se demuestra | Estado |
 |---|---|---|---|
-| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | ⬜ (un personaje ya compila: ×1,14) |
+| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | ⬜ (un personaje y las dos funciones gigantes ya compilan: ×1,20) |
 | H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | ⬜ |
 | H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ⬜ |
 | H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ⬜ |
@@ -29,7 +29,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | Punto | Qué falta |
 |---|---|
-| 1.2 Funciones gigantes | 🔶 `state_update` y `hurtbox_collision` (≈600 KiB de x86 cada una) no compilan en más de 1 h ni troceadas. Diagnosticar |
+| 1.2 Funciones gigantes | 🖥️ Resuelto: el traductor leía de más las tablas de `switch`. Ahora `state_update` compila en ~1 min (×1,21). Falta medir en la Vita los saltos entre trozos |
 | 1.3 Desensamblar el `.exe` entero | ⬜ Siguiente paso tras 1.2 |
 
 ### B. Lo puede comprobar Claude en la Vita (agente: capturas, entradas, archivos)
@@ -82,7 +82,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
 | 1.1 | Traducir las instrucciones del código YYC | 🖥️ | 483 124 instrucciones (Zetterburn completo, `state_update`, `hurtbox_collision`): **0 sin traducir** |
-| 1.2 | Trocear funciones gigantes | 🔶 | gcc no termina `state_update` ni `hurtbox_collision`: `-O2` más de 1 h (1,5 GB), `-O1` más de 1 h, troceadas en partes de 8000 instrucciones más de 1 h (2,3 GB). Las demás (hasta 1,5 MB de C) compilan en segundos. Sospecha: sus `switch` enormes y los saltos entre trozos. Diagnosticar con trozos más pequeños y `-ftime-report` |
+| 1.2 | Trocear funciones gigantes | 🖥️ | Causa: las tablas de `switch` contiguas se leían juntas (2700 casos en vez de 14). Arreglado con el `cmp reg, N` previo, más cortes por coste cada ~4000 instrucciones. `state_update`: 598 KiB → 725 KB de ARM (×1,21), ~1 min con 8 procesos. Lote de prueba (1,86 MiB): ×1,20, 398 s. Ver TRADUCTOR.md |
 | 1.3 | Desensamblar el `.exe` entero (81 MiB de código) | ⬜ | |
 | 1.4 | Delimitar también las funciones del runtime (no tienen nombre `gml_`) | ⬜ | Entradas = tabla `gml_` + destinos de `call` + punteros a código de `.reloc` |
 | 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | ⬜ | |
