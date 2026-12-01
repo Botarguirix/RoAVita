@@ -55,3 +55,13 @@ Elegido: **`CHUNK = 4000` con cortes por coste y `-O2`** (`-O1` ahorra 45 % de C
 
 **Lote completo** (47 funciones, 1,86 MiB de x86, 173 archivos): **2,23 MiB de ARM (×1,20)**, 398 s de pared y 2884 s de CPU con 8 procesos; el archivo más lento 52 s.
 Pendiente: probar la función entera sin trocear ahora que el `switch` está arreglado (la prueba quedó invalidada por un fallo del guion de medida) y medir en la Vita el coste de los saltos entre trozos.
+
+## Regenerar work/ (comprobado el 30-11-2026 en la PC de casa)
+`work/` no está en el repo. A partir de `RivalsofAether.exe` de Steam (SHA-256 en VIABILIDAD.md):
+1. `cp "<Steam>/Rivals of Aether/RivalsofAether.exe" work/roa.exe`
+2. `python -I tools/petable.py work/roa.exe work/gmltable.json`
+3. `python -I tools/ranges.py work/gmltable.json zetter state_update hurtbox_collision > work/zranges.txt` (en Windows sale con CRLF, igual que el original)
+4. `zdis.txt`, en WSL (binutils 2.46) desde `work/`, con un script `.sh` (por `wsl -- bash -c '...'` las variables se expanden antes de tiempo):
+   `while read a b n; do objdump -d -M intel --no-show-raw-insn --start-address=0x$a --stop-address=0x$b roa.exe | grep -E "^ +[0-9a-f]+:" | sed "s/^/$n\t/"; done < zranges.txt > zdis.txt`
+   Tarda más de 10 min. SHA-256 de referencia: `f205e2c3ad56dac5c4bcacdeec4c4c490d15f54719d911acdfbda49a4ac7833a` (483 124 líneas).
+5. `python -I tools/x86c.py work/roa.exe work/zdis.txt work/gmltable.json work/ztrans.c` y `python -I tools/split.py work/ztrans.c work/zsplit`

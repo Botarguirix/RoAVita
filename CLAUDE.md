@@ -3,12 +3,13 @@
 Hablar en español. Estado y tareas: `docs/ROADMAP.md` (leerlo primero). Cifras: `docs/VIABILIDAD.md`. Traductor: `docs/TRADUCTOR.md`.
 
 ## Separación entre proyectos
-- Este proyecto vive **solo** en `D:\Proyectos\GameMaker\RivalsVita`. No modificar ValdisStoryVita, MomodoraVita ni otros proyectos: de ellos solo se leen documentos y experiencias.
-- Lo común entre proyectos va a `D:\Proyectos\_VitaComun` (guías en `conocimiento\00_INDICE.md`), **solo añadiendo**: no cambiar lo que escribieron otros proyectos.
+- Este proyecto vive **solo** en esta carpeta del repo: `D:\Proyectos\GameMaker\RivalsVita` en la PC de trabajo y `C:\Users\ikari\Documents\RoAVita\RivalsVita` en la de casa. El repo no tiene remoto: se pasa entre PCs con `git bundle`. No modificar ValdisStoryVita, MomodoraVita ni otros proyectos: de ellos solo se leen documentos y experiencias.
+- Lo común entre proyectos va a `_VitaComun` (`D:\Proyectos\_VitaComun` en el trabajo; en casa hay una copia de solo lectura de las guías en `C:\Users\ikari\Documents\RoAVita\_VitaComun`), con las guías en `conocimiento\00_INDICE.md`, **solo añadiendo**: no cambiar lo que escribieron otros proyectos.
+- `work/` no viaja con el repo: se regenera con los comandos de `docs/TRADUCTOR.md` § Regenerar work/.
 - Herramientas propias en `tools/` (UndertaleModTool CLI copiado en `tools/utmt_cli/`, ignorado por git).
 
 ## Vita
-- 192.168.1.42 (PCH-1101), compartida con Momodora. Agente: `~/wsl-agent-rivals.sh` (configuración `~/vita-agent-config-rivals`, ver `tools/local.env`).
+- (PC de trabajo) 192.168.1.42 (PCH-1101), compartida con Momodora. En la PC de casa todavía no hay agente de Rivals en WSL. Agente: `~/wsl-agent-rivals.sh` (configuración `~/vita-agent-config-rivals`, ver `tools/local.env`).
 - **Una sola sesión de agente a la vez**: antes de nada, `pgrep -af vita_agent.py` en WSL y `system snapshot` (mirar `foreground`). Si otro proyecto la está usando, esperar.
 
 ## Reglas del encargo

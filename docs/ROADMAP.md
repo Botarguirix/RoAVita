@@ -4,7 +4,7 @@ Actualizado: 2026-11-30 (día 1: viabilidad hecha, traductor x86 → C v0 funcio
 
 Leyenda: ✅ verificado EN LA VITA · 🖥️ solo probado en PC · ⬜ pendiente · 🔶 en curso o a medias · ⚠️ estimación sin confirmar
 
-Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRADUCTOR.md](TRADUCTOR.md) (diseño y medidas del traductor).
+Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRADUCTOR.md](TRADUCTOR.md) (diseño y medidas del traductor) · [RUNTIME_NATIVO.md](RUNTIME_NATIVO.md) (ABI de YYC y funciones del runtime) · [RECURSOS.md](RECURSOS.md) (inventario de data.win).
 
 ## Alcanzables (lo que vas a poder ver, en orden)
 
@@ -118,7 +118,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
-| 4.1 | Texturas comprimidas (1099 MiB en RGBA) | ⬜ | DXT5 = 1/4; paquete propio generado en PC |
+| 4.1 | Texturas comprimidas (1099 MiB en RGBA) | 🔶 | Inventario hecho ([RECURSOS.md](RECURSOS.md)): 98 páginas compartidas entre personajes (solo 32 de un único prefijo); un personaje arrastra 150–200 MiB en RGBA. Reempaquetar por grupo de carga + DXT5/DXT1. Falta medir el área recortada |
 | 4.2 | Carga por combate: personajes + escenario + HUD | ⬜ | VRAM < 112 MiB; subidas a GPU repartidas entre frames (7–18 ms por 4 MB) |
 | 4.3 | `audiogroup*.dat` (~128 MB) y 149 OGG | ⬜ | Música en streaming; efectos en memoria con tope |
 | 4.4 | Lectura de los datos desde `ux0:` sin bloquear | ⬜ | Hilo cargador en el núcleo 2 |
@@ -172,9 +172,9 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
-| 9.1 | Identificar las funciones del runtime más llamadas | ⬜ | En Zetterburn: `0x401680` (18 534 llamadas), `0x5555f00`, `0x55575c0`, `0x453880`, `0x5557a60`... |
-| 9.2 | Documentar el ABI de YYC (RValue, instancias, variables, `with`) | ⬜ | |
-| 9.3 | Reescribirlas en C y conectarlas por dirección (sustituyen a la traducción) | ⬜ | Comprobar con huellas que el resultado es idéntico (2.2) |
+| 9.1 | Identificar las funciones del runtime más llamadas | 🖥️ | Las ~25 primeras identificadas por desensamblado: `0x401680` = `FREE_RValue` (802 000 llamadas en todo el exe), `0x5555f00` = escritura en array, `0x5557a60`/`0x55575c0` = `REAL_RValue`/`INT32_RValue`, `0x453880` = `operator+(YYRValue,int)`… Ver [RUNTIME_NATIVO.md](RUNTIME_NATIVO.md) |
+| 9.2 | Documentar el ABI de YYC (RValue, instancias, variables, `with`) | 🔶 | RValue (16 B, kind en +0xC), RefString, arrays 2D (`i*32000+j`), variables integradas: hechos. Faltan `CInstance`, `with` y la tabla de funciones integradas |
+| 9.3 | Reescribirlas en C y conectarlas por dirección (sustituyen a la traducción) | ⬜ | Plan en 5 fases en RUNTIME_NATIVO.md §3 (primero `FREE_RValue` en línea y las conversiones). Comprobar con huellas que el resultado es idéntico (2.2) |
 | 9.4 | Medir la ganancia por función en la Vita | ⬜ | |
 
 ## Riesgos (con números)

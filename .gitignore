@@ -1,3 +1,4 @@
 work/
 tools/utmt_cli/
 tools/local.env
+tools/__pycache__/
