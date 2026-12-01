@@ -576,6 +576,8 @@ class Fn:
 
 
 CHUNK = 4000  # medido 30-11: 2000-8000 dan tiempos parecidos; 4000 equilibra tamano y trozo mas lento
+# Funciones del runtime con version nativa en rt_native.h (roadmap 9.3); vacio = todas por rt_XXXX
+NATIVE = {0x401680, 0x401870, 0x5557a60, 0x55575c0, 0x5556250}
 SMART = True  # cortes elegidos por coste (cuts); False = cada CHUNK instrucciones
 
 
@@ -591,10 +593,15 @@ class Gen:
                 entries.add(int(x, 16))
         self.entries = entries
         self.externs = set()
+        self.nnative = 0
 
     def callexpr(self, tv, tail=False):
         name = f"f_{tv:x}" if tv in self.entries else f"rt_{tv:x}"
         if tv not in self.entries: self.externs.add(name)
+        if tv in NATIVE and not tail:  # runtime nativo (rt_native.h): sin hueco de vuelta ni g_esp
+            self.nnative += 1
+            return (f"{{ uint64_t r = rtn_{tv:x}(esp, ecx, edx); eax = (uint32_t)r; "
+                    f"edx = (uint32_t)(r >> 32); esp += RTN_POP_{tv:x}; }}")
         if tail:
             return f"g_esp = esp; return {name}(esp, ecx, edx);"
         return (f"{{ esp -= 4; uint64_t r = {name}(esp, ecx, edx); eax = (uint32_t)r; "
@@ -614,12 +621,12 @@ class Gen:
             unimpl.update(f.unimpl)
             n += len(groups[e])
         with open(out, "w") as fo:
-            fo.write('#include "x86rt.h"\n')
+            fo.write('#include "x86rt.h"\n' + ('#include "rt_native.h"\n' if NATIVE else ''))
             for e in ents: fo.write(f"uint64_t f_{e:x}(uint32_t, uint32_t, uint32_t);\n")
             for x in sorted(self.externs): fo.write(f"extern uint64_t {x}(uint32_t, uint32_t, uint32_t);\n")
             fo.write("".join("\n/*FN*/\n" + f for f in fns) + "\n")
         print(f"funciones {len(ents)}, instrucciones {n}, sin traducir {sum(unimpl.values())}, "
-              f"externas {len(self.externs)}", file=sys.stderr)
+              f"externas {len(self.externs)}, llamadas nativas {self.nnative}", file=sys.stderr)
         for o, c in unimpl.most_common(15): print(f"  sin traducir: {o} x{c}", file=sys.stderr)
 
 

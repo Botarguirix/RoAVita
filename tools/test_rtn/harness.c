@@ -1,0 +1,63 @@
+/* Lado nativo del test diferencial (ver ref.py). Compilar en Linux/WSL de 64 bits:
+   gcc -O2 -I tools -o work/test_rtn/harness tools/test_rtn/harness.c
+   La arena y la pila se mapean en direcciones bajas fijas para que valgan como punteros de 32 bits. */
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include "rt_native.h"
+
+#define ARENA 256
+#define A0 0x10000000u
+#define STK 0x20001000u
+
+uint32_t g_esp, g_delta, g_fs[16];
+double g_st0;
+xfn dispatch(uint32_t a) { (void)a; abort(); }
+void TRAP(uint32_t a) { (void)a; abort(); }
+void UNIMPL(uint32_t a) { (void)a; abort(); }
+
+static uint32_t fallback, nlog, lg[16];
+static void logit(uint32_t t, uint32_t a) { if (nlog < 8) { lg[2 * nlog] = t; lg[2 * nlog + 1] = a; } nlog++; }
+void yy_mm_lock(void) { logit(1, 0); }
+void yy_mm_unlock(void) { logit(2, 0); }
+void yy_free(uint32_t p) { logit(3, p); }
+void yy_delete(uint32_t p) { logit(4, p); }
+#define FB(n) uint64_t n(uint32_t a, uint32_t b, uint32_t c) { (void)a; (void)b; fallback = 1; return (uint64_t)c << 32; }
+FB(rt_401680) FB(rt_401870) FB(rt_5557a60) FB(rt_55575c0) FB(rt_5556250)
+
+#pragma pack(push, 1)
+typedef struct { uint32_t func, ecx, edx, nargs, args[4]; uint8_t arena[ARENA]; } Case;
+typedef struct { uint32_t eax, edx; double st0; uint32_t fallback, pop, nlog, log[16]; uint8_t arena[ARENA]; } Res;
+#pragma pack(pop)
+
+int main(int argc, char **argv) {
+    if (mmap((void *)(uintptr_t)A0, 0x1000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == MAP_FAILED ||
+        mmap((void *)(uintptr_t)(STK - 0x2000), 0x3000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == MAP_FAILED) {
+        perror("mmap"); return 1;
+    }
+    FILE *fi = fopen(argv[1], "rb"), *fo = fopen(argv[2], "wb");
+    Case c; int n = 0;
+    while (fread(&c, sizeof c, 1, fi) == 1) {
+        Res r = {0};
+        memcpy(P(A0), c.arena, ARENA);
+        memcpy(P(STK), c.args, 16);
+        fallback = nlog = 0; memset(lg, 0, sizeof lg); g_st0 = 0;
+        uint64_t x; uint32_t pop;
+        switch (c.func) {
+        case 0x401680: x = rtn_401680(STK, c.ecx, c.edx); pop = RTN_POP_401680; break;
+        case 0x401870: x = rtn_401870(STK, c.ecx, c.edx); pop = RTN_POP_401870; break;
+        case 0x5557a60: x = rtn_5557a60(STK, c.ecx, c.edx); pop = RTN_POP_5557a60; break;
+        case 0x55575c0: x = rtn_55575c0(STK, c.ecx, c.edx); pop = RTN_POP_55575c0; break;
+        case 0x5556250: x = rtn_5556250(STK, c.ecx, c.edx); pop = RTN_POP_5556250; break;
+        default: fprintf(stderr, "funcion %x desconocida\n", c.func); return 1;
+        }
+        r.eax = (uint32_t)x; r.edx = (uint32_t)(x >> 32); r.st0 = g_st0;
+        r.fallback = fallback; r.pop = pop; r.nlog = nlog; memcpy(r.log, lg, sizeof lg);
+        memcpy(r.arena, P(A0), ARENA);
+        fwrite(&r, sizeof r, 1, fo); n++;
+    }
+    fclose(fo);
+    printf("%d casos ejecutados con rt_native.h\n", n);
+    return 0;
+}

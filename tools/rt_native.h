@@ -1,0 +1,63 @@
+/* Runtime nativo (roadmap 9.3): versiones en C de las funciones del runtime de YYC mas llamadas.
+   Ver docs/RUNTIME_NATIVO.md. x86c.py sustituye `call 0x...` por rtn_XXXX(esp, ecx, edx), donde
+   esp apunta a los argumentos ya empujados (sin direccion de vuelta). Devuelven eax | edx << 32
+   igual que la funcion original (eax exacto; edx solo donde la original lo deja definido); el traductor suma RTN_POP_XXXX a esp (ret N de thiscall).
+   Cuerpos en rt_native.c. Solo el camino comun es nativo: los casos raros (errores, string a numero, objetos con GC,
+   arrays) llaman a la original rt_XXXX con el mismo convenio que una llamada traducida. */
+#pragma once
+#include "x86rt.h"
+
+/* RValue: { val (8 B); flags (+8); kind (+0xC, 24 bits bajos) } */
+#define RV_KIND(rv) (LD32((rv) + 0xC) & 0xFFFFFFu)
+enum { K_REAL = 0, K_STRING = 1, K_ARRAY = 2, K_PTR = 3, K_INT32 = 7, K_INT64 = 10, K_BOOL = 13, K_ITER = 14 };
+
+extern uint64_t rt_401680(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_401870(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_5557a60(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_55575c0(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_5556250(uint32_t, uint32_t, uint32_t);
+
+/* Ganchos del gestor de memoria del runtime (MemoryManagerMutex, YYFree, operator delete). */
+void yy_mm_lock(void);
+void yy_mm_unlock(void);
+void yy_free(uint32_t p);
+void yy_delete(uint32_t p);
+
+#define RTN_POP_401680 0
+#define RTN_POP_401870 4
+#define RTN_POP_5557a60 0
+#define RTN_POP_55575c0 0
+#define RTN_POP_5556250 0
+
+uint64_t rtn_401680_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_401870_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_5557a60_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_55575c0_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_5556250_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+
+/* Por defecto todo es una llamada a rt_native.c: medido el 30-11, es lo que da menos ARM
+   (-6 % frente a lo traducido; con REAL en linea +8 %, todo en linea +71 %).
+   Con RTN_INLINE_REAL, el caso REAL de las conversiones va en linea (para medir en la Vita). */
+#if !defined(RTN_INLINE_REAL)
+#define rtn_5557a60 rtn_5557a60_slow
+#define rtn_55575c0 rtn_55575c0_slow
+#define rtn_5556250 rtn_5556250_slow
+#else
+static inline uint64_t rtn_5557a60(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    uint32_t rv = LD32(esp);
+    if (RV_KIND(rv) == K_REAL) { g_st0 = LDD(rv); return (uint64_t)edx << 32; }
+    return rtn_5557a60_slow(esp, ecx, edx);
+}
+static inline uint64_t rtn_55575c0(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    uint32_t rv = LD32(esp);
+    if (RV_KIND(rv) == K_REAL) return CVTT(LDD(rv)) | ((uint64_t)rv << 32);
+    return rtn_55575c0_slow(esp, ecx, edx);
+}
+static inline uint64_t rtn_5556250(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    uint32_t rv = LD32(esp);
+    if (RV_KIND(rv) == K_REAL) return (LDD(rv) > 0.5) | ((uint64_t)rv << 32);
+    return rtn_5556250_slow(esp, ecx, edx);
+}
+#endif
+#define rtn_401680 rtn_401680_slow
+#define rtn_401870 rtn_401870_slow

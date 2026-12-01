@@ -174,7 +174,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 |---|---|---|---|
 | 9.1 | Identificar las funciones del runtime más llamadas | 🖥️ | Las ~25 primeras identificadas por desensamblado: `0x401680` = `FREE_RValue` (802 000 llamadas en todo el exe), `0x5555f00` = escritura en array, `0x5557a60`/`0x55575c0` = `REAL_RValue`/`INT32_RValue`, `0x453880` = `operator+(YYRValue,int)`… Ver [RUNTIME_NATIVO.md](RUNTIME_NATIVO.md) |
 | 9.2 | Documentar el ABI de YYC (RValue, instancias, variables, `with`) | 🔶 | RValue (16 B, kind en +0xC), RefString, arrays 2D (`i*32000+j`), variables integradas: hechos. Faltan `CInstance`, `with` y la tabla de funciones integradas |
-| 9.3 | Reescribirlas en C y conectarlas por dirección (sustituyen a la traducción) | ⬜ | Plan en 5 fases en RUNTIME_NATIVO.md §3 (primero `FREE_RValue` en línea y las conversiones). Comprobar con huellas que el resultado es idéntico (2.2) |
+| 9.3 | Reescribirlas en C y conectarlas por dirección (sustituyen a la traducción) | 🔶 | Fase 1 🖥️: `FREE_RValue`, copia y `REAL`/`INT32`/`BOOL_RValue` nativas (`tools/rt_native.c`), 24 835 llamadas. Prueba diferencial contra las originales emuladas con unicorn: 901 casos iguales, 0 distintos (71 delegados). ARM −6 % (2,20 MB frente a 2,34 MB). Faltan las fases 2–5 |
 | 9.4 | Medir la ganancia por función en la Vita | ⬜ | |
 
 ## Riesgos (con números)

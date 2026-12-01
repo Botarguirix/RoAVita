@@ -1,0 +1,185 @@
+"""Test diferencial del runtime nativo (roadmap 9.3).
+
+Ejecuta las funciones ORIGINALES del exe con unicorn (x86 de 32 bits) sobre casos generados y
+compara byte a byte con lo que da rt_native.h compilado (harness.c, en WSL con gcc).
+Uso:  python -P tools/test_rtn/ref.py work/roa.exe gen   work/test_rtn   -> casos.bin + ref.bin
+      (compilar y ejecutar harness: tools/test_rtn/run.sh)
+      python -P tools/test_rtn/ref.py work/roa.exe cmp   work/test_rtn   -> informe
+Formato de caso (little endian): func, ecx, edx, nargs, args[4], arena[ARENA]
+Formato de resultado: eax, edx, st0 (double), fallback, esp_pop, nlog, log[8][2], arena[ARENA]
+"""
+import math, os, random, struct, sys
+import unicorn as U
+from unicorn import x86_const as X
+
+ARENA, A0, STK = 256, 0x10000000, 0x20001000
+RET = 0x0DEAD000
+HOOKS = {0x5553510: 1, 0x5554C50: 2, 0x5558EB0: 3, 0x552CF70: 4}  # lock, unlock, YYFree, delete
+FUNCS = {"free": 0x401680, "copy": 0x401870, "real": 0x5557A60, "int32": 0x55575C0, "bool": 0x5556250}
+CASE = struct.Struct("<8I%ds" % ARENA)
+RES = struct.Struct("<IIdIII16I%ds" % ARENA)
+
+
+def load_pe(path):
+    d = open(path, "rb").read()
+    pe = struct.unpack_from("<I", d, 0x3C)[0]
+    nsec = struct.unpack_from("<H", d, pe + 6)[0]
+    opt = struct.unpack_from("<H", d, pe + 20)[0]
+    base = struct.unpack_from("<I", d, pe + 24 + 28)[0]
+    secs = []
+    for i in range(nsec):
+        o = pe + 24 + opt + 40 * i
+        vsz, va, rsz, roff = struct.unpack_from("<IIII", d, o + 8)
+        secs.append((base + va, max(vsz, rsz), d[roff:roff + rsz]))
+    return secs
+
+
+def make_uc(secs):
+    uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_32)
+    for va, sz, data in secs:
+        lo, hi = va & ~0xFFF, (va + sz + 0xFFF) & ~0xFFF
+        uc.mem_map(lo, hi - lo)
+        uc.mem_write(va, data)
+    uc.mem_map(A0, 0x1000); uc.mem_map(STK - 0x2000, 0x3000); uc.mem_map(RET, 0x1000)
+    uc.mem_map(0, 0x1000)  # fs tiene base 0 en unicorn: fs:[0] (cadena SEH) cae en la pagina 0
+    return uc
+
+
+def fp80_to_double(mant, exp):
+    if exp == 0 and mant == 0: return 0.0
+    sign = -1.0 if exp & 0x8000 else 1.0
+    e = exp & 0x7FFF
+    if e == 0x7FFF: return sign * math.inf if (mant << 1) & ((1 << 64) - 1) == 0 else math.nan
+    return sign * math.ldexp(mant, e - 16383 - 63)
+
+
+def run_orig(uc, func, ecx, edx, args, arena):
+    uc.mem_write(A0, arena)
+    esp = STK
+    uc.mem_write(esp, struct.pack("<4I", *args))
+    esp -= 4; uc.mem_write(esp, struct.pack("<I", RET))
+    for r, v in ((X.UC_X86_REG_ESP, esp), (X.UC_X86_REG_ECX, ecx), (X.UC_X86_REG_EDX, edx),
+                 (X.UC_X86_REG_EAX, 0x11111111), (X.UC_X86_REG_EBX, 0x22222222),
+                 (X.UC_X86_REG_ESI, 0x33333333), (X.UC_X86_REG_EDI, 0x44444444), (X.UC_X86_REG_EBP, STK + 0x800)):
+        uc.reg_write(r, v)
+    uc.reg_write(X.UC_X86_REG_FPCW, 0x27F)  # doble precision, como MSVC
+    uc.mem_write(0, struct.pack("<I", 0xFFFFFFFF))
+    log = []
+
+    def hook(uc, addr, size, user):
+        if addr in HOOKS:
+            sp = uc.reg_read(X.UC_X86_REG_ESP)
+            ret, a1 = struct.unpack("<II", uc.mem_read(sp, 8))
+            log.append((HOOKS[addr], a1 if HOOKS[addr] >= 3 else 0))
+            uc.reg_write(X.UC_X86_REG_ESP, sp + 4)
+            uc.reg_write(X.UC_X86_REG_EIP, ret)
+    h = uc.hook_add(U.UC_HOOK_CODE, hook, begin=min(HOOKS), end=max(HOOKS))
+    try:
+        uc.emu_start(func, RET, count=200000)
+    finally:
+        uc.hook_del(h)
+    eax, edx2, esp2 = (uc.reg_read(r) for r in (X.UC_X86_REG_EAX, X.UC_X86_REG_EDX, X.UC_X86_REG_ESP))
+    top = (uc.reg_read(X.UC_X86_REG_FPSW) >> 11) & 7
+    m, e = uc.reg_read(X.UC_X86_REG_FP0 + top)
+    st0 = fp80_to_double(m, e)
+    return eax, edx2, st0, esp2 - (esp + 4), log, bytes(uc.mem_read(A0, ARENA))
+
+
+def rv(val8, kind, flags=0):
+    return val8 + struct.pack("<II", flags, kind)
+
+
+def gen_cases(rnd):
+    D = [0.0, -0.0, 0.5, 0.5000001, 0.4999999, 1.0, -1.0, 2.5, -2.5, 1e300, -1e300, 2147483647.9,
+         2147483648.0, -2147483648.9, -2147483649.0, 3e9, math.inf, -math.inf, math.nan, 5e-324, 123.456]
+    I32 = [0, 1, -1, 0x7FFFFFFF, -0x80000000, 42, -42]
+    I64 = [0, 1, -1, 1 << 40, -(1 << 40), 0x7FFFFFFFFFFFFFFF, -0x8000000000000000, 0xFFFFFFFF]
+    vals = []
+    for d in D: vals += [(0, struct.pack("<d", d)), (13, struct.pack("<d", d))]
+    for i in I32: vals += [(7, struct.pack("<iI", i, rnd.getrandbits(32))), (3, struct.pack("<iI", i, 0xCAFEBABE))]
+    for i in I64: vals.append((10, struct.pack("<q", i)))
+    for _ in range(40):
+        k = rnd.choice([0, 13, 7, 3, 10])
+        vals.append((k, struct.pack("<d", rnd.uniform(-1e6, 1e6)) if k in (0, 13) else rnd.randbytes(8)))
+    cases = []
+    junk = bytes(rnd.getrandbits(8) for _ in range(ARENA))
+    for name in ("real", "int32", "bool", "free"):
+        for k, v in vals:
+            for hi in (0, 0x80000000):  # bits altos del campo kind (se enmascaran)
+                ar = bytearray(junk); ar[0:16] = rv(v, k | hi, rnd.getrandbits(32))
+                cases.append((FUNCS[name], 0, 0x55555555, [A0, 0, 0, 0], bytes(ar)))
+    # copia: destino en A0+0x20 con basura
+    for k, v in vals:
+        ar = bytearray(junk); ar[0:16] = rv(v, k, rnd.getrandbits(32))
+        cases.append((FUNCS["copy"], A0 + 0x20, 0x55555555, [A0, 0, 0, 0], bytes(ar)))
+    for kind in (4, 5, 8, 9, 11, 12, 14, 0xFFFFFF):  # kinds sin nada que copiar o liberar
+        for name in ("copy", "free", "bool") if kind != 14 else ("copy",):
+            ar = bytearray(junk); ar[0:16] = rv(rnd.randbytes(8), kind, rnd.getrandbits(32))
+            cases.append((FUNCS[name], A0 + 0x20 if name == "copy" else 0, 0x55555555, [A0, 0, 0, 0], bytes(ar)))
+    # strings: RValue en A0, RefString en A0+0x40 {str, refcount, size}
+    for rc in (1, 2, 5):
+        for null in (False, True):
+            ar = bytearray(junk)
+            ar[0:16] = rv(struct.pack("<II", 0 if null else A0 + 0x40, 0x77777777), 1 | 0x01000000, 0)
+            ar[0x40:0x4C] = struct.pack("<III", A0 + 0x80, rc, 9)
+            for name, ecx in (("free", 0), ("copy", A0 + 0x20)):
+                cases.append((FUNCS[name], ecx, 0x55555555, [A0, 0, 0, 0], bytes(ar)))
+    # arrays (solo copia es nativa): RefDyn en A0+0x60 {refcount, filas, owner, ?, nfilas}
+    for owner in (0, A0 + 0x90):
+        ar = bytearray(junk)
+        ar[0:16] = rv(struct.pack("<II", A0 + 0x60, 0), 2, 0)
+        ar[0x60:0x74] = struct.pack("<5I", 1, A0 + 0xA0, owner, 0, 1)
+        cases.append((FUNCS["copy"], A0 + 0x20, 0x55555555, [A0, 0, 0, 0], bytes(ar)))
+    return cases
+
+
+def main():
+    exe, mode, d = sys.argv[1], sys.argv[2], sys.argv[3]
+    os.makedirs(d, exist_ok=True)
+    if mode == "gen":
+        cases = gen_cases(random.Random(1234))
+        uc = make_uc(load_pe(exe))
+        with open(os.path.join(d, "casos.bin"), "wb") as fc, open(os.path.join(d, "ref.bin"), "wb") as fr:
+            for func, ecx, edx, args, ar in cases:
+                fc.write(CASE.pack(func, ecx, edx, 1, *args, ar))
+                try:
+                    eax, edx2, st0, pop, log, ar2 = run_orig(uc, func, ecx, edx, args, ar)
+                    lg = [x for p in (log + [(0, 0)] * 8)[:8] for x in p]
+                    fr.write(RES.pack(eax, edx2, st0, 0, pop, len(log), *lg, ar2))
+                except U.UcError:  # YYError, destructor virtual, etc.: fuera del alcance nativo
+                    fr.write(RES.pack(0, 0, 0.0, 2, 0, 0, *([0] * 16), bytes(ARENA)))
+        print(len(cases), "casos generados con las funciones originales")
+        return
+    names = {v: k for k, v in FUNCS.items()}
+    cs = open(os.path.join(d, "casos.bin"), "rb").read()
+    rf = open(os.path.join(d, "ref.bin"), "rb").read()
+    nt = open(os.path.join(d, "nat.bin"), "rb").read()
+    n = len(cs) // CASE.size
+    ok = bad = fb = 0
+    for i in range(n):
+        c = CASE.unpack_from(cs, i * CASE.size)
+        r = RES.unpack_from(rf, i * RES.size); t = RES.unpack_from(nt, i * RES.size)
+        fn = names[c[0]]
+        if t[3]: fb += 1; continue  # caso que la version nativa manda a la original
+        if r[3] == 2:  # la original llega a codigo que no se emula; la nativa debia delegarlo
+            bad += 1
+            if bad <= 10: print(f"DIFERENCIA caso {i} {fn}: la original sale del camino comun y la nativa no delega")
+            continue
+        same_eax = fn in ("free", "real") or r[0] == t[0]  # free/real: eax sin valor definido
+        if fn == "bool": same_eax = (r[0] & 0xFF) == (t[0] & 0xFF)
+        same_st0 = fn != "real" or struct.pack("<d", r[2]) == struct.pack("<d", t[2]) or (math.isnan(r[2]) and math.isnan(t[2]))
+        same = same_eax and same_st0 and r[4] == t[4] and r[5:] == t[5:]
+        if same: ok += 1
+        else:
+            bad += 1
+            if bad <= 10:
+                print(f"DIFERENCIA caso {i} {fn} kind={struct.unpack_from('<I', c[8], 12)[0]:#x}: "
+                      f"orig eax={r[0]:#x} st0={r[2]!r} pop={r[4]} log={r[6:6 + 2 * r[5]]} | "
+                      f"nativa eax={t[0]:#x} st0={t[2]!r} pop={t[4]} log={t[6:6 + 2 * t[5]]} "
+                      f"arena_igual={r[-1] == t[-1]}")
+    print(f"{n} casos: {ok} iguales, {bad} distintos, {fb} enviados a la original")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

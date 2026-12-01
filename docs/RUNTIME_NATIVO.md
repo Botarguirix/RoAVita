@@ -56,7 +56,7 @@ Los arrays de GMS 2.2 son 2D. El índice `i*32000 + j` se separa con `ldiv(index
 | `0x55575C0` | 52 072 | `int INT32_RValue(const RValue*)` | 🔶 | cdecl |
 | `0x408290` | 47 963 | `YYRValue::operator[](int) const`: lectura de un elemento de array 2D (devuelve `RValue*`) | 🔶 | thiscall |
 | `0x5549FD0` | 41 909 | Llamada a una función integrada (`YYGML_CallLegacyFunction(self, other, result, argc, id, args**)`): tabla `0x6063B90` con entradas de 0x4C bytes; copia los argumentos a un RValue[] en la pila | 🔶 | cdecl |
-| `0x55522E0` / `0x55442E0` | 31 581 cada una | Pareja que se llama en cada entrada o salida de un script. `0x55442E0` devuelve la cima de una pila global (`0x604BA60`/`0x604BA64`); `0x55522E0` solo actúa si la bandera `0x604BA4E` está activa (¿perfilador o depurador?) | ⚠️ | cdecl |
+| `0x55522E0` / `0x55442E0` | 31 581 cada una | **Barrera de escritura del recolector de basura** (generacional): el constructor de copia la llama al copiar un OBJECT. `0x55442E0` devuelve el contexto actual (cima de la pila `0x604BA60`/`0x604BA64`); `0x55522E0(ctx, obj)` solo actúa si el GC está activo (`0x604BA4E`) y compara las generaciones (+0x44) | 🔶 | cdecl |
 | `0x554A750` | 22 785 | `YYCreateString(RValue *out, const char*)` | 🔶 | cdecl |
 | `0x5556250` | 20 771 | `bool BOOL_RValue(const RValue*)`: un REAL es verdadero si es > 0,5 | 🔶 | cdecl |
 | `0x554B070` | 20 042 | Lectura de una variable integrada (x, y, sprite_index…): `var ≤ 9999` y tabla `0x604FAC0` con entradas de 16 bytes, donde +4 es el getter | 🔶 | cdecl |
@@ -70,7 +70,7 @@ Los arrays de GMS 2.2 son 2D. El índice `i*32000 + j` se separa con `ldiv(index
 | `0x441EA0` | 1 145 | `operator*` (mediante `0x441FD0`, `*=`) | 🔶 | cdecl |
 | `0x5549940` | 3 008 | `YYError(fmt, …)` (VM_Exec.cpp) | 🔶 | cdecl |
 
-`0x5780EA8` es `ldiv`. `0x5553510` se llama antes de cada decremento de refcount; podría ser un candado o una barrera, todavía sin mirar ⚠️.
+`0x5780EA8` es `ldiv`. `0x5553510` / `0x5554C50` son el candado y el desbloqueo de `MemoryManagerMutex` (recursivo), alrededor de cada cambio de refcount 🔶. `0x554A830` libera los bloques de un array y `0x552CF70` es `operator delete`.
 
 ## 3. Plan de reescritura en C nativo
 
@@ -83,3 +83,33 @@ Objetivo: que el código traducido deje de pasar por la emulación x86 (`g_esp`,
 5. **Prueba**: un test en el PC que compare, para cada kind, el resultado de la función nativa con el de la traducida (el mismo RValue de entrada y la memoria resultante). Después, medir en la Vita.
 
 Pendiente de investigar: `0x5553510`, el objeto de instancia (`CInstance`: +0x4 vector de variables de 16 bytes por id, +0x74 banderas, +0x130 siguiente) y la tabla de funciones integradas `0x6063B90`.
+
+## 4. Fase 1 hecha (30-11-2026) 🖥️
+**Qué hay:** [tools/rt_native.h](../tools/rt_native.h) (declaraciones) y [tools/rt_native.c](../tools/rt_native.c) (cuerpos) con `FREE_RValue` (`0x401680`), el constructor de copia (`0x401870`), `REAL_RValue` (`0x5557A60`), `INT32_RValue` (`0x55575C0`) y `BOOL_RValue` (`0x5556250`). `x86c.py` (`NATIVE`) cambia cada `call` a esas direcciones por `rtn_XXXX(esp, ecx, edx)` en línea: sin hueco para la dirección de vuelta, sin `g_esp` y con `esp += RTN_POP_XXXX` para los `ret N`. Las llamadas de cola (`jmp`) siguen yendo a la versión traducida.
+
+**Qué es nativo y qué se delega:**
+- Nativo: REAL, BOOL, INT32, PTR e INT64 en las conversiones; todos los kinds salvo OBJECT en la copia; liberar STRING (con los ganchos `yy_mm_lock`/`yy_mm_unlock`/`yy_free`/`yy_delete` del futuro gestor de memoria) y los kinds sin nada que liberar.
+- Se delega a la función original `rt_XXXX`: strings que hay que convertir a número, errores (`YYError`), OBJECT (barrera del GC), liberar ARRAY y PTR propietario, y PTR en `BOOL_RValue`.
+
+**Prueba diferencial** (`tools/test_rtn/`):
+1. `ref.py gen` ejecuta las funciones **originales del exe** en unicorn (x86 de 32 bits, con ganchos para el mutex, `YYFree` y `delete`) sobre 972 casos: valores límite de double (NaN, ±inf, ±0, 0,5 ± ε, fuera del rango de int32), int32, int64, PTR, strings con refcount 1/2/5 o nulos, arrays con y sin dueño, y bits altos en el campo kind.
+2. `harness.c` (gcc de WSL, arena mapeada en una dirección baja fija) ejecuta `rt_native.c` sobre los mismos casos.
+3. `ref.py cmp` compara eax (al en BOOL), st0 (bit a bit), los `ret N`, la secuencia de llamadas al gestor de memoria y los 256 bytes de memoria.
+
+Resultado: **901 casos iguales, 0 distintos, 71 delegados a la original.** Con dos errores metidos a propósito (`>= 0.5` en BOOL y quitar el refcount −1 del destructor), el test los detecta (5 diferencias).
+
+Comandos (desde la raíz del repo):
+`python -P tools/test_rtn/ref.py work/roa.exe gen work/test_rtn` → en WSL `gcc -O2 -I tools -o work/test_rtn/harness tools/test_rtn/harness.c tools/rt_native.c -lm && work/test_rtn/harness work/test_rtn/casos.bin work/test_rtn/nat.bin` → `python -P tools/test_rtn/ref.py work/roa.exe cmp work/test_rtn`.
+Necesita `pip install --user unicorn` (2.1.4); `-P` en lugar de `-I` para que Python vea los paquetes del usuario.
+
+**Tamaño en ARM** (47 funciones de prueba, 1,86 MiB de x86, 173 archivos; gcc 15.2 `-O2 -mthumb`, 8 procesos, i7 de casa):
+
+| Variante | `.text` ARM | Frente a lo traducido | Pared / CPU | Más lento |
+|---|---|---|---|---|
+| Sin nativas (todo traducido) | 2 340 136 B | — | 132 s / 985 s | 19 s |
+| Cuerpos enteros en línea en cada llamada | 3 993 412 B | **+71 %** | 250 s / 1938 s | 34 s |
+| Solo el caso REAL en línea (`-DRTN_INLINE_REAL`) | 2 532 172 B | +8 % | 153 s / 1164 s | 27 s |
+| **Todo como llamada a `rt_native.c` (por defecto)** | **2 197 844 B** | **−6 %** | 118 s / 886 s | 16 s |
+
+Meter el cuerpo en línea en las 24 835 llamadas sale muy caro. Una llamada nativa ocupa menos que la llamada traducida (ya no prepara la pila emulada ni lee `g_esp`), así que por defecto todo es llamada. La variante sin nativas da exactamente el mismo tamaño que en la PC de trabajo (2 340 136 B), así que las dos PCs generan lo mismo.
+**Falta medir la velocidad en la Vita** (9.4): por defecto contra `RTN_INLINE_REAL`, que ahorra un salto en el caso común pero ocupa un 8 % más con una caché pequeña.
