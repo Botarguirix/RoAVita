@@ -16,6 +16,9 @@ extern uint64_t rt_401870(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_5557a60(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_55575c0(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_5556250(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_408350(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_453880(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_5577260(uint32_t, uint32_t, uint32_t);
 
 /* Ganchos del gestor de memoria del runtime (MemoryManagerMutex, YYFree, operator delete). */
 void yy_mm_lock(void);
@@ -28,12 +31,18 @@ void yy_delete(uint32_t p);
 #define RTN_POP_5557a60 0
 #define RTN_POP_55575c0 0
 #define RTN_POP_5556250 0
+#define RTN_POP_408350 4
+#define RTN_POP_453880 0
+#define RTN_POP_5577260 0
 
 uint64_t rtn_401680_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_401870_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_5557a60_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_55575c0_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_5556250_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_408350_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_453880_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_5577260_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 
 /* Por defecto todo es una llamada a rt_native.c: medido el 30-11, es lo que da menos ARM
    (-6 % frente a lo traducido; con REAL en linea +8 %, todo en linea +71 %).
@@ -61,3 +70,6 @@ static inline uint64_t rtn_5556250(uint32_t esp, uint32_t ecx, uint32_t edx) {
 #endif
 #define rtn_401680 rtn_401680_slow
 #define rtn_401870 rtn_401870_slow
+#define rtn_408350 rtn_408350_slow
+#define rtn_453880 rtn_453880_slow
+#define rtn_5577260 rtn_5577260_slow

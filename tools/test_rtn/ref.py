@@ -15,7 +15,8 @@ from unicorn import x86_const as X
 ARENA, A0, STK = 256, 0x10000000, 0x20001000
 RET = 0x0DEAD000
 HOOKS = {0x5553510: 1, 0x5554C50: 2, 0x5558EB0: 3, 0x552CF70: 4}  # lock, unlock, YYFree, delete
-FUNCS = {"free": 0x401680, "copy": 0x401870, "real": 0x5557A60, "int32": 0x55575C0, "bool": 0x5556250}
+FUNCS = {"free": 0x401680, "copy": 0x401870, "real": 0x5557A60, "int32": 0x55575C0, "bool": 0x5556250,
+         "addi": 0x408350, "plus": 0x453880, "cmp": 0x5577260}
 CASE = struct.Struct("<8I%ds" % ARENA)
 RES = struct.Struct("<IIdIII16I%ds" % ARENA)
 
@@ -130,6 +131,37 @@ def gen_cases(rnd):
         ar[0:16] = rv(struct.pack("<II", A0 + 0x60, 0), 2, 0)
         ar[0x60:0x74] = struct.pack("<5I", 1, A0 + 0xA0, owner, 0, 1)
         cases.append((FUNCS["copy"], A0 + 0x20, 0x55555555, [A0, 0, 0, 0], bytes(ar)))
+    # fase 2: += int (ecx = A0), operator+(res = A0+0x20, a = A0, int), YYCompareVal(a = A0, b = A0+0x20, prec)
+    INTS = [0, 1, -1, 7, -1000, 0x7FFFFFFF, -0x80000000]
+    for k, v in vals + [(1, struct.pack("<II", A0 + 0x40, 0)), (5, bytes(8)), (6, bytes(8))]:
+        for hi in (0, 0x01000000):
+            for n in rnd.sample(INTS, 3):
+                ar = bytearray(junk); ar[0:16] = rv(v, k | hi, rnd.getrandbits(32))
+                ar[0x40:0x4C] = struct.pack("<III", A0 + 0x80, 1, 9)
+                cases.append((FUNCS["addi"], A0, 0x55555555, [n & 0xFFFFFFFF, 0, 0, 0], bytes(ar)))
+                cases.append((FUNCS["plus"], 0, 0x55555555, [A0 + 0x20, A0, n & 0xFFFFFFFF, 0], bytes(ar)))
+    PREC = [0.0, 1e-5, 0.5, math.nan]
+    kinds = [0, 13, 7, 10, 5, 3, 2, 1, 6, 4, 0xFFFFFF]
+    def val(k):
+        if k in (0, 13): return struct.pack("<d", rnd.choice(D + [rnd.uniform(-10, 10)]))
+        if k == 7: return struct.pack("<iI", rnd.choice(I32 + [rnd.randint(-5, 5)]), 0)
+        if k == 10: return struct.pack("<q", rnd.choice(I64 + [rnd.randint(-5, 5)]))
+        return rnd.randbytes(8)
+    for ka in kinds:
+        for kb in kinds:
+            for _ in range(6 if ka in (0, 13, 7, 10) and kb in (0, 13, 7, 10) else 1):
+                ar = bytearray(junk); ar[0:16] = rv(val(ka), ka); ar[0x20:0x30] = rv(val(kb), kb)
+                p = struct.unpack("<II", struct.pack("<d", rnd.choice(PREC)))
+                cases.append((FUNCS["cmp"], 0, 0x55555555, [A0, A0 + 0x20, p[0], p[1]], bytes(ar)))
+    # numeros cercanos con precision: 1e-5
+    for _ in range(60):
+        x = rnd.uniform(-3, 3); y = x + rnd.choice([0, 1e-6, -1e-6, 1e-4, -1e-4])
+        ka, kb = rnd.choice([(0, 0), (0, 7), (7, 0), (13, 0)])
+        ar = bytearray(junk)
+        ar[0:16] = rv(struct.pack("<d", x) if ka != 7 else struct.pack("<iI", round(x), 0), ka)
+        ar[0x20:0x30] = rv(struct.pack("<d", y) if kb != 7 else struct.pack("<iI", round(y), 0), kb)
+        p = struct.unpack("<II", struct.pack("<d", 1e-5))
+        cases.append((FUNCS["cmp"], 0, 0x55555555, [A0, A0 + 0x20, p[0], p[1]], bytes(ar)))
     return cases
 
 

@@ -113,3 +113,18 @@ Necesita `pip install --user unicorn` (2.1.4); `-P` en lugar de `-I` para que Py
 
 Meter el cuerpo en línea en las 24 835 llamadas sale muy caro. Una llamada nativa ocupa menos que la llamada traducida (ya no prepara la pila emulada ni lee `g_esp`), así que por defecto todo es llamada. La variante sin nativas da exactamente el mismo tamaño que en la PC de trabajo (2 340 136 B), así que las dos PCs generan lo mismo.
 **Falta medir la velocidad en la Vita** (9.4): por defecto contra `RTN_INLINE_REAL`, que ahorra un salto en el caso común pero ocupa un 8 % más con una caché pequeña.
+
+## 5. Fase 2 hecha (01-12-2026) 🖥️
+Nativas nuevas en `tools/rt_native.c`:
+- `0x408350` `YYRValue::operator+=(int)` (thiscall, `ret 4`). **Compara el campo kind entero, sin enmascarar los 24 bits**: con bits altos en el kind, la original va a la suma genérica (`0x408890`), y la nativa también la delega.
+- `0x453880` `operator+(const YYRValue&, int)`: copia, `+=`, copia al resultado y libera el temporal. El temporal vive en la pila del juego por si una llamada delegada necesita su dirección.
+- `0x5577260` `YYCompareVal(a, b, double prec)` → −1, 0 o 1. Despacha por `kind_a*16 + kind_b`:
+  - REAL/BOOL contra REAL/BOOL: `d = a − b`. Si `d` es NaN y los dos son infinitos, cuentan como iguales. Si `prec ≥ |d|`, devuelve 0; si `d ≥ 0` o es NaN, 1.
+  - INT32 contra REAL (y al revés): **en float** (`cvtdq2ps`/`cvtpd2ps`, `subss`), no en double.
+  - Enteros: el signo de la resta **con desbordamiento** (32 o 64 bits), no una comparación real. INT64 contra REAL/BOOL usa `__dtol3` (fuera de rango, `0x8000000000000000`).
+  - UNDEFINED contra UNDEFINED: 0.
+  - Pares sin comparación propia: 1, salvo que `a` sea REAL, que da −1. La original reutiliza la ranura del argumento `a` para guardar su kind y luego la compara con 0. El test lo encontró: la primera versión miraba el puntero.
+  - Strings, PTR/PTR y ARRAY/ARRAY: se delegan.
+
+Prueba diferencial: **2517 casos, 1679 iguales, 0 distintos, 838 delegados** (strings, PTR, objetos, kinds con bits altos en `+=` y `+`, pares con string en la comparación).
+ARM con las fases 1 y 2 (29 126 llamadas nativas): **2 197 216 B** (−6,1 % frente a 2 340 136 B), 119 s de pared y 893 s de CPU, el archivo más lento 17 s.
