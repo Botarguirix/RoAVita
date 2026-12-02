@@ -8,7 +8,7 @@ Uso:  python -P tools/test_rtn/ref.py work/roa.exe gen   work/test_rtn   -> caso
 Formato de caso (little endian): func, ecx, edx, nargs, args[4], arena[ARENA]
 Formato de resultado: eax, edx, st0 (double), fallback, esp_pop, nlog, log[8][2], arena[ARENA]
 """
-import math, os, random, struct, sys
+import collections, math, os, random, struct, sys
 import unicorn as U
 from unicorn import x86_const as X
 
@@ -165,6 +165,14 @@ def gen_cases(rnd):
     return cases
 
 
+def same(fn, r, t):
+    """r, t: tuplas RES. free/real: eax sin valor definido; bool: solo al."""
+    same_eax = fn in ("free", "real") or r[0] == t[0]
+    if fn == "bool": same_eax = (r[0] & 0xFF) == (t[0] & 0xFF)
+    same_st0 = fn != "real" or struct.pack("<d", r[2]) == struct.pack("<d", t[2]) or (math.isnan(r[2]) and math.isnan(t[2]))
+    return same_eax and same_st0 and r[4] == t[4] and r[5:] == t[5:]
+
+
 def main():
     exe, mode, d = sys.argv[1], sys.argv[2], sys.argv[3]
     os.makedirs(d, exist_ok=True)
@@ -183,6 +191,31 @@ def main():
         print(len(cases), "casos generados con las funciones originales")
         return
     names = {v: k for k, v in FUNCS.items()}
+    if mode == "vitaprep":  # casos para el banco (tools/test_rtn/vita): sin los que salen del camino comun
+        cs = open(os.path.join(d, "casos.bin"), "rb").read(); rf = open(os.path.join(d, "ref.bin"), "rb").read()
+        keep = [i for i in range(len(cs) // CASE.size) if RES.unpack_from(rf, i * RES.size)[3] != 2]
+        with open(os.path.join(d, "vita_casos.bin"), "wb") as fc, open(os.path.join(d, "vita_ref.bin"), "wb") as fr:
+            for i in keep:
+                fc.write(cs[i * CASE.size:(i + 1) * CASE.size]); fr.write(rf[i * RES.size:(i + 1) * RES.size])
+        print(len(keep), "casos para el banco"); return
+    if mode == "vitacmp":  # res_T (original traducida) y res_N (nativa) del banco frente al x86 real
+        cs = open(os.path.join(d, "vita_casos.bin"), "rb").read(); rf = open(os.path.join(d, "vita_ref.bin"), "rb").read()
+        bad = 0
+        for tag in ("T", "N"):
+            rs = open(os.path.join(d, f"res_{tag}.bin"), "rb").read()
+            n = len(cs) // CASE.size; ok = out = 0; diff = collections.Counter()
+            for i in range(n):
+                c = CASE.unpack_from(cs, i * CASE.size); r = RES.unpack_from(rf, i * RES.size); t = RES.unpack_from(rs, i * RES.size)
+                fn = names[c[0]]
+                if t[3]: out += 1; continue
+                if same(fn, r, t): ok += 1
+                else:
+                    diff[fn] += 1; bad += tag == "N"
+                    if sum(diff.values()) <= 6:
+                        print(f"  {tag} DIFERENCIA caso {i} {fn} kind={struct.unpack_from('<I', c[8], 12)[0]:#x}: "
+                              f"x86 eax={r[0]:#x} st0={r[2]!r} | {tag} eax={t[0]:#x} st0={t[2]!r} log {r[6:6+2*r[5]]} / {t[6:6+2*t[5]]} arena_igual={r[-1] == t[-1]}")
+            print(f"{'traducida' if tag == 'T' else 'nativa   '}: {n} casos, {ok} iguales al x86, {sum(diff.values())} distintos {dict(diff)}, {out} fuera del banco")
+        sys.exit(1 if bad else 0)
     cs = open(os.path.join(d, "casos.bin"), "rb").read()
     rf = open(os.path.join(d, "ref.bin"), "rb").read()
     nt = open(os.path.join(d, "nat.bin"), "rb").read()
@@ -197,11 +230,7 @@ def main():
             bad += 1
             if bad <= 10: print(f"DIFERENCIA caso {i} {fn}: la original sale del camino comun y la nativa no delega")
             continue
-        same_eax = fn in ("free", "real") or r[0] == t[0]  # free/real: eax sin valor definido
-        if fn == "bool": same_eax = (r[0] & 0xFF) == (t[0] & 0xFF)
-        same_st0 = fn != "real" or struct.pack("<d", r[2]) == struct.pack("<d", t[2]) or (math.isnan(r[2]) and math.isnan(t[2]))
-        same = same_eax and same_st0 and r[4] == t[4] and r[5:] == t[5:]
-        if same: ok += 1
+        if same(fn, r, t): ok += 1
         else:
             bad += 1
             if bad <= 10:

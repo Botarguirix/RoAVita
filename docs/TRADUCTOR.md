@@ -65,3 +65,10 @@ Pendiente: probar la función entera sin trocear ahora que el `switch` está arr
    `while read a b n; do objdump -d -M intel --no-show-raw-insn --start-address=0x$a --stop-address=0x$b roa.exe | grep -E "^ +[0-9a-f]+:" | sed "s/^/$n\t/"; done < zranges.txt > zdis.txt`
    Tarda más de 10 min. SHA-256 de referencia: `f205e2c3ad56dac5c4bcacdeec4c4c490d15f54719d911acdfbda49a4ac7833a` (483 124 líneas).
 5. `python -I tools/x86c.py work/roa.exe work/zdis.txt work/gmltable.json work/ztrans.c` y `python -I tools/split.py work/ztrans.c work/zsplit`
+
+## Traducir funciones del runtime (01-12-2026)
+Al traducir las 9 funciones del runtime más llamadas (banco de 9.4, `work/vita_rtn/zranges_rt.txt`) salieron dos fallos del traductor, que no afectaban al código GML (su `ztrans.c` no cambia):
+- **Instrucciones que faltaban:** `cvtpd2ps`, `cvtdq2ps`, `cvtps2pd`, `cvtdq2pd` (las usa `YYCompareVal` para comparar en float) y `lahf`. Ya están.
+- **`switch` de dos niveles:** MSVC pone `movzx eax, BYTE PTR [ecx+tabla]` (kind → caso) antes del `jmp [eax*4+tabla2]`, y esa tabla de bytes está **dentro de `.text`**, que no se carga en la Vita. Ahora se copia como constante en el C (`static const uint8_t t[n]`), con el tamaño del `cmp reg, N` previo.
+
+⚠️ **Pendiente:** `__dtol3` (`0x57AF9D0`) y `__ltod3` (`0x57AFAD0`), de los helpers de MSVC para int64↔double, reciben o devuelven el valor en **`xmm0`**. El traductor solo pasa esp, ecx y edx y devuelve eax/edx, así que estas llamadas no se pueden traducir todavía (en el banco se marcan como "fuera"). Hay que darles una versión nativa con su convenio o pasar `xmm0` en `g_st0`/un global.

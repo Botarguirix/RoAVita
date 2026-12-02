@@ -178,6 +178,17 @@ class Fn:
         if op in ("nop", "xchg", "data16", "fnop") or op.startswith("nop"):
             return ";"
         if op == "int3": return "TRAP(0x%x);" % addr
+        m = re.match(r"^BYTE PTR \[(e[a-z]{2})\+0x([0-9a-f]+)\]$", A[1]) if op == "movzx" and len(A) == 2 else None
+        if m and g.pe.intext(int(m.group(2), 16)):
+            # switch de dos niveles: tabla de bytes (kind -> caso) dentro de .text. El .text no se
+            # carga en la Vita: se copia como constante. Tamano: el `cmp reg, N` previo.
+            reg, tb = m.group(1), int(m.group(2), 16)
+            n = self.swcount(addr, reg)
+            if n is None or n > 4096: raise NotImplementedError(f"tabla de bytes sin limite en {addr:x}")
+            o = g.pe.va2off(tb)
+            vals = ", ".join(str(b) for b in g.pe.d[o:o + n])
+            return (f"{{ static const uint8_t t[{n}] = {{{vals}}}; uint32_t i = {reg}; "
+                    f"if (i >= {n}u) TRAP(0x{addr:x}); {self.wr(A[0], 't[i]', 32, addr, nxt)} }}")
         if op == "mov" or op == "movzx" or op == "movsx":
             w = self.width(A[0], A[1])
             ws = self.width(A[1]) if op != "mov" else w
@@ -352,6 +363,19 @@ class Fn:
             return f"{d0}.d[0] = (double){s};"
         if op == "cvtsi2sd": return f"{d0}.d[0] = (double)(int32_t){self.rd(A[1], 32, addr, nxt)};"
         if op == "cvtsi2ss": return f"{d0}.f[0] = (float)(int32_t){self.rd(A[1], 32, addr, nxt)};"
+        # conversiones empaquetadas (las usa el runtime: YYCompareVal, REAL_RValue)
+        if op in ("cvtpd2ps", "cvtdq2ps"):
+            s = self.xrd128(A[1], addr, nxt)
+            if op == "cvtpd2ps":
+                return (f"{{ X128 s = {s}; {d0}.f[0] = (float)s.d[0]; {d0}.f[1] = (float)s.d[1]; "
+                        f"{d0}.q[1] = 0; }}")
+            return (f"{{ X128 s = {s}; for (int i = 0; i < 4; i++) {d0}.f[i] = (float)(int32_t)s.u[i]; }}")
+        if op in ("cvtps2pd", "cvtdq2pd"):  # fuente de 64 bits (xmm baja o m64)
+            s = f"{self.x(A[1])}.q[0]" if A[1].startswith("xmm") else f"LD64({self.ea(A[1], addr, nxt)})"
+            e = ("(double)s.f[{i}]" if op == "cvtps2pd" else "(double)(int32_t)s.u[{i}]")
+            return (f"{{ X128 s; s.q[0] = {s}; {d0}.d[0] = {e.format(i=0)}; {d0}.d[1] = {e.format(i=1)}; }}")
+        if op == "lahf":  # AH = SF ZF 0 AF 0 PF 1 CF (AF no se modela: 0)
+            return "eax = (eax & 0xffff00ffu) | ((sf << 15) | (zf << 14) | (pf << 10) | (1u << 9) | (cf << 8));"
         if op == "punpckldq":
             s = self.xrd128(A[1], addr, nxt)
             return (f"{{ X128 s = {s}, d = {d0}; {d0}.u[0] = d.u[0]; {d0}.u[1] = s.u[0]; "

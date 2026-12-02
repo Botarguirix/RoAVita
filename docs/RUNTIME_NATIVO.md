@@ -128,3 +128,40 @@ Nativas nuevas en `tools/rt_native.c`:
 
 Prueba diferencial: **2517 casos, 1679 iguales, 0 distintos, 838 delegados** (strings, PTR, objetos, kinds con bits altos en `+=` y `+`, pares con string en la comparación).
 ARM con las fases 1 y 2 (29 126 llamadas nativas): **2 197 216 B** (−6,1 % frente a 2 340 136 B), 119 s de pared y 893 s de CPU, el archivo más lento 17 s.
+
+## 6. Medido en la Vita (01-12-2026) ✅
+Consola 192.168.1.41 (PCH-1010, firmware real 3.65), **relojes de serie: CPU 333 MHz, bus 222 MHz, GPU 41 MHz** (sin overclock). Banco: `tools/test_rtn/vita/` (VPK privado `RIVRTN001`, se genera con `build.sh` en `work/vita_rtn/`).
+
+**Qué hace el banco:** para cada uno de los 1698 casos válidos del test diferencial (`ref.py vitaprep`: los 2517 menos los que en el x86 acaban en `YYError`, destructores virtuales, etc.) ejecuta:
+- **T**: la función **original traducida** por `x86c.py` (9 funciones del runtime más `_dtest` e `isinf`, en `work/vita_rtn/rt_orig.c`, que deriva del juego). Lleva solo 2 páginas de `.rdata` (0,5 y la máscara de valor absoluto).
+- **N**: la versión nativa (`rt_native.c`). Sus delegaciones van a la traducida.
+
+Luego `ref.py vitacmp` compara las dos con el x86 real (unicorn).
+
+**Corrección en la Vita:**
+
+| FPSCR | Traducida | Nativa |
+|---|---|---|
+| El del sistema: `0x03000000` (**FZ=1**, **DN=1**) | 1638 iguales, **2 distintos** | 1696 iguales, **2 distintos** |
+| Con FZ (bit 24) limpio | **1640 iguales**, 0 distintos (58 fuera del banco) | **1698 iguales, 0 distintos** |
+
+Los 2 casos distintos son el denormal `5e-324 + 0`: la Vita lo aplana a 0 (flush-to-zero), igual que se vio en Momodora. **Conclusión: el port debe limpiar el bit FZ del FPSCR al arrancar cada hilo que ejecute lógica del juego.** Así el código traducido y el nativo dan lo mismo que el x86 bit a bit en estos casos. DN (NaN por defecto) sigue activo; los casos con NaN coinciden, pero el test solo usa el NaN canónico: ⚠️ falta probar NaN con otra carga útil.
+
+Los 58 casos "fuera del banco" de la traducida son llamadas a `__dtol3`/`__ltod3` (INT64), que usan un convenio con `xmm0` que el traductor todavía no modela (ver TRADUCTOR.md), y errores. La nativa no los necesita.
+
+**Tiempos en la Vita** (ns por llamada, con el FPSCR del sistema; cada caso cargado una vez y llamado 2000 veces, descontando un bucle vacío que también reescribe los argumentos):
+
+| Función | Casos | Original traducida | Nativa | Ganancia |
+|---|---|---|---|---|
+| `FREE_RValue` (sin liberar) | 199 | 103,2 | 85,6 | ×1,21 |
+| copia | 120 | 122,8 | 88,3 | ×1,39 |
+| `REAL_RValue` | 174 | 160,0 | 95,1 | ×1,68 |
+| `INT32_RValue` | 208 | 166,6 | 119,8 | ×1,39 |
+| `BOOL_RValue` | 177 | 176,0 | 119,2 | ×1,48 |
+| `+=` int | 264 | 195,1 | 105,1 | ×1,86 |
+| `operator+` int | 264 | 517,8 | 325,7 | ×1,59 |
+| `YYCompareVal` | 228 | 305,0 | 216,3 | ×1,41 |
+| **Media sin ponderar** | | **218,3** | **144,4** | **×1,51** |
+
+A 333 MHz, 100 ns son unos 33 ciclos: la llamada indirecta y los accesos con `memcpy` (`LD32`/`ST32`) pesan mucho en funciones tan cortas. Con 500 MHz (PSVshell) bajarían en proporción.
+Primera medida (descartada): incluía `setjmp` y recargar la arena en cada llamada (~300 ns fijos), y daba entre ×1,09 y ×1,45.

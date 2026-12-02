@@ -68,6 +68,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | Qué | Dato |
 |---|---|
+| 0.1b Conexión del agente con la .41 (PCH-1010, firmware 3.65; PC de casa, compartida) | ✅ `~/wsl-agent-rivals.sh`, banco `RIVRTN001` instalado y ejecutado (01-12) |
 | 0.1 Conexión del agente con la .42 (PCH-1101, firmware 3.65) | ✅ emparejada (`~/wsl-agent-momodora.sh`), nadie usando la consola |
 | 0.2 Plugins | ✅ cargados: DMR, CapUnlocker, PSVshell, kubridge, vita-agent |
 | 0.3 Espacio libre en `ux0:` | ✅ 8,4 GB |
@@ -86,7 +87,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 1.3 | Desensamblar el `.exe` entero (81 MiB de código) | ⬜ | |
 | 1.4 | Delimitar también las funciones del runtime (no tienen nombre `gml_`) | ⬜ | Entradas = tabla `gml_` + destinos de `call` + punteros a código de `.reloc` |
 | 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | ⬜ | |
-| 1.6 | Coma flotante igual que en x86 | ⬜ | Lección de Momodora: la Vita aplana los denormales (FPSCR FZ) → diferencias en 2 de 4 funciones. Revisar si afecta a la física |
+| 1.6 | Coma flotante igual que en x86 | 🔶 | ✅ Confirmado en la .41: el FPSCR arranca en `0x03000000` (FZ=1, DN=1) y aplana los denormales. Limpiando FZ, runtime traducido y nativo coinciden bit a bit con el x86 en 1698 casos. **Hacer en el port: limpiar FZ al arrancar cada hilo de lógica.** Falta probar NaN con carga útil (DN) |
 | 1.7 | Excepciones C++ y SEH (`fs:0`) | ⬜ | Hoy son un bloque global; hay que ver si el runtime las lanza en juego normal |
 | 1.8 | Compilar todo para ARM: tamaño y tiempo | ⬜ | ⚠️ ~92 MiB de código si se mantiene ×1,14. A ~1 min por cada 700 KiB con 6 hilos: ~2 h de compilación completa |
 | 1.9 | Optimizaciones del traductor | ⬜ | Registros en locales entre trozos, flags perezosos, eliminar las escrituras del número de línea (`[esi+0x280]`) |
@@ -175,7 +176,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 9.1 | Identificar las funciones del runtime más llamadas | 🖥️ | Las ~25 primeras identificadas por desensamblado: `0x401680` = `FREE_RValue` (802 000 llamadas en todo el exe), `0x5555f00` = escritura en array, `0x5557a60`/`0x55575c0` = `REAL_RValue`/`INT32_RValue`, `0x453880` = `operator+(YYRValue,int)`… Ver [RUNTIME_NATIVO.md](RUNTIME_NATIVO.md) |
 | 9.2 | Documentar el ABI de YYC (RValue, instancias, variables, `with`) | 🔶 | RValue (16 B, kind en +0xC), RefString, arrays 2D (`i*32000+j`), variables integradas: hechos. Faltan `CInstance`, `with` y la tabla de funciones integradas |
 | 9.3 | Reescribirlas en C y conectarlas por dirección (sustituyen a la traducción) | 🔶 | Fases 1 y 2 🖥️ (`tools/rt_native.c`): `FREE_RValue`, copia, `REAL`/`INT32`/`BOOL_RValue`, `+=` y `operator+` con int, `YYCompareVal`; 29 126 llamadas. Prueba diferencial contra las originales emuladas con unicorn: 1679 casos iguales, 0 distintos. ARM −6 %. Siguen: escritura en arrays (`0x5555F00`), variables y operadores generales |
-| 9.4 | Medir la ganancia por función en la Vita | ⬜ | |
+| 9.4 | Medir la ganancia por función en la Vita | ✅ | .41 a 333 MHz: nativas **×1,21–×1,86 (media ×1,51)** frente a las originales traducidas. Corrección en la consola: con el bit FZ del FPSCR limpio, 1698/1698 casos iguales al x86 (con FZ del sistema, 2 denormales difieren). Ver RUNTIME_NATIVO.md §6 |
 
 ## Riesgos (con números)
 
