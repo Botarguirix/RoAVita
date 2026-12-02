@@ -89,7 +89,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | ⬜ | |
 | 1.6 | Coma flotante igual que en x86 | 🔶 | ✅ Confirmado en la .41: el FPSCR arranca en `0x03000000` (FZ=1, DN=1) y aplana los denormales. Limpiando FZ, runtime traducido y nativo coinciden bit a bit con el x86 en 1698 casos. **Hacer en el port: limpiar FZ al arrancar cada hilo de lógica.** Falta probar NaN con carga útil (DN) |
 | 1.7 | Excepciones C++ y SEH (`fs:0`) | ⬜ | 474 914 funclets de desenrollado (20,4 MiB, la cuarta parte del código): no se traducen mientras el juego no lance excepciones en partida normal. Hay que comprobarlo |
-| 1.8 | Compilar todo para ARM: tamaño y tiempo | ⬜ | ⚠️ ~92 MiB de código si se mantiene ×1,14. A ~1 min por cada 700 KiB con 6 hilos: ~2 h de compilación completa |
+| 1.8 | Compilar todo para ARM: tamaño y tiempo | 🔶 | Medido por muestra (9,2 % al azar): **~92 MiB de ARM** para GML + runtime (×1,45), ~7,8 h de CPU (~1 h de pared con 8 procesos). Archivos de ≤ 1 MB de C (333 MB de RAM por archivo); con 16 MB el compilador se quedaba sin memoria. Falta la compilación completa |
 | 1.9 | Optimizaciones del traductor | ⬜ | Registros en locales entre trozos, flags perezosos, eliminar las escrituras del número de línea (`[esi+0x280]`) |
 
 ## 2. Arnés en PC (H2) — «arnés de PC primero, consola después»

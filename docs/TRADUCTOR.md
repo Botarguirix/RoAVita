@@ -100,3 +100,20 @@ Instrucciones añadidas al traductor para llegar ahí: `leave`, `mul`/`imul`/`di
 - 287 destinos de `jmp` caen **a mitad de otra función** (colas compartidas de la CRT): hoy salen como llamadas externas `rt_XXXX`.
 - `__dtol3`/`__ltod3` con `xmm0` (ver más arriba).
 - Los funclets no se traducen (`x86all.py ... gml,rt`). Si el juego lanza excepciones en partida normal (1.7), habrá que traducirlos (`gml,rt,eh`) o mantener la cadena SEH.
+
+## Tamaño y tiempo de compilación de todo (1.8), por muestra 🖥️ (02-12-2026)
+**Primer intento fallido:** se compiló todo en archivos de 16 MB de C con 8 procesos en WSL (5,7 GB de RAM). Cada `cc1` con `-O2` necesitaba varios GB, el sistema se quedó sin memoria y empezó a hacer swap (el PC entero se volvió casi inutilizable). Las 20 compilaciones que terminaron murieron por falta de memoria (`Killed signal terminated program cc1`). **Regla: archivos de 1 MB de C como mucho** (`x86all.py` agrupa hasta `X86ALL_MAXC`, por defecto 1 MiB, y pone cada trozo de una función gigante en su propio archivo `kNNNNN.c`). Con eso la memoria máxima por archivo es de **333 MB**.
+
+**Muestra:** `X86ALL_SAMPLE=0.1 x86all.py … gml,rt` elige cada función según un hash de su dirección (reproducible): 2734 funciones, 5,81 MiB de x86 (el 9,2 % de los 63,3 MiB de GML + runtime), 1,53 M instrucciones, 395 archivos. Se compila en WSL con 4 procesos (`arm-vita-eabi-gcc` 15.2, `-O2 -mthumb`):
+
+| | Muestra | Extrapolado a todo (GML + runtime, sin funclets) |
+|---|---|---|
+| x86 | 5,81 MiB | 63,3 MiB |
+| ARM `.text` | **8,42 MiB (×1,45)** | **~92 MiB** |
+| CPU | 2590 s | ~7,8 h |
+| Pared | 646 s (4 procesos) | ~2 h con 4 procesos, ~1 h con 8 |
+| Archivo más lento | 27 s | — |
+
+El ×1,45 es mayor que el ×1,14–1,21 de las primeras medidas. Aquí el x86 es el tamaño de cada función de entrada a entrada, y la muestra mezcla GML y runtime al azar; aquellas eran funciones de GML concretas. La cifra que vale para el presupuesto es la total: **~92 MiB de código ARM** en la RAM de la Vita (DMR: 381 MiB en total), sin contar los funclets (20,4 MiB de x86).
+
+Fallos de compilación en la muestra: 1 de 395. Un salto a mitad de una instrucción en la CRT generaba un `goto` a una etiqueta que no existe. Ahora sale como instrucción sin traducir (`UNIMPL`).

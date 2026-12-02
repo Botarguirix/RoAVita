@@ -305,6 +305,9 @@ class Fn:
                 tv = int(t, 16)
                 cond = "" if op == "jmp" else f"if ({CC[op]}) "
                 if self.lo <= tv < self.hi:
+                    if not hasattr(self, "addrs"): self.addrs = {x for x, _, _ in self.ins}
+                    if tv not in self.addrs:  # salto a mitad de una instruccion (CRT): no hay etiqueta
+                        raise NotImplementedError(f"salto a mitad de instruccion {tv:x}")
                     self.labels.add(tv)
                     return f"{cond}goto L{tv:x};"
                 return f"{cond}{{ {g.callexpr(tv, tail=True)} }}"

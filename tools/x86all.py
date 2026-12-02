@@ -74,6 +74,15 @@ def main():
     fns = [(int(r[0], 16), int(r[1], 16), r[3]) for r in rows]
     ents = {lo for lo, _, _ in fns}
     want = {lo for lo, _, k in fns if k in kinds}
+    # muestra reproducible (X86ALL_SAMPLE=0.1): cada funcion entra segun un hash de su direccion
+    frac = float(os.environ.get("X86ALL_SAMPLE", "1"))
+    allb = sum(hi - lo for lo, hi, k in fns if k in kinds)
+    if frac < 1:
+        want = {lo for lo in want if ((lo * 2654435761) & 0xFFFFFFFF) / 2**32 < frac}
+    sb = sum(hi - lo for lo, hi, _ in fns if lo in want)
+    print(f"muestra: {len(want)} funciones, {sb / 2**20:.2f} MiB de x86 de {allb / 2**20:.2f} MiB "
+          f"({100 * sb / max(1, allb):.1f} %)")
+    maxc = int(os.environ.get("X86ALL_MAXC", str(1 << 20)))
 
     def jobs():
         k, buf = 0, []
@@ -85,26 +94,37 @@ def main():
         if k < len(fns) and buf and fns[k][0] in want: yield (fns[k][0], fns[k][1], buf)
 
     un, errs, externs = collections.Counter(), [], set()
-    nf = ni = 0; shard = 0; size = 0
-    fo = open(os.path.join(out, f"t{shard:04d}.c"), "w")
-    fo.write('#include "protos.h"\n')
+    nf = ni = 0; shard = 0; size = 0; nk = 0
+    HDR = '#include "protos.h"\n'
+    # archivos pequenos (<= maxc de C): compilar uno de 16 MB con -O2 se come varios GB de RAM
+    fo = open(os.path.join(out, f"t{shard:05d}.c"), "w"); fo.write(HDR)
     with Pool(nproc, initializer=init, initargs=(exe, ents)) as p:
         for lo, n, u, src, err, ext in p.imap(work, jobs(), chunksize=64):
             nf += 1; ni += n; un.update(u); externs.update(ext)
             if err: errs.append((lo, err))
-            fo.write("\n/*FN*/\n" + src + "\n"); size += len(src)
-            if size > 16 << 20:
+            if "static uint32_t c_" in src:
+                # funcion gigante troceada por x86c: un archivo por trozo (como split.py)
+                ps = re.split(r"\n(?=static uint32_t c_|uint64_t f_)", src.replace("static uint32_t c_", "\nstatic uint32_t c_"))
+                td, parts = ps[0], [q.replace("static ", "", 1) for q in ps[1:]]
+                pre = HDR + td + "\n" + "\n".join(q.split("{")[0] + ";" for q in parts) + "\n"
+                for q in parts:
+                    with open(os.path.join(out, f"k{nk:05d}.c"), "w") as fk: fk.write(pre + q + "\n")
+                    nk += 1
+                continue
+            if size and size + len(src) > maxc:
                 fo.close(); shard += 1; size = 0
-                fo = open(os.path.join(out, f"t{shard:04d}.c"), "w"); fo.write('#include "protos.h"\n')
+                fo = open(os.path.join(out, f"t{shard:05d}.c"), "w"); fo.write(HDR)
+            fo.write("\n/*FN*/\n" + src + "\n"); size += len(src)
             if nf % 20000 == 0: sys.stderr.write(f"  {nf} funciones, {ni} instrucciones\n")
     fo.close()
     with open(os.path.join(out, "protos.h"), "w") as fh:
         fh.write('#include "x86rt.h"\n#include "rt_native.h"\n')
-        for lo in sorted(want): fh.write(f"uint64_t f_{lo:x}(uint32_t, uint32_t, uint32_t);\n")
+        # todas las funciones traducibles, no solo las de la muestra: el codigo llama a cualquiera
+        for lo in sorted(l for l, _, k in fns if k in kinds): fh.write(f"uint64_t f_{lo:x}(uint32_t, uint32_t, uint32_t);\n")
         for x in sorted(externs): fh.write(f"extern uint64_t {x}(uint32_t, uint32_t, uint32_t);\n")
     tot = sum(un.values())
     print(f"funciones {nf}, instrucciones alcanzables {ni}, sin traducir {tot} "
-          f"({100 * tot / max(1, ni):.4f} %), errores {len(errs)}, externas {len(externs)}, trozos {shard + 1}")
+          f"({100 * tot / max(1, ni):.4f} %), errores {len(errs)}, externas {len(externs)}, archivos {shard + 1} + {nk} trozos de funciones gigantes")
     for k, c in un.most_common(40): print(f"  sin traducir: {k} x{c}")
     for lo, e in errs[:15]: print(f"  error en {lo:x}: {e}")
     with open(os.path.join(out, "externas.txt"), "w") as fe: fe.write("\n".join(sorted(externs)) + "\n")
