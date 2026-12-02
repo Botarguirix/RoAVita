@@ -10,6 +10,7 @@ extern uint32_t g_esp;      /* esp tras volver de una funcion traducida */
 extern double g_st0;        /* st(0): valor double devuelto por una llamada */
 extern uint32_t g_delta;    /* desplazamiento de la imagen de datos del .exe en la Vita */
 extern uint32_t g_fs[16];   /* bloque fs: (cadena SEH) */
+extern uint32_t g_fpucw;    /* palabra de control x87 (redondeo de fistp); MSVC la deja en 0x27F */
 xfn dispatch(uint32_t guest_code_addr);
 void TRAP(uint32_t at);
 void UNIMPL(uint32_t at);
@@ -35,4 +36,15 @@ static inline void STX(uint32_t a, X128 v) { memcpy(P(a), &v, 16); }
 static inline uint32_t PF(uint32_t r) { return !__builtin_parity(r & 0xffu); }
 /* cvttsd2si / cvtsd2si: fuera de rango o NaN devuelve 0x80000000 como en x86 */
 static inline uint32_t CVTT(double v) { return (v > -2147483649.0 && v < 2147483648.0) ? (uint32_t)(int32_t)v : 0x80000000u; }
+/* fistp: redondeo segun g_fpucw (RC, bits 10-11) o truncar (fisttp); fuera de rango o NaN:
+   el entero minimo ("indefinido" de x87) */
+#define FROUND 0
+#define FTRUNC 1
+static inline int64_t FIST(double v, int bits, int mode) {
+    int rc = mode == FTRUNC ? 3 : (g_fpucw >> 10) & 3;
+    double r = rc == 0 ? __builtin_nearbyint(v) : rc == 1 ? __builtin_floor(v) : rc == 2 ? __builtin_ceil(v) : __builtin_trunc(v);
+    double lim = bits == 64 ? 9223372036854775808.0 : bits == 32 ? 2147483648.0 : 32768.0;
+    if (!(r >= -lim && r < lim)) return bits == 64 ? INT64_MIN : bits == 32 ? INT32_MIN : INT16_MIN;
+    return (int64_t)r;
+}
 static inline uint32_t CVTR(double v) { return (v > -2147483649.0 && v < 2147483648.0) ? (uint32_t)(int32_t)__builtin_nearbyint(v) : 0x80000000u; }

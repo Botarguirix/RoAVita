@@ -72,3 +72,31 @@ Al traducir las 9 funciones del runtime más llamadas (banco de 9.4, `work/vita_
 - **`switch` de dos niveles:** MSVC pone `movzx eax, BYTE PTR [ecx+tabla]` (kind → caso) antes del `jmp [eax*4+tabla2]`, y esa tabla de bytes está **dentro de `.text`**, que no se carga en la Vita. Ahora se copia como constante en el C (`static const uint8_t t[n]`), con el tamaño del `cmp reg, N` previo.
 
 ⚠️ **Pendiente:** `__dtol3` (`0x57AF9D0`) y `__ltod3` (`0x57AFAD0`), de los helpers de MSVC para int64↔double, reciben o devuelven el valor en **`xmm0`**. El traductor solo pasa esp, ecx y edx y devuelve eax/edx, así que estas llamadas no se pueden traducir todavía (en el banco se marcan como "fuera"). Hay que darles una versión nativa con su convenio o pasar `xmm0` en `g_st0`/un global.
+
+## El `.exe` entero (1.3 y 1.4) 🖥️ (01-12-2026)
+**Desensamblado completo** (1.3): `objdump` de todo `.text` (0x401000–0x57BC7EB) en WSL, en **16 s: 22 268 251 instrucciones, 700 MB** (`~/rv/zdis_all.txt`, fuera del repo). En `/mnt/c` sería mucho más lento: todo esto se hace en el disco de WSL.
+
+**Funciones** (1.4, [tools/funcs.py](../tools/funcs.py), un recorrido en streaming de 60 s). Entradas: la tabla `gml_`, los destinos de `call` directos y los punteros a código de `.reloc` (vtables, callbacks, manejadores). Dos cosas de este exe:
+- **Las tablas de `switch` de GML están en `.rdata`**, no en `.text`: 36 837 tablas y 543 883 ranuras de `.reloc` que **no** son entradas. Se reconocen desde cada `jmp [reg*4+T]` y se acotan con el `cmp reg, N` previo. Sin esto salían 748 000 "funciones" y 440 000 saltos entre funciones.
+- **474 914 funclets de desenrollado de excepciones** (MSVC: `lea esi,[ebp-X]; mov ebp,[esi+Y]`). Liberan los temporales `YYRValue` o llaman a `terminate` cuando salta una excepción C++. Son la cuarta parte del código y solo corren si se lanza una excepción (1.7).
+
+Cada función va de su entrada a la siguiente. Dentro se sigue el flujo desde la entrada para separar el código de los datos que objdump decodifica (2 MiB):
+
+| Tipo | Funciones | x86 | Instrucciones alcanzables |
+|---|---|---|---|
+| GML (scripts y eventos) | 6779 | 60,6 MiB | 15 732 856 |
+| Runtime de GameMaker, CRT y bibliotecas | 21 106 | 2,7 MiB | 819 807 |
+| Funclets de excepción | 474 914 | 20,4 MiB | 5 236 024 |
+| **Total** | 502 799 | 83,7 MiB | 21 788 687 (97,8 % de lo desensamblado) |
+
+**Traducción por lotes** ([tools/x86all.py](../tools/x86all.py)): recorre `funciones.tsv` y el desensamblado en streaming, traduce cada función con `x86c.Fn` en 8 procesos (solo las instrucciones alcanzables; el resto sale como `;`) y escribe trozos de 16 MB de C. WSL tiene 5 GB de RAM: `x86c.Gen` no puede cargar el desensamblado entero.
+GML + runtime (sin funclets): **27 885 funciones, 16 552 663 instrucciones, 2186 sin traducir (0,013 %), 0 errores, 134 s, 1,2 GB de C en 71 trozos.** En el GML no queda ninguna sin traducir.
+
+Instrucciones añadidas al traductor para llegar ahí: `leave`, `mul`/`imul`/`div`/`idiv` de un operando, `cwde`/`cbw`, desplazamientos de 8 y 16 bits (y ahora con `cf`), `rol`/`ror`, `bt`/`bts`/`btr`/`btc`, `shld`/`shrd`, `rep stos`/`rep movs`, SSE empaquetado (`addpd`…`divps`, `maxss`/`minss`, `paddd`/`psubd`/`pcmpeqd`, `pshufd`, `psrlq`/`psllq`, `psrldq`/`pslldq`, `pextrw`). Para el x87, el int64↔double que hace MSVC: `fild`, `fistp`/`fisttp`, `fnstcw`/`fldcw`, con la palabra de control en `g_fpucw` y redondeo según RC.
+⚠️ El x87 sigue modelado como un solo `st0` en double (no 80 bits): un `fild` de un int64 por encima de 2^53 puede redondear distinto.
+
+**Pendiente:**
+- Lo que queda sin traducir está en la CRT y las bibliotecas: aritmética x87 (`fld1`, `fldz`, `fmul`, `fxch`…), atómicas con `lock`, `shufps`, `pinsrw`, `pmovmskb`, `bsr`… Además hay `push es/cs/ss` y `(bad)`, que casi seguro son datos que el flujo alcanza tras llamadas que no vuelven (`noreturn`).
+- 287 destinos de `jmp` caen **a mitad de otra función** (colas compartidas de la CRT): hoy salen como llamadas externas `rt_XXXX`.
+- `__dtol3`/`__ltod3` con `xmm0` (ver más arriba).
+- Los funclets no se traducen (`x86all.py ... gml,rt`). Si el juego lanza excepciones en partida normal (1.7), habrá que traducirlos (`gml,rt,eh`) o mantener la cadena SEH.

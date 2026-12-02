@@ -11,7 +11,7 @@
 #define A0 0x10000000u
 #define STK 0x20001000u
 
-uint32_t g_esp, g_delta, g_fs[16];
+uint32_t g_esp, g_delta, g_fs[16], g_fpucw = 0x27F;
 double g_st0;
 xfn dispatch(uint32_t a) { (void)a; abort(); }
 void TRAP(uint32_t a) { (void)a; abort(); }

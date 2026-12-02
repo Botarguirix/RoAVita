@@ -84,11 +84,11 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 |---|---|---|---|
 | 1.1 | Traducir las instrucciones del código YYC | 🖥️ | 483 124 instrucciones (Zetterburn completo, `state_update`, `hurtbox_collision`): **0 sin traducir** |
 | 1.2 | Trocear funciones gigantes | 🖥️ | Causa: las tablas de `switch` contiguas se leían juntas (2700 casos en vez de 14). Arreglado con el `cmp reg, N` previo, más cortes por coste cada ~4000 instrucciones. `state_update`: 598 KiB → 725 KB de ARM (×1,21), ~1 min con 8 procesos. Lote de prueba (1,86 MiB): ×1,20, 398 s. Ver TRADUCTOR.md |
-| 1.3 | Desensamblar el `.exe` entero (81 MiB de código) | ⬜ | |
-| 1.4 | Delimitar también las funciones del runtime (no tienen nombre `gml_`) | ⬜ | Entradas = tabla `gml_` + destinos de `call` + punteros a código de `.reloc` |
+| 1.3 | Desensamblar el `.exe` entero (81 MiB de código) | 🖥️ | 22,3 M instrucciones en 16 s (WSL). Traducidos GML y runtime: 27 885 funciones, 16,55 M instrucciones, **0,013 % sin traducir** (todo en la CRT/bibliotecas), 0 errores, 1,2 GB de C. Ver TRADUCTOR.md |
+| 1.4 | Delimitar también las funciones del runtime (no tienen nombre `gml_`) | 🖥️ | `tools/funcs.py`: 6779 GML (60,6 MiB), 21 106 runtime y bibliotecas (2,7 MiB), 474 914 funclets de excepción (20,4 MiB). Las tablas de `switch` están en `.rdata`. Quedan 287 saltos a mitad de otra función (CRT) |
 | 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | ⬜ | |
 | 1.6 | Coma flotante igual que en x86 | 🔶 | ✅ Confirmado en la .41: el FPSCR arranca en `0x03000000` (FZ=1, DN=1) y aplana los denormales. Limpiando FZ, runtime traducido y nativo coinciden bit a bit con el x86 en 1698 casos. **Hacer en el port: limpiar FZ al arrancar cada hilo de lógica.** Falta probar NaN con carga útil (DN) |
-| 1.7 | Excepciones C++ y SEH (`fs:0`) | ⬜ | Hoy son un bloque global; hay que ver si el runtime las lanza en juego normal |
+| 1.7 | Excepciones C++ y SEH (`fs:0`) | ⬜ | 474 914 funclets de desenrollado (20,4 MiB, la cuarta parte del código): no se traducen mientras el juego no lance excepciones en partida normal. Hay que comprobarlo |
 | 1.8 | Compilar todo para ARM: tamaño y tiempo | ⬜ | ⚠️ ~92 MiB de código si se mantiene ×1,14. A ~1 min por cada 700 KiB con 6 hilos: ~2 h de compilación completa |
 | 1.9 | Optimizaciones del traductor | ⬜ | Registros en locales entre trozos, flags perezosos, eliminar las escrituras del número de línea (`[esi+0x280]`) |
 
