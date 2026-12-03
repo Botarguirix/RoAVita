@@ -72,6 +72,7 @@ def reach(ins, lo, pe, st=None):
     idx = {a: i for i, (a, _, _) in enumerate(ins)}
     seen = bytearray(len(ins)); stack = [0] if ins and ins[0][0] == lo else []
     outj = tables = 0
+    outt = []
     while stack:
         i = stack.pop()
         while i < len(ins) and not seen[i]:
@@ -83,7 +84,7 @@ def reach(ins, lo, pe, st=None):
                 if m:
                     t = int(m.group(1), 16)
                     if t in idx: stack.append(idx[t])
-                    else: outj += 1
+                    else: outj += 1; outt.append(t)
                     if op == "jmp": break
                     i += 1; continue
                 m = re.match(r"^DWORD PTR \[(e[a-z]{2})\*4\+0x([0-9a-f]+)\]$", x)
@@ -102,7 +103,7 @@ def reach(ins, lo, pe, st=None):
                     break
                 if op == "jmp": break   # jmp indirecto (dispatch): fin del camino
             i += 1
-    if st is not None: st["out"], st["tables"] = outj, tables
+    if st is not None: st["out"], st["tables"], st["outt"] = outj, tables, outt
     return seen
 
 
@@ -114,6 +115,8 @@ def main():
     for n, a in gml.items(): names.setdefault(a, n)
     n = TEXT_HI - TEXT_LO
     start = bytearray(n)          # 1 = comienzo de instruccion (barrido lineal de objdump)
+    after_term = bytearray(n)     # 1 = la instruccion anterior es ret/jmp/int3 (no se llega cayendo)
+    prev_op = "ret"
     ninsn = 0
     calls = set()
     tables = {}                   # base de tabla de switch -> casos (None si no hay cmp previo)
@@ -121,6 +124,8 @@ def main():
     sys.stderr.write("pasada 1: barrido\n")
     for a, op, x in lines(dis):
         start[a - TEXT_LO] = 1; ninsn += 1
+        if prev_op in ("ret", "jmp", "int3"): after_term[a - TEXT_LO] = 1
+        prev_op = op
         if op == "call" and re.match(r"^0x[0-9a-f]+$", x): calls.add(int(x, 16))
         elif op == "jmp" and "*4+0x" in x:
             m = re.match(r"^DWORD PTR \[(e[a-z]{2})\*4\+0x([0-9a-f]+)\]$", x)
@@ -177,10 +182,24 @@ def main():
             k += 1
         prev = (a, op, x)
     sys.stderr.write(f"inmediatos que son punteros a funcion: {added}\n")
-    ents = sorted(entries)
-    sys.stderr.write(f"funciones {len(ents)}\n")
-    # pasada 3: por funcion, alcanzabilidad desde la entrada
+    # pasada 3: por funcion, alcanzabilidad desde la entrada. Se repite si aparecen entradas nuevas:
+    # destinos de saltos que salen de su funcion y caen en una instruccion a la que no se llega
+    # cayendo (detras de ret/jmp/int3): son funciones que solo se alcanzan por llamada de cola
+    # (p. ej. __scrt_common_main_seh desde el punto de entrada). Las colas compartidas de verdad
+    # (se llega tambien cayendo) siguen como externas.
+    for vuelta in range(4):
+        ents = sorted(entries)
+        sys.stderr.write(f"funciones {len(ents)}\n")
+        outt = delimit(ents, dis, out, pe, names)
+        new = {t for t in outt if TEXT_LO <= t < TEXT_HI and start[t - TEXT_LO] and after_term[t - TEXT_LO]} - entries
+        if not new: break
+        sys.stderr.write(f"vuelta {vuelta + 1}: {len(new)} entradas nuevas por llamada de cola\n")
+        entries |= new
+
+
+def delimit(ents, dis, out, pe, names):
     import bisect
+    outt_all = set()
     fo = open(out, "w")
     fo.write("inicio\tfin\tnombre\ttipo\tinstrucciones\talcanzables\tbytes_inalcanzables\tsaltos_fuera\ttablas\n")
     tot = dict(fn=0, ins=0, reach=0, unreach_b=0, out=0)
@@ -191,6 +210,7 @@ def main():
         st = {}
         seen = reach(ins, lo, pe, st)
         outj, tables = st["out"], st["tables"]
+        outt_all.update(st["outt"])
         r = sum(seen)
         ub = sum((ins[i + 1][0] if i + 1 < len(ins) else hi) - ins[i][0] for i in range(len(ins)) if not seen[i])
         nm = names.get(lo, "")
@@ -224,6 +244,7 @@ def main():
     sys.stderr.write(
         f"instrucciones {tot['ins']}, alcanzables {tot['reach']} ({100 * tot['reach'] / max(1, tot['ins']):.1f} %), "
         f"bytes inalcanzables {tot['unreach_b'] / 2**20:.2f} MiB, saltos que salen de su funcion {tot['out']}\n")
+    return outt_all
 
 
 if __name__ == "__main__":
