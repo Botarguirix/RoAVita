@@ -7,7 +7,9 @@
 #pragma once
 #include "x86rt.h"
 
-/* RValue: { val (8 B); flags (+8); kind (+0xC, 24 bits bajos) } */
+/* RValue: { val (8 B); flags (+8); kind (+0xC, 24 bits bajos) }
+   RefDynamicArrayOfRValue: { refcount; pArray (filas {int32 length; RValue *data}); owner (+8); ?; rows (+0x10) }
+   Indice de array 2D: i*32000 + j (ldiv, que trunca hacia cero) */
 #define RV_KIND(rv) (LD32((rv) + 0xC) & 0xFFFFFFu)
 enum { K_REAL = 0, K_STRING = 1, K_ARRAY = 2, K_PTR = 3, K_INT32 = 7, K_INT64 = 10, K_BOOL = 13, K_ITER = 14 };
 
@@ -19,6 +21,8 @@ extern uint64_t rt_5556250(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_408350(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_453880(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_5577260(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_408290(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_5555f00(uint32_t, uint32_t, uint32_t);
 
 /* Ganchos del gestor de memoria del runtime (MemoryManagerMutex, YYFree, operator delete). */
 void yy_mm_lock(void);
@@ -34,6 +38,8 @@ void yy_delete(uint32_t p);
 #define RTN_POP_408350 4
 #define RTN_POP_453880 0
 #define RTN_POP_5577260 0
+#define RTN_POP_408290 4
+#define RTN_POP_5555f00 0
 
 uint64_t rtn_401680_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_401870_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
@@ -43,6 +49,8 @@ uint64_t rtn_5556250_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_408350_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_453880_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_5577260_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_408290_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_5555f00_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 
 /* Por defecto todo es una llamada a rt_native.c: medido el 30-11, es lo que da menos ARM
    (-6 % frente a lo traducido; con REAL en linea +8 %, todo en linea +71 %).
@@ -73,3 +81,5 @@ static inline uint64_t rtn_5556250(uint32_t esp, uint32_t ecx, uint32_t edx) {
 #define rtn_408350 rtn_408350_slow
 #define rtn_453880 rtn_453880_slow
 #define rtn_5577260 rtn_5577260_slow
+#define rtn_408290 rtn_408290_slow
+#define rtn_5555f00 rtn_5555f00_slow

@@ -175,3 +175,40 @@ uint64_t rtn_5577260_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
     #undef NUM
     return (uint32_t)r | ((uint64_t)(uint32_t)r << 32);
 }
+
+/* ---------- Fase 3: arrays ---------- */
+
+/* Puntero al elemento (fila, columna) si el indice cabe en el array; 0 si no. Sin efectos. */
+static inline uint32_t arr_elem(uint32_t arr, int32_t idx) {
+    if (idx < 0) return 0;                       /* negativos: errores o casos raros */
+    uint32_t row = (uint32_t)idx / 32000u, col = (uint32_t)idx % 32000u;
+    if ((int32_t)LD32(arr + 0x10) <= (int32_t)row) return 0;  /* comparaciones con signo, como la original */
+    uint32_t pa = LD32(arr + 4);
+    if (!pa) return 0;                           /* SET devuelve 0 aqui; operator[] fallaria igual */
+    uint32_t r = pa + row * 8;
+    if ((int32_t)LD32(r) <= (int32_t)col) return 0;
+    return LD32(r + 4) + col * 16;
+}
+
+/* 0x408290 YYRValue::operator[](int) const, thiscall (ecx = el RValue del array), ret 4.
+   Devuelve el RValue* del elemento (eax = edx). Si el array no tiene dueno, este RValue pasa a
+   serlo. Nativo: array no nulo e indice dentro de los limites. Errores (no es array, fuera de
+   rango, negativos: YYError): original, que hace lo mismo con el dueno antes del error. */
+uint64_t rtn_408290_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    uint32_t arr = LD32(ecx), e;
+    if (RV_KIND(ecx) != K_ARRAY || !arr || !(e = arr_elem(arr, (int32_t)LD32(esp)))) RTN_FALLBACK(rt_408290);
+    if (LD32(arr + 8) == 0) ST32(arr + 8, ecx);
+    return e | ((uint64_t)e << 32);
+}
+
+/* 0x5555F00 RValue *SET_RValue_Array(RValue *rv, int index) cdecl: puntero al elemento para
+   escribir, creando, copiando (copy-on-write) o haciendo crecer el array. Nativo: rv ya es un
+   array no nulo que no hay que copiar (este RValue es el dueno o refcount == 1) y el indice cabe.
+   Lo demas (crear, copiar, crecer, liberar el valor anterior, negativos): original. */
+uint64_t rtn_5555f00_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    uint32_t rv = LD32(esp), arr = LD32(rv), e;
+    int32_t idx = (int32_t)LD32(esp + 4);
+    if (RV_KIND(rv) != K_ARRAY || !arr || (LD32(arr + 8) != rv && LD32(arr) != 1) ||
+        !(e = arr_elem(arr, idx))) RTN_FALLBACK(rt_5555f00);
+    return e | ((uint64_t)((uint32_t)idx % 32000u) << 32);  /* edx = columna (resto de ldiv) */
+}

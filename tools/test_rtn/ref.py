@@ -16,7 +16,7 @@ ARENA, A0, STK = 256, 0x10000000, 0x20001000
 RET = 0x0DEAD000
 HOOKS = {0x5553510: 1, 0x5554C50: 2, 0x5558EB0: 3, 0x552CF70: 4}  # lock, unlock, YYFree, delete
 FUNCS = {"free": 0x401680, "copy": 0x401870, "real": 0x5557A60, "int32": 0x55575C0, "bool": 0x5556250,
-         "addi": 0x408350, "plus": 0x453880, "cmp": 0x5577260}
+         "addi": 0x408350, "plus": 0x453880, "cmp": 0x5577260, "aget": 0x408290, "aset": 0x5555F00}
 CASE = struct.Struct("<8I%ds" % ARENA)
 RES = struct.Struct("<IIdIII16I%ds" % ARENA)
 
@@ -162,6 +162,30 @@ def gen_cases(rnd):
         ar[0x20:0x30] = rv(struct.pack("<d", y) if kb != 7 else struct.pack("<iI", round(y), 0), kb)
         p = struct.unpack("<II", struct.pack("<d", 1e-5))
         cases.append((FUNCS["cmp"], 0, 0x55555555, [A0, A0 + 0x20, p[0], p[1]], bytes(ar)))
+    # fase 3: arrays. RValue en A0 -> RefDyn en A0+0x40 {refcount, pArray, owner, ?, rows};
+    # pArray en A0+0x60: fila 0 {len0, A0+0x80}, fila 1 {len1, A0+0xC0}; 4 RValue por fila
+    IDX = [0, 1, 3, 4, -1, 31999, 32000, 32001, 32003, 32004, 64000, -32000, 0x7FFFFFFF]
+    for rc in (1, 2):
+        for owner in (0, A0, A0 + 0x20):
+            for rows in (1, 2):
+                for lens in ((4, 4), (2, 0)):
+                    for hi in (0, 0x01000000):
+                        ar = bytearray(junk)
+                        ar[0:16] = rv(struct.pack("<II", A0 + 0x40, 0x99999999), 2 | hi, rnd.getrandbits(32))
+                        ar[0x40:0x54] = struct.pack("<5I", rc, A0 + 0x60, owner, 0, rows)
+                        ar[0x60:0x70] = struct.pack("<4I", lens[0], A0 + 0x80, lens[1], A0 + 0xC0)
+                        for n in IDX:
+                            cases.append((FUNCS["aget"], A0, 0x55555555, [n & 0xFFFFFFFF, 0, 0, 0], bytes(ar)))
+                            # -32000 (fila -1) en SET lee la direccion 0: en unicorn esa pagina esta
+                            # mapeada (fs:), en Windows y en la Vita la original tambien fallaria
+                            if n != -32000:
+                                cases.append((FUNCS["aset"], 0, 0x55555555, [A0, n & 0xFFFFFFFF, 0, 0], bytes(ar)))
+    for k, ptr in ((0, A0 + 0x40), (2, 0), (1, A0 + 0x40), (5, 0)):  # no es array o es nulo
+        ar = bytearray(junk); ar[0:16] = rv(struct.pack("<II", ptr, 0), k, 0)
+        ar[0x40:0x54] = struct.pack("<5I", 1, A0 + 0x60, A0, 0, 1); ar[0x60:0x68] = struct.pack("<2I", 4, A0 + 0x80)
+        for n in (0, 1):
+            cases.append((FUNCS["aget"], A0, 0x55555555, [n, 0, 0, 0], bytes(ar)))
+            cases.append((FUNCS["aset"], 0, 0x55555555, [A0, n, 0, 0], bytes(ar)))
     return cases
 
 

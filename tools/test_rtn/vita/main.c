@@ -4,7 +4,8 @@
      N = la version nativa (tools/rt_native.c); sus delegaciones van a la traducida
    y escribe res_T.bin / res_N.bin (formato RES de ref.py, direcciones devueltas a A0) y
    tiempos.txt. La comparacion con el x86 real se hace en el PC: ref.py vita.
-   Archivos de entrada: casos.bin y rdata.bin (2 paginas de .rdata del exe: 0x57BD000 y 0x5A33000). */
+   Archivos de entrada: casos.bin y rdata.bin (2 paginas de .rdata del exe: 0x57BD000 y 0x5A33000).
+   En Linux, compilar con -no-pie: FS() y los punteros del juego son de 32 bits. */
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +34,9 @@ static void *alloc32(size_t n) { return mmap(0, n, PROT_READ | PROT_WRITE, MAP_P
 #define ARENA 256
 #define A0 0x10000000u
 #define RDATA_LO 0x57BD000u
-#define RDATA_N (0x5A34000u - RDATA_LO)
+/* hasta la pagina de .data con la cookie de /GS (0x5FC36C0): SET_RValue_Array la lee y la
+   guarda en su marco (nunca la comprueba), asi que vale con ceros */
+#define RDATA_N (0x5FC4000u - RDATA_LO)
 
 uint32_t g_esp, g_delta, g_fs[16], g_fpucw = 0x27F;
 double g_st0;
@@ -61,11 +64,13 @@ uint64_t rt_552cf70(uint32_t esp, uint32_t ecx, uint32_t edx) { logit(4, LD32(es
 OUT(rt_408890) OUT(rt_5541b00) OUT(rt_5542150) OUT(rt_55421a0) OUT(rt_5542200) OUT(rt_5544190)
 OUT(rt_55442e0) OUT(rt_5549940) OUT(rt_554a830) OUT(rt_554a9e0) OUT(rt_554aa70) OUT(rt_554aaa0)
 OUT(rt_55522e0) OUT(rt_5570ac0) OUT(rt_57af9d0) OUT(rt_57afad0)
+/* fase 3: copia del array (copy-on-write), gestor de memoria (Alloc/ReAlloc/Free), operator delete */
+OUT(rt_55566b0) OUT(rt_559c640) OUT(rt_559c800) OUT(rt_559cbe0) OUT(rt_57af795)
 
 /* Originales traducidas (rt_orig.c) y, para las delegaciones de las nativas, rt_X = f_X */
 #define F(x) uint64_t f_##x(uint32_t, uint32_t, uint32_t); \
     uint64_t rt_##x(uint32_t esp, uint32_t ecx, uint32_t edx) { return f_##x(esp, ecx, edx); }
-F(401680) F(401870) F(5557a60) F(55575c0) F(5556250) F(408350) F(453880) F(5577260)
+F(401680) F(401870) F(5557a60) F(55575c0) F(5556250) F(408350) F(453880) F(5577260) F(408290) F(5555f00)
 
 #pragma pack(push, 1)
 typedef struct { uint32_t func, ecx, edx, nargs, args[4]; uint8_t arena[ARENA]; } Case;
@@ -81,6 +86,8 @@ static const struct { uint32_t addr; xfn t, n; uint32_t pop; const char *name; }
     {0x408350, f_408350, rtn_408350_slow, RTN_POP_408350, "addi"},
     {0x453880, f_453880, rtn_453880_slow, RTN_POP_453880, "plus"},
     {0x5577260, f_5577260, rtn_5577260_slow, RTN_POP_5577260, "cmp"},
+    {0x408290, f_408290, rtn_408290_slow, RTN_POP_408290, "aget"},
+    {0x5555f00, f_5555f00, rtn_5555f00_slow, RTN_POP_5555f00, "aset"},
 };
 #define NFN (sizeof FN / sizeof FN[0])
 

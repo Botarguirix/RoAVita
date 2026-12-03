@@ -741,7 +741,8 @@ FLAGS_LIVE = os.environ.get("X86C_FLAGS", "1") != "0"  # roadmap 1.9: flags solo
 CHUNK = 4000  # medido 30-11: 2000-8000 dan tiempos parecidos; 4000 equilibra tamano y trozo mas lento
 # Funciones del runtime con version nativa en rt_native.h (roadmap 9.3); vacio = todas por rt_XXXX
 NATIVE = {0x401680, 0x401870, 0x5557a60, 0x55575c0, 0x5556250,  # fase 1
-          0x408350, 0x453880, 0x5577260}  # fase 2
+          0x408350, 0x453880, 0x5577260,  # fase 2
+          0x408290, 0x5555f00}  # fase 3: arrays
 SMART = True  # cortes elegidos por coste (cuts); False = cada CHUNK instrucciones
 
 

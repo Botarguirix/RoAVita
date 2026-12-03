@@ -165,3 +165,15 @@ Los 58 casos "fuera del banco" de la traducida son llamadas a `__dtol3`/`__ltod3
 
 A 333 MHz, 100 ns son unos 33 ciclos: la llamada indirecta y los accesos con `memcpy` (`LD32`/`ST32`) pesan mucho en funciones tan cortas. Con 500 MHz (PSVshell) bajarían en proporción.
 Primera medida (descartada): incluía `setjmp` y recargar la arena en cada llamada (~300 ns fijos), y daba entre ×1,09 y ×1,45.
+
+## 7. Fase 3 hecha: arrays (03-12-2026) 🖥️
+Nativas nuevas en `tools/rt_native.c` (solo el camino común; lo demás va a la original):
+- `0x408290` `YYRValue::operator[](int) const` (thiscall, `ret 4`): índice `i*32000 + j` (`ldiv`, que trunca hacia cero), filas y columnas comparadas **con signo** como la original. Si el array no tiene dueño (+8), este RValue pasa a serlo. Devuelve el `RValue*` del elemento en eax y en edx. Nativo: array no nulo e índice dentro de los límites. Errores (no es array, fuera de rango, negativos: `YYError`): se delegan antes de tocar nada, y la original hace lo mismo con el dueño antes del error.
+- `0x5555F00` `SET_RValue_Array(RValue *rv, int index)` (cdecl, marco SEH): devuelve el puntero al elemento para escribir. Nativo si `rv` ya es un array no nulo que no hay que copiar (este RValue es el dueño o refcount = 1) y el índice cabe. Se delegan crear el array (liberando el valor anterior), el copy-on-write (`0x55566B0`), el crecimiento (`ReAlloc` del gestor de memoria, `0x559CBE0`) y los negativos. La original lee la cookie de /GS (`0x5FC36C0`) pero no la comprueba.
+
+**Prueba diferencial:** 3733 casos (refcount 1/2, dueño 0/propio/ajeno, 1 o 2 filas, filas de 4/2/0 elementos, bits altos en kind, índices límite: negativos, 31 999, 32 000, 32 004, 64 000, `0x7FFFFFFF`; no arrays y arrays nulos): **1939 iguales, 0 distintos**, 1794 delegados. Con dos errores metidos a propósito (no poner el dueño y equivocar la columna), 100 diferencias. Se quitó el índice −32 000 en SET: con fila −1 la original lee la dirección 0, que en unicorn está mapeada (por `fs:`); en Windows y en la Vita también fallaría.
+**Banco (en el PC):** nativa 1990/1990 iguales al x86; traducida 1932 iguales, 0 distintos, 58 fuera (los mismos de antes). Tiempo en el PC (x86-64, solo orientativo): lectura ×2,48, escritura ×2,14.
+**ARM** (muestra del 10 %, con flags podados): 8 745 759 → **8 597 591 B (−1,7 %)**, 13 395 llamadas nativas nuevas (5940 lecturas, 7455 escrituras).
+
+Arreglos del banco en el PC (no afectan al port): compilar con **`-no-pie`** (si no, `FS()` y los punteros de 32 bits se cortan cuando el programa se carga en una dirección alta: caídas al azar); la imagen de datos llega hasta la página de la cookie (`RDATA_N` hasta `0x5FC4000`, ceros salvo las dos páginas de `.rdata`). `rt_orig.c` lleva ahora también `operator[]`, SET y `ldiv` (14 funciones); la copia del 01-12 está en `work/test_rtn/vita_0112/`.
+⚠️ Falta medir en la Vita: bancos `-O2`/`-O1` listos en `work/vita_rtn_O2|O1` (VPK `RIVRTN001`).

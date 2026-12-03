@@ -25,7 +25,7 @@ void yy_free(uint32_t p) { logit(3, p); }
 void yy_delete(uint32_t p) { logit(4, p); }
 #define FB(n) uint64_t n(uint32_t a, uint32_t b, uint32_t c) { (void)a; (void)b; fallback = 1; return (uint64_t)c << 32; }
 FB(rt_401680) FB(rt_401870) FB(rt_5557a60) FB(rt_55575c0) FB(rt_5556250)
-FB(rt_408350) FB(rt_453880) FB(rt_5577260)
+FB(rt_408350) FB(rt_453880) FB(rt_5577260) FB(rt_408290) FB(rt_5555f00)
 
 #pragma pack(push, 1)
 typedef struct { uint32_t func, ecx, edx, nargs, args[4]; uint8_t arena[ARENA]; } Case;
@@ -54,6 +54,8 @@ int main(int argc, char **argv) {
         case 0x408350: x = rtn_408350(STK, c.ecx, c.edx); pop = RTN_POP_408350; break;
         case 0x453880: x = rtn_453880(STK, c.ecx, c.edx); pop = RTN_POP_453880; break;
         case 0x5577260: x = rtn_5577260(STK, c.ecx, c.edx); pop = RTN_POP_5577260; break;
+        case 0x408290: x = rtn_408290(STK, c.ecx, c.edx); pop = RTN_POP_408290; break;
+        case 0x5555f00: x = rtn_5555f00(STK, c.ecx, c.edx); pop = RTN_POP_5555f00; break;
         default: fprintf(stderr, "funcion %x desconocida\n", c.func); return 1;
         }
         r.eax = (uint32_t)x; r.edx = (uint32_t)(x >> 32); r.st0 = g_st0;
