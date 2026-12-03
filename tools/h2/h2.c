@@ -1,0 +1,220 @@
+/* Arnes de PC (roadmap H2): ejecuta el juego traducido como programa de Windows de 32 bits, con
+   las DLL reales de Windows en lugar de la capa nativa de la Vita.
+   Uso: rivals_h2.exe "<carpeta del juego>\RivalsofAether.exe" [argumentos para el juego]
+   Registro: h2_log.txt en la carpeta actual (importaciones llamadas, trampas).
+   - Carga y reubica la imagen del exe (imgload.c) y rellena la IAT con direcciones ficticias que
+     dispatch() convierte en imp_* (h2_imports.c: puentes a las DLL reales).
+   - Escribe en cada funcion de la copia de .text un `call _h2_enter`, para que Windows pueda
+     llamar a funciones del juego (procedimiento de ventana, hilos...).
+   - El juego corre en un hilo con pila grande: esa pila es la pila emulada (ver h2_asm.S). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
+#include <intrin.h>
+#include "../x86rt.h"
+#include "../imgload.h"
+
+X86_TLS uint32_t g_esp, g_fs[16], g_fpucw = 0x27F;
+X86_TLS double g_st0;
+
+typedef struct { uint32_t s2_top, esp_out; uint8_t *s2; } h2t;
+uint64_t h2_call_real(h2t *t, uint32_t emu_esp, uint32_t ecx, uint32_t edx, void *fn);
+void h2_enter(void);
+void imp_init(void);
+const char *imp_name(uint32_t a);
+
+static DWORD tls_idx;
+static img_info img;
+static FILE *logf;
+static char game_exe[MAX_PATH];
+static WCHAR game_exe_w[MAX_PATH];
+static CRITICAL_SECTION log_cs;
+#define S2_SIZE (64u << 20)
+
+void h2_log(const char *fmt, ...) {
+    va_list ap;
+    EnterCriticalSection(&log_cs);
+    va_start(ap, fmt);
+    vfprintf(logf, fmt, ap);
+    va_end(ap);
+    fflush(logf);
+    LeaveCriticalSection(&log_cs);
+}
+
+/* Estado del hilo: la pila S2 para el codigo C y el bloque fs: emulado (TEB). */
+h2t *h2_self(void) {
+    h2t *t = TlsGetValue(tls_idx);
+    if (t) return t;
+    t = calloc(1, sizeof *t);
+    t->s2 = VirtualAlloc(NULL, S2_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!t->s2) { h2_log("sin memoria para la pila S2\n"); ExitProcess(3); }
+    t->s2_top = (uint32_t)(uintptr_t)(t->s2 + S2_SIZE - 64);
+    g_fs[0] = 0xFFFFFFFFu;                         /* fin de la cadena SEH */
+    g_fs[1] = (uint32_t)__readfsdword(4);          /* limites de la pila real (S1) */
+    g_fs[2] = (uint32_t)__readfsdword(8);
+    g_fs[6] = (uint32_t)(uintptr_t)&g_fs[0];       /* fs:[0x18]: el propio bloque */
+    g_fs[9] = GetCurrentThreadId();                /* fs:[0x24] */
+    g_fs[12] = (uint32_t)__readfsdword(0x30);      /* fs:[0x30]: el PEB real */
+    g_fpucw = 0x27F;
+    TlsSetValue(tls_idx, t);
+    h2_log("hilo %lu: pila S2 en %p\n", GetCurrentThreadId(), t->s2);
+    return t;
+}
+
+/* Llamada de codigo real a una funcion del juego (salto de entrada en la copia de .text). */
+uint64_t h2_enter_c(uint32_t stub_ret, uint32_t emu_esp, uint32_t ecx, uint32_t edx) {
+    h2t *t = TlsGetValue(tls_idx);
+    uint32_t a = stub_ret - 5;
+    xfn f = dispatch(a);
+    uint64_t r = f(emu_esp, ecx, edx);
+    t->esp_out = g_esp;
+    return r;
+}
+
+/* Puente a una importacion real: la resuelve la primera vez y la llama sobre la pila emulada. */
+static volatile LONG n_imp_calls;
+uint64_t h2_real(uint32_t esp, uint32_t ecx, uint32_t edx, void **slot, const char *dll, const char *fn, int i) {
+    if (!*slot) {
+        HMODULE m = LoadLibraryA(dll);
+        void *p = m ? (void *)GetProcAddress(m, (fn[0] == '#') ? MAKEINTRESOURCEA(atoi(fn + 1)) : fn) : NULL;
+        h2_log("importacion %d %s!%s -> %p\n", i, dll, fn, p);
+        if (!p) { h2_log("  no se encuentra: TRAP\n"); TRAP(0xFFF00000u + 16u * i); }
+        *slot = p;
+    }
+    if (InterlockedIncrement(&n_imp_calls) <= 2000) h2_log("  llamada %s!%s\n", dll, fn);
+    h2t *t = h2_self();
+    uint64_t r = h2_call_real(t, esp, ecx, edx, *slot);
+    g_esp = t->esp_out;
+    return r;
+}
+
+/* Sustituciones: el juego busca data.win junto a "su" exe. */
+uint64_t imp_KERNEL32_GetModuleFileNameW(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    HMODULE m = (HMODULE)(uintptr_t)LD32(esp + 4);
+    WCHAR *buf = P(LD32(esp + 8));
+    DWORD n = LD32(esp + 12), r;
+    if (m == NULL || m == GetModuleHandleW(NULL)) {
+        r = (DWORD)wcslen(game_exe_w);
+        if (r >= n) r = n ? n - 1 : 0;
+        memcpy(buf, game_exe_w, r * 2); if (n) buf[r] = 0;
+    } else r = GetModuleFileNameW(m, buf, n);
+    g_esp = esp + 4 + 12;
+    return r;
+}
+uint64_t imp_KERNEL32_GetModuleFileNameA(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    HMODULE m = (HMODULE)(uintptr_t)LD32(esp + 4);
+    char *buf = P(LD32(esp + 8));
+    DWORD n = LD32(esp + 12), r;
+    if (m == NULL || m == GetModuleHandleW(NULL)) {
+        r = (DWORD)strlen(game_exe);
+        if (r >= n) r = n ? n - 1 : 0;
+        memcpy(buf, game_exe, r); if (n) buf[r] = 0;
+    } else r = GetModuleFileNameA(m, buf, n);
+    g_esp = esp + 4 + 12;
+    return r;
+}
+
+void TRAP(uint32_t a) {
+    const char *n = imp_name(a);
+    h2_log("TRAP en %08x %s (hilo %lu)\n", (unsigned)a, n ? n : "", GetCurrentThreadId());
+    fprintf(stderr, "TRAP %08x %s\n", (unsigned)a, n ? n : "");
+    ExitProcess(1);
+}
+void UNIMPL(uint32_t a) {
+    h2_log("UNIMPL en %08x (instruccion sin traducir)\n", (unsigned)a);
+    fprintf(stderr, "UNIMPL %08x\n", (unsigned)a);
+    ExitProcess(1);
+}
+extern uint32_t g_dispatch_miss;
+uint64_t dispatch_miss(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)esp; (void)ecx; (void)edx;
+    h2_log("dispatch: direccion desconocida %08x (sin reubicar: %08x)\n", (unsigned)g_dispatch_miss, (unsigned)(g_dispatch_miss - g_delta));
+    TRAP(g_dispatch_miss);
+    return 0;
+}
+
+/* Ganchos del gestor de memoria que pide rt_native.c: en el PC llaman a las funciones originales
+   traducidas del juego (que acaban en su heap real), con los argumentos en la pila emulada por
+   debajo de sp. */
+extern uint64_t f_5553510(uint32_t, uint32_t, uint32_t), f_5554c50(uint32_t, uint32_t, uint32_t);
+extern uint64_t f_5558eb0(uint32_t, uint32_t, uint32_t), f_552cf70(uint32_t, uint32_t, uint32_t);
+extern uint64_t f_57af765(uint32_t, uint32_t, uint32_t), f_559c640(uint32_t, uint32_t, uint32_t);
+static uint32_t call_cdecl(xfn f, uint32_t sp, int n, const uint32_t *args) {
+    sp = (sp - 4u * (uint32_t)n) & ~3u;
+    for (int i = 0; i < n; i++) ST32(sp + 4u * (uint32_t)i, args[i]);
+    uint32_t save = g_esp;
+    uint64_t r = f(sp - 4, 0, 0);
+    g_esp = save;
+    return (uint32_t)r;
+}
+void yy_mm_lock(uint32_t sp) { call_cdecl(f_5553510, sp, 0, NULL); }
+void yy_mm_unlock(uint32_t sp) { call_cdecl(f_5554c50, sp, 0, NULL); }
+void yy_free(uint32_t sp, uint32_t p) { call_cdecl(f_5558eb0, sp, 1, &p); }
+void yy_delete(uint32_t sp, uint32_t p) { call_cdecl(f_552cf70, sp, 1, &p); }
+uint32_t yy_new(uint32_t sp, uint32_t n) { return call_cdecl(f_57af765, sp, 1, &n); }
+uint32_t yy_alloc(uint32_t sp, uint32_t n) {  /* MemoryManager::Alloc(size, file, line, clear), como YYStrDup */
+    uint32_t a[4] = {n, D(0x5a3123cu), 0x2eb0u, 0};
+    return call_cdecl(f_559c640, sp, 4, a);
+}
+
+/* Saltos de entrada: `call _h2_enter` en cada funcion traducida de la copia de .text (si hay 5
+   bytes hasta la siguiente; si no, int3: una retrollamada ahi pararia el programa). */
+extern const uint32_t h2_entries[];
+extern const uint32_t h2_nentries;
+static void write_stubs(void) {
+    DWORD old;
+    uint8_t *lo = img.base + (img.text_lo - img.base0);
+    VirtualProtect(lo, img.text_hi - img.text_lo, PAGE_EXECUTE_READWRITE, &old);
+    uint32_t n5 = 0, n1 = 0;
+    for (uint32_t i = 0; i < h2_nentries; i++) {
+        uint32_t a = h2_entries[i], nx = i + 1 < h2_nentries ? h2_entries[i + 1] : img.text_hi;
+        uint8_t *p = img.base + (a - img.base0);
+        if (nx - a >= 5) {
+            int32_t rel = (int32_t)((uintptr_t)h2_enter - (uintptr_t)(p + 5));
+            p[0] = 0xE8; memcpy(p + 1, &rel, 4); n5++;
+        } else { p[0] = 0xCC; n1++; }
+    }
+    FlushInstructionCache(GetCurrentProcess(), lo, img.text_hi - img.text_lo);
+    h2_log("saltos de entrada: %u (y %u int3 en funciones de menos de 5 bytes)\n", n5, n1);
+}
+
+static uint8_t *alloc_img(uint32_t n) { return VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
+
+static DWORD WINAPI game_thread(LPVOID arg) {
+    (void)arg;
+    void (*entry)(void) = (void (*)(void))(uintptr_t)(img.entry + g_delta);
+    h2_log("saltando al punto de entrada %08x (reubicado %08x)\n", (unsigned)img.entry, (unsigned)(img.entry + g_delta));
+    entry();  /* el salto de entrada lo lleva al codigo traducido; la CRT acaba en ExitProcess */
+    h2_log("el punto de entrada ha vuelto\n");
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    InitializeCriticalSection(&log_cs);
+    logf = fopen("h2_log.txt", "w");
+    if (argc < 2) { fprintf(stderr, "uso: %s <ruta de RivalsofAether.exe>\n", argv[0]); return 2; }
+    GetFullPathNameA(argv[1], MAX_PATH, game_exe, NULL);
+    MultiByteToWideChar(CP_ACP, 0, game_exe, -1, game_exe_w, MAX_PATH);
+    FILE *f = fopen(game_exe, "rb");
+    if (!f) { fprintf(stderr, "no se puede abrir %s\n", game_exe); return 2; }
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    uint8_t *file = malloc(sz);
+    if (fread(file, 1, sz, f) != (size_t)sz) return 2;
+    fclose(f);
+    int e = img_load(file, (uint32_t)sz, alloc_img, &img);
+    free(file);
+    if (e) { fprintf(stderr, "img_load: error %d\n", e); return 2; }
+    h2_log("imagen en %p (g_delta %08x), %u reubicaciones, .text %08x-%08x\n", img.base, (unsigned)g_delta, img.nrelocs, img.text_lo, img.text_hi);
+    imp_init();
+    write_stubs();
+    tls_idx = TlsAlloc();
+    /* la carpeta del juego como carpeta actual (data.win, audiogroups, opciones) */
+    char dir[MAX_PATH]; strcpy(dir, game_exe);
+    char *sl = strrchr(dir, '\\'); if (sl) { *sl = 0; SetCurrentDirectoryA(dir); }
+    HANDLE th = CreateThread(NULL, 64u << 20, game_thread, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    WaitForSingleObject(th, INFINITE);
+    return 0;
+}

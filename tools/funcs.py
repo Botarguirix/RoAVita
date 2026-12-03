@@ -28,6 +28,7 @@ class PE:
         nsec, optsz = struct.unpack_from("<H", d, pe + 6)[0], struct.unpack_from("<H", d, pe + 20)[0]
         o = pe + 24
         self.base = struct.unpack_from("<I", d, o + 28)[0]
+        self.entry = self.base + struct.unpack_from("<I", d, o + 16)[0]  # AddressOfEntryPoint (CRT)
         relrva, relsz = struct.unpack_from("<II", d, o + 96 + 5 * 8)
         self.secs, s = [], o + optsz
         for _ in range(nsec):
@@ -155,6 +156,8 @@ def main():
     nbad_calls = sum(1 for c in calls if TEXT_LO <= c < TEXT_HI and not start[c - TEXT_LO])
     entries |= {c for c in calls if TEXT_LO <= c < TEXT_HI and start[c - TEXT_LO]}
     entries |= rel_out
+    # el punto de entrada del PE: ninguna llamada ni .reloc lo nombra (solo el cargador de Windows)
+    if TEXT_LO <= pe.entry < TEXT_HI and start[pe.entry - TEXT_LO]: entries.add(pe.entry)
     # los inmediatos de .reloc dentro del codigo incluyen tambien tablas de switch (jmp [r*4+T])
     # y destinos de esas tablas: solo cuentan como entrada si la ranura NO esta en una tabla.
     # Se resuelve en la pasada 2 (se ve que instruccion contiene la ranura).

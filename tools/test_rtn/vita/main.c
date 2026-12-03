@@ -48,15 +48,15 @@ static uint64_t trapfn(uint32_t e, uint32_t c, uint32_t d) { (void)e; (void)c; (
 xfn dispatch(uint32_t a) { (void)a; return trapfn; }  /* destructor virtual de un PTR: fuera del banco */
 
 static void logit(uint32_t t, uint32_t a) { if (nlog < 8) { lg[2 * nlog] = t; lg[2 * nlog + 1] = a; } nlog++; }
-void yy_mm_lock(void) { logit(1, 0); }
-void yy_mm_unlock(void) { logit(2, 0); }
-void yy_free(uint32_t p) { logit(3, p); }
-void yy_delete(uint32_t p) { logit(4, p); }
+void yy_mm_lock(uint32_t sp) { (void)sp; logit(1, 0); }
+void yy_mm_unlock(uint32_t sp) { (void)sp; logit(2, 0); }
+void yy_free(uint32_t sp, uint32_t p) { (void)sp; logit(3, p); }
+void yy_delete(uint32_t sp, uint32_t p) { (void)sp; logit(4, p); }
 /* reservas: como los ganchos de ref.py (new -> A0+0xC0 o 0, Alloc -> A0+0xD0) */
 static uint32_t new_fail;
 static uint32_t rel(uint32_t v);
-uint32_t yy_new(uint32_t n) { logit(5, n); return new_fail ? 0 : rel(0x100000C0u); }
-uint32_t yy_alloc(uint32_t n) { logit(6, n); return rel(0x100000D0u); }
+uint32_t yy_new(uint32_t sp, uint32_t n) { (void)sp; logit(5, n); return new_fail ? 0 : rel(0x100000C0u); }
+uint32_t yy_alloc(uint32_t sp, uint32_t n) { (void)sp; logit(6, n); return rel(0x100000D0u); }
 
 /* Externas de las originales traducidas: el gestor de memoria se registra igual que en ref.py;
    el resto (YYError, strings, GC, suma generica, __dtol3/__ltod3 con convenio xmm0) sale del banco. */
@@ -65,8 +65,8 @@ uint64_t rt_5553510(uint32_t esp, uint32_t ecx, uint32_t edx) { logit(1, 0); RET
 uint64_t rt_5554c50(uint32_t esp, uint32_t ecx, uint32_t edx) { logit(2, 0); RET4; return 0; }
 uint64_t rt_5558eb0(uint32_t esp, uint32_t ecx, uint32_t edx) { logit(3, LD32(esp + 4)); RET4; return 0; }
 uint64_t rt_552cf70(uint32_t esp, uint32_t ecx, uint32_t edx) { logit(4, LD32(esp + 4)); RET4; return 0; }
-uint64_t rt_57af765(uint32_t esp, uint32_t ecx, uint32_t edx) { RET4; return yy_new(LD32(esp + 4)); }   /* operator new */
-uint64_t rt_559c640(uint32_t esp, uint32_t ecx, uint32_t edx) { RET4; return yy_alloc(LD32(esp + 4)); } /* MemoryManager::Alloc */
+uint64_t rt_57af765(uint32_t esp, uint32_t ecx, uint32_t edx) { RET4; return yy_new(esp, LD32(esp + 4)); }   /* operator new */
+uint64_t rt_559c640(uint32_t esp, uint32_t ecx, uint32_t edx) { RET4; return yy_alloc(esp, LD32(esp + 4)); } /* MemoryManager::Alloc */
 uint64_t rt_559d180(uint32_t esp, uint32_t ecx, uint32_t edx) { RET4; return 0; }  /* candado vacio (ret) */
 uint64_t rt_559d170(uint32_t esp, uint32_t ecx, uint32_t edx) { RET4; return 0; }
 uint64_t rt_577dd60(uint32_t esp, uint32_t ecx, uint32_t edx) { uint32_t d = LD32(esp + 4); memmove(P(d), P(LD32(esp + 8)), LD32(esp + 12)); RET4; return d; } /* memcpy */

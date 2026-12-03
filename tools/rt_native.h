@@ -33,14 +33,16 @@ extern uint64_t rt_441ea0(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_441d70(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_554a750(uint32_t, uint32_t, uint32_t);
 
-/* Ganchos del gestor de memoria del runtime (MemoryManagerMutex, YYFree, operator delete). */
-void yy_mm_lock(void);
-void yy_mm_unlock(void);
-void yy_free(uint32_t p);
-void yy_delete(uint32_t p);
+/* Ganchos del gestor de memoria del runtime (MemoryManagerMutex, YYFree, operator delete).
+   sp: un esp emulado por debajo del cual se puede usar la pila del juego (el arnes de PC llama
+   ahi a las funciones originales traducidas; un gestor nativo lo ignora). */
+void yy_mm_lock(uint32_t sp);
+void yy_mm_unlock(uint32_t sp);
+void yy_free(uint32_t sp, uint32_t p);
+void yy_delete(uint32_t sp, uint32_t p);
 /* operator new (0x57AF765, malloc) y MemoryManager::Alloc(size, file, line, 0) (0x559C640): direcciones del juego */
-uint32_t yy_new(uint32_t size);
-uint32_t yy_alloc(uint32_t size);
+uint32_t yy_new(uint32_t sp, uint32_t size);
+uint32_t yy_alloc(uint32_t sp, uint32_t size);
 
 #define RTN_POP_401680 0
 #define RTN_POP_401870 4

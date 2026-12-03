@@ -104,7 +104,11 @@ class Fn:
         v = int(s, 16) if s.startswith("0x") else int(s)
         v &= 0xFFFFFFFF
         reloc = any(a in self.g.pe.relocs for a in range(addr, nxt))
-        if reloc and self.g.pe.lo <= v < self.g.pe.hi and not self.g.pe.intext(v):
+        # toda direccion de la imagen con reubicacion pasa por D(): tambien las de codigo (punteros
+        # a funcion que se guardan o se pasan a Windows), igual que los punteros de los datos, que
+        # el cargador reubica con .reloc. dispatch() resta g_delta. (Antes solo los datos: con la
+        # imagen fuera de 0x400000, un puntero a funcion del codigo quedaba sin reubicar.)
+        if reloc and self.g.pe.lo <= v < self.g.pe.hi:
             return f"D(0x{v:x}u)"
         return f"0x{v:x}u"
 

@@ -1,0 +1,74 @@
+/* Puente entre el codigo traducido y Windows (arnes de PC, H2). i686, MinGW (simbolos con _).
+   Dos pilas por hilo:
+     S1 = la pila real del hilo (la que conoce Windows): es la PILA EMULADA del juego (esp traducido).
+          Las APIs reales corren sobre ella, asi que ven argumentos y direccion de vuelta donde esperan.
+     S2 = pila aparte para el codigo C (traducido y del arnes), en h2t.s2_top.
+   h2t (por hilo): +0 s2_top (posicion libre de S2), +4 esp_out (esp emulado al volver). */
+        .intel_syntax noprefix
+        .text
+
+/* uint64_t h2_call_real(h2t *t, uint32_t emu_esp, uint32_t ecx, uint32_t edx, void *fn)
+   Corre en S2. Pone esp = emu_esp (apunta al hueco de la direccion de vuelta, con los argumentos
+   encima), escribe ahi la vuelta y salta a fn con ecx/edx. Al volver (ret N si es stdcall), guarda
+   el esp resultante en t->esp_out y vuelve a S2. eax:edx = resultado de fn. */
+        .globl _h2_call_real
+_h2_call_real:
+        push    ebp
+        push    ebx
+        push    esi
+        push    edi
+        mov     ebx, [esp+20]           /* t (ebx se conserva a traves de fn) */
+        push    dword ptr [ebx]         /* s2_top anterior (llamadas anidadas por retrollamadas) */
+        mov     esi, [esp+40]           /* fn */
+        mov     eax, [esp+28]           /* emu_esp */
+        mov     ecx, [esp+32]
+        mov     edx, [esp+36]
+        mov     [ebx], esp              /* s2_top = aqui */
+        mov     esp, eax                /* a S1 */
+        mov     dword ptr [esp], offset 1f
+        jmp     esi
+1:      mov     [ebx+4], esp            /* esp emulado tras la vuelta */
+        mov     esp, [ebx]              /* a S2 */
+        pop     dword ptr [ebx]
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
+        ret
+
+/* Destino de los saltos de entrada que se escriben en cada funcion de la copia de .text:
+   `call _h2_enter` (5 bytes). Windows (o cualquier codigo real) llama a una funcion del juego:
+   [esp] = salto+5, [esp+4] = su direccion de vuelta, argumentos encima; ecx/edx pueden llevar
+   argumentos. Se guarda el estado en S1 por debajo del marco, se pasa a S2, se ejecuta la funcion
+   traducida (h2_enter_c) y se vuelve a quien llamo con el esp que deja su `ret N`. */
+        .globl _h2_enter
+_h2_enter:
+        pop     eax                     /* salto+5; ahora [esp] = vuelta del que llama = esp emulado */
+        push    ebp
+        push    ebx
+        push    esi
+        push    edi
+        push    ecx
+        push    edx
+        push    eax
+        mov     ebp, esp                /* [ebp]=salto+5 +4 edx +8 ecx +12 edi +16 esi +20 ebx +24 ebp +28 = esp emulado */
+        call    _h2_self                /* h2t* del hilo (lo crea la primera vez) */
+        mov     ebx, eax
+        mov     esp, [ebx]              /* a S2, por debajo de donde la dejo el nivel de fuera */
+        and     esp, -16
+        sub     esp, 12
+        lea     eax, [ebp+28]
+        push    dword ptr [ebp+4]       /* edx */
+        push    dword ptr [ebp+8]       /* ecx */
+        push    eax                     /* esp emulado */
+        push    dword ptr [ebp]         /* salto+5 */
+        call    _h2_enter_c             /* eax:edx = resultado; t->esp_out = esp emulado tras ret N */
+        mov     ecx, [ebx+4]
+        mov     esi, [ebp+28]           /* direccion de vuelta del que llamo */
+        mov     [ecx-4], esi            /* justo por debajo del esp final: zona ya liberada (argumentos) */
+        mov     esi, [ebp+16]
+        mov     edi, [ebp+12]
+        mov     ebx, [ebp+20]
+        lea     esp, [ecx-4]
+        mov     ebp, [ebp+24]
+        ret

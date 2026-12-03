@@ -19,13 +19,13 @@ void UNIMPL(uint32_t a) { (void)a; abort(); }
 
 static uint32_t fallback, nlog, lg[16];
 static void logit(uint32_t t, uint32_t a) { if (nlog < 8) { lg[2 * nlog] = t; lg[2 * nlog + 1] = a; } nlog++; }
-void yy_mm_lock(void) { logit(1, 0); }
-void yy_mm_unlock(void) { logit(2, 0); }
-void yy_free(uint32_t p) { logit(3, p); }
-void yy_delete(uint32_t p) { logit(4, p); }
+void yy_mm_lock(uint32_t sp) { (void)sp; logit(1, 0); }
+void yy_mm_unlock(uint32_t sp) { (void)sp; logit(2, 0); }
+void yy_free(uint32_t sp, uint32_t p) { (void)sp; logit(3, p); }
+void yy_delete(uint32_t sp, uint32_t p) { (void)sp; logit(4, p); }
 static uint32_t new_fail;
-uint32_t yy_new(uint32_t n) { logit(5, n); return new_fail ? 0 : A0 + 0xC0; }
-uint32_t yy_alloc(uint32_t n) { logit(6, n); return A0 + 0xD0; }
+uint32_t yy_new(uint32_t sp, uint32_t n) { (void)sp; logit(5, n); return new_fail ? 0 : A0 + 0xC0; }
+uint32_t yy_alloc(uint32_t sp, uint32_t n) { (void)sp; logit(6, n); return A0 + 0xD0; }
 #define FB(n) uint64_t n(uint32_t a, uint32_t b, uint32_t c) { (void)a; (void)b; fallback = 1; return (uint64_t)c << 32; }
 FB(rt_401680) FB(rt_401870) FB(rt_5557a60) FB(rt_55575c0) FB(rt_5556250)
 FB(rt_408350) FB(rt_453880) FB(rt_5577260) FB(rt_408290) FB(rt_5555f00)

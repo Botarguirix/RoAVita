@@ -5,7 +5,7 @@ Uso: python3 dispatch.py roa.exe funciones.tsv externas.txt salida.c
 La salida deriva del juego (direcciones y nombres de sus funciones): va en work/ o ~/rv, nunca al repo.
 
 Genera:
-- dispatch(a): direccion x86 de codigo -> funcion traducida. Claves ordenadas de todas las
+- dispatch(a): direccion x86 de codigo (reubicada: + g_delta, o sin reubicar) -> funcion traducida. Claves ordenadas de todas las
   funciones gml+rt y un indice por pagina de 4 KB del .text: cada busqueda recorre solo las
   entradas de su pagina. Una direccion desconocida guarda g_dispatch_miss y devuelve
   dispatch_miss(), que para con TRAP(direccion).
@@ -95,9 +95,15 @@ def main():
     # importaciones
     w(f"#define IMP_BASE 0x{IMP_BASE:08X}u")
     w(f"#define NIMP {len(imps)}u")
+    # stubs que paran (la capa nativa los sustituye). El arnes de PC (tools/h2) compila con
+    # -DH2_IMPORTS y define todos en h2_imports.c (puentes a las DLL reales).
+    w("#ifndef H2_IMPORTS")
     for i, (_, dll, fn) in enumerate(imps):
         w(f"__attribute__((weak)) uint64_t imp_{dll}_{fn}(uint32_t esp, uint32_t ecx, uint32_t edx) "
           f"{{ (void)esp; (void)ecx; (void)edx; TRAP(0x{IMP_BASE + 16 * i:08X}u); return 0; }}")
+    w("#else")
+    for _, dll, fn in imps: w(f"uint64_t imp_{dll}_{fn}(uint32_t, uint32_t, uint32_t);")
+    w("#endif")
     w("static const xfn IMPF[NIMP] = {" + ", ".join(f"imp_{dll}_{fn}" for _, dll, fn in imps) + "};")
     w("static const char *const IMPN[NIMP] = {" + ", ".join(f'"{dll}!{fn}"' for _, dll, fn in imps) + "};")
     w("static const uint32_t IMPS[NIMP] = {" + ", ".join(f"0x{s:x}u" for s, _, _ in imps) + "};")
@@ -111,7 +117,9 @@ def main():
     w(f"static const xfn F[{len(ents)}] = {{" + ",".join(f"f_{a:x}" for a in ents) + "};")
     w(f"static const uint{16 if len(ents) < 65536 else 32}_t PG[NPG + 1] = {{" + ",".join(map(str, pg)) + "};")
     w("""xfn dispatch(uint32_t a) {
-    uint32_t p = (a - TEXT_LO) >> %d;
+    uint32_t p = (a - g_delta - TEXT_LO) >> %d;  /* punteros reubicados (imagen en otra direccion) */
+    if (p < NPG) a -= g_delta;
+    else p = (a - TEXT_LO) >> %d;                /* por si llega una direccion sin reubicar */
     if (p < NPG) {
         for (uint32_t i = PG[p], e = PG[p + 1]; i < e; i++)
             if (K[i] == a) return F[i];
@@ -120,7 +128,7 @@ def main():
     }
     g_dispatch_miss = a;
     return dispatch_miss;
-}""" % PAGE)
+}""" % (PAGE, PAGE))
     # externas rt_XXXX
     ne = nt = 0
     es = set(ents)

@@ -6,11 +6,16 @@
 typedef union { double d[2]; float f[4]; uint32_t u[4]; uint64_t q[2]; } X128;
 typedef uint64_t (*xfn)(uint32_t, uint32_t, uint32_t);
 
-extern uint32_t g_esp;      /* esp tras volver de una funcion traducida */
-extern double g_st0;        /* st(0): valor double devuelto por una llamada */
-extern uint32_t g_delta;    /* desplazamiento de la imagen de datos del .exe en la Vita */
-extern uint32_t g_fs[16];   /* bloque fs: (cadena SEH) */
-extern uint32_t g_fpucw;    /* palabra de control x87 (redondeo de fistp); MSVC la deja en 0x27F */
+/* X86_TLS: vacio por defecto; el arnes de PC (tools/h2) compila con -DX86_TLS=__thread porque el
+   runtime de GameMaker ejecuta codigo del juego en varios hilos (cada uno con su pila y su SEH). */
+#ifndef X86_TLS
+#define X86_TLS
+#endif
+extern X86_TLS uint32_t g_esp;     /* esp tras volver de una funcion traducida */
+extern X86_TLS double g_st0;       /* st(0): valor double devuelto por una llamada */
+extern uint32_t g_delta;           /* imagen cargada en (direccion original + g_delta); ver imgload.c */
+extern X86_TLS uint32_t g_fs[16];  /* bloque fs: [0] cadena SEH, [6] el propio bloque, [12] PEB */
+extern X86_TLS uint32_t g_fpucw;   /* palabra de control x87 (redondeo de fistp); MSVC la deja en 0x27F */
 xfn dispatch(uint32_t guest_code_addr);
 void TRAP(uint32_t at);
 void UNIMPL(uint32_t at);

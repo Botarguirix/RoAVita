@@ -8,19 +8,19 @@
 #define RTN_FALLBACK(fn) return fn(esp - 4, ecx, edx)
 
 /* 0x4017D0: liberar un RefString { char *str; int32 refcount; int32 size; } */
-static void rtn_refstring_release(uint32_t s) {
-    yy_mm_lock();
+static void rtn_refstring_release(uint32_t sp, uint32_t s) {
+    yy_mm_lock(sp);
     uint32_t rc = LD32(s + 4) - 1;
     ST32(s + 4, rc);
     if (rc == 0) {
-        yy_free(LD32(s));
+        yy_free(sp, LD32(s));
         ST32(s, 0);
         ST32(s + 8, 0);
         /* el destructor vuelve a entrar: refcount 0 -> -1, sin mas efecto */
-        yy_mm_lock(); ST32(s + 4, 0xFFFFFFFFu); yy_mm_unlock();
-        yy_delete(s);
+        yy_mm_lock(sp); ST32(s + 4, 0xFFFFFFFFu); yy_mm_unlock(sp);
+        yy_delete(sp, s);
     }
-    yy_mm_unlock();
+    yy_mm_unlock(sp);
 }
 
 /* 0x401680 FREE_RValue(RValue*) cdecl. Nativo: STRING y kinds sin nada que liberar. */
@@ -28,7 +28,7 @@ uint64_t rtn_401680_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
     uint32_t rv = LD32(esp), k = RV_KIND(rv);
     if (k == K_STRING) {
         uint32_t s = LD32(rv);
-        if (s) rtn_refstring_release(s);
+        if (s) rtn_refstring_release(esp - 16, s);
         ST32(rv, 0);
         return (uint64_t)edx << 32;
     }
@@ -357,11 +357,11 @@ uint64_t rtn_441d70_slow(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)ecx; 
 uint64_t rtn_554a750_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx;
     uint32_t out = LD32(esp), src = LD32(esp + 4);
-    uint32_t s = yy_new(12);
+    uint32_t s = yy_new(esp - 16, 12);
     if (s) {
         uint32_t len = src ? (uint32_t)strlen((const char *)P(src)) : 0, p = 0;
         ST32(s + 8, len);
-        if (src) { p = yy_alloc(len + 1); memcpy(P(p), P(src), len + 1); }
+        if (src) { p = yy_alloc(esp - 16, len + 1); memcpy(P(p), P(src), len + 1); }
         ST32(s, p);
         ST32(s + 4, 1);
     }

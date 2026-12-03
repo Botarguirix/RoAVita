@@ -1,0 +1,32 @@
+#!/bin/bash
+# Arnes de PC (H2), paso 2 en MSYS2 MINGW32 (gcc de 32 bits): compila work/h2/c y enlaza rivals_h2.exe.
+# Uso (Git Bash, desde la raiz del repo):
+#   MSYSTEM=MINGW32 CHERE_INVOKING=1 /c/msys64/usr/bin/bash -lc 'bash tools/h2/build.sh [procesos=6]'
+# Los .o ya compilados no se repiten (borrar work/h2/o para empezar de cero).
+set -u
+NP=${1:-6}
+W=work/h2; O=$W/o; LOG=$W/build.log
+mkdir -p "$O"; : > "$LOG"
+CF="-O1 -fno-strict-aliasing -w -DX86_TLS=__thread -I tools -I $W/c"
+export CF O LOG
+one() {
+  b=$(basename "$1" .c)
+  [ -s "$O/$b.o" ] && return 0
+  if gcc $CF -c "$1" -o "$O/$b.o.tmp" 2>"$O/$b.err"; then mv "$O/$b.o.tmp" "$O/$b.o"; rm -f "$O/$b.err"
+  else echo "FALLO $b: $(head -c 300 "$O/$b.err")" >> "$LOG"; fi
+}
+export -f one
+t0=$(date +%s)
+ls $W/c/*.c | xargs -P "$NP" -I{} bash -c 'one {}'
+echo "== compilado en $(( $(date +%s) - t0 )) s; .o $(ls $O/*.o | wc -l); fallos $(grep -c ^FALLO "$LOG")" | tee -a "$LOG"
+grep ^FALLO "$LOG" | head -5
+H="-O1 -fno-strict-aliasing -Wall -Wno-unused-function -DX86_TLS=__thread -I tools"
+gcc $H -c tools/h2/h2.c -o $W/h2.o && gcc -c tools/h2/h2_asm.S -o $W/h2_asm.o &&
+gcc $H -c tools/imgload.c -o $W/imgload.o && gcc $H -w -c tools/rt_native.c -o $W/rt_native.o &&
+gcc $H -w -DH2_IMPORTS -c $W/dispatch.c -o $W/dispatch.o &&
+gcc $H -w -c $W/h2_imports.c -o $W/h2_imports.o && gcc $H -w -c $W/h2_entries.c -o $W/h2_entries.o || exit 1
+ls $O/*.o > $W/objs.txt
+t0=$(date +%s)
+gcc -o $W/rivals_h2.exe -Wl,--large-address-aware $W/h2.o $W/h2_asm.o $W/imgload.o $W/rt_native.o \
+    $W/dispatch.o $W/h2_imports.o $W/h2_entries.o @$W/objs.txt 2>&1 | head -30
+echo "== enlace $(( $(date +%s) - t0 )) s: $(ls -la $W/rivals_h2.exe 2>/dev/null | awk '{print $5}') bytes" | tee -a "$LOG"
