@@ -151,3 +151,24 @@ Todavía no enlaza: falta `dispatch()` (1.5), las 289 externas (`rt_XXXX`, capa 
 | C de todo el juego | 1273 MB | 1016 MB | −20 % (traducción: 175 → 133 s) |
 
 gcc ya quitaba casi todos los flags muertos dentro de cada trozo, así que el ARM apenas cambia. Se gana en tamaño del C y en tiempo de compilación, y en las fronteras entre trozos (se guardan menos flags en la estructura), que aún no se ha medido en la Vita. Para compilar más rápido, lo que más rinde es `-O1` (−55 % en un trozo), si su velocidad en la Vita es aceptable.
+
+## `dispatch()` y primer enlace del juego entero (1.5) 🖥️ (03-12-2026)
+**Llamadas indirectas en lo traducido** (GML + runtime): 135 747. Por vtable (`call [reg+N]`) 77 191, por registro 57 232, por punteros en memoria fija 893 (`.data` y la IAT) y 431 más por otras formas. En todo el exe hay 254 000 `call ds:N` a una sola ranura (`0x5B019A4`), pero están casi todas en los funclets de excepción (16 en lo traducido). Las 247 importaciones (16 DLL) están en la IAT, `0x57BD000`–`0x57BD41C`.
+
+[tools/dispatch.py](../tools/dispatch.py) genera `dispatch.c` (deriva del juego: va en `~/rv/link`):
+- **Funciones:** claves ordenadas de las 27 885 funciones GML + runtime y un índice por página de 4 KB del `.text` (21 436 páginas). Cada búsqueda solo recorre las funciones de su página (como mucho 217, normalmente unas pocas). Una dirección desconocida para con `TRAP(dirección)` (`dispatch_miss`, débil).
+- **Importaciones:** `imp_init()` escribe en cada ranura de la IAT una dirección ficticia (`0xFFF00000 + 16·i`), y `dispatch()` la convierte en `imp_<DLL>_<función>`. Son stubs débiles con `TRAP` (`imp_name()` da el nombre) que la capa nativa (3.x) irá sustituyendo. Convenio: stdcall; la función deja `g_esp = esp + 4 + 4·nargs`.
+- **Externas `rt_XXXX`:** las 8 delegaciones de `rt_native.c` llaman a su `f_`. Las 289 restantes (funclets, colas a mitad de otra función de la CRT) son trampas débiles.
+- Tamaño: 2,1 MB de C, **286 KB de ARM**, 3,7 s de compilación.
+
+**Enlace** ([tools/linktest.c](../tools/linktest.c): las globales mínimas, `TRAP` y una prueba de `dispatch()`), los 4479 `.o` de 1.8 + `dispatch.o` + `rt_native.o`, `-Wl,-q`:
+
+| | Resultado |
+|---|---|
+| Símbolos sin resolver | **0** (la primera vez faltaban las 7 delegaciones de `rt_native.c`) |
+| Tiempo y RAM | 20 s, 314 MB |
+| `.text` | 97 151 664 B = **92,65 MiB** (92,25 del juego + tabla, runtime nativo y veneers) |
+| Veneers | 4444: el enlazador resuelve solo las llamadas que pasan del alcance de `BL` en Thumb (±16 MB) |
+| `vita-elf-create` | sin errores, 1,8 s; `eboot.bin` 133 MiB en disco (lleva las reubicaciones), VPK 55 MB |
+
+⚠️ **Falta en la Vita:** que el cargador acepte un módulo con un segmento de código de 92 MiB. VPK privada `RIVLNK001` (`~/rv/link/rivals_link.vpk`): escribe `ux0:data/rivals_link.txt` con el rango del código cargado, la memoria libre y cuatro pruebas de `dispatch()`.

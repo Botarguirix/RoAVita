@@ -10,7 +10,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Alcanzable | Cómo se demuestra | Estado |
 |---|---|---|---|
-| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | 🔶 (todo traducido y **compilado**: 92,25 MiB de ARM, 2 h 5 min con 4 procesos, 0 fallos. Falta enlazar: `dispatch`, externas) |
+| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | 🔶 (todo traducido, compilado y **enlazado** en un solo ELF: 92,65 MiB de código, 0 símbolos sin resolver. Falta ver que la Vita carga el módulo) |
 | H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | ⬜ |
 | H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ⬜ |
 | H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ⬜ |
@@ -29,7 +29,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | Punto | Qué falta |
 |---|---|
-| 1.5 `dispatch()` | ⬜ Llamadas indirectas y vtables: sin esto no arranca nada |
+| 1.5 Cargar el módulo | ⬜ En la .42: instalar `RIVLNK001` (92 MiB de código) y leer `ux0:data/rivals_link.txt` |
 | 1.9 `-O1` | ⬜ Compila en la mitad: medir su velocidad en la Vita (.42) con el banco |
 | 1.6 Coma flotante | 🔶 Limpiar FZ por hilo; NaN con carga útil; `__dtol3`/`__ltod3` con `xmm0` |
 | 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
@@ -93,7 +93,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 1.2 | Trocear funciones gigantes | 🖥️ | Causa: las tablas de `switch` contiguas se leían juntas (2700 casos en vez de 14). Arreglado con el `cmp reg, N` previo, más cortes por coste cada ~4000 instrucciones. `state_update`: 598 KiB → 725 KB de ARM (×1,21), ~1 min con 8 procesos. Lote de prueba (1,86 MiB): ×1,20, 398 s. Ver TRADUCTOR.md |
 | 1.3 | Desensamblar el `.exe` entero (81 MiB de código) | 🖥️ | 22,3 M instrucciones en 16 s (WSL). Traducidos GML y runtime: 27 885 funciones, 16,55 M instrucciones, **0,013 % sin traducir** (todo en la CRT/bibliotecas), 0 errores, 1,2 GB de C. Ver TRADUCTOR.md |
 | 1.4 | Delimitar también las funciones del runtime (no tienen nombre `gml_`) | 🖥️ | `tools/funcs.py`: 6779 GML (60,6 MiB), 21 106 runtime y bibliotecas (2,7 MiB), 474 914 funclets de excepción (20,4 MiB). Las tablas de `switch` están en `.rdata`. Quedan 287 saltos a mitad de otra función (CRT) |
-| 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | ⬜ | |
+| 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | 🖥️ | `tools/dispatch.py` (03-12): 27 885 funciones con índice por página, 247 importaciones con stubs débiles, externas. **El juego entero enlaza**: 0 sin resolver, 92,65 MiB de `.text`, 4444 veneers, `vita-elf-create` sin errores. Falta cargarlo en la Vita (VPK `RIVLNK001`). Ver TRADUCTOR.md |
 | 1.6 | Coma flotante igual que en x86 | 🔶 | ✅ Confirmado en la .41: el FPSCR arranca en `0x03000000` (FZ=1, DN=1) y aplana los denormales. Limpiando FZ, runtime traducido y nativo coinciden bit a bit con el x86 en 1698 casos. **Hacer en el port: limpiar FZ al arrancar cada hilo de lógica.** Falta probar NaN con carga útil (DN) |
 | 1.7 | Excepciones C++ y SEH (`fs:0`) | ⬜ | 474 914 funclets de desenrollado (20,4 MiB, la cuarta parte del código): no se traducen mientras el juego no lance excepciones en partida normal. Hay que comprobarlo |
 | 1.8 | Compilar todo para ARM: tamaño y tiempo | 🖥️ | **Completa (03-12): 4479 archivos, 0 fallos, 92,25 MiB de ARM** (×1,46), 2 h 5 min de pared con 4 procesos (8,3 h de CPU). `tools/build_all.sh`. Ver TRADUCTOR.md |
