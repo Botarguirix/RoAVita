@@ -10,7 +10,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Alcanzable | Cómo se demuestra | Estado |
 |---|---|---|---|
-| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | 🔶 (todo traducido a C: 0,013 % sin traducir; compilado por muestra: ~92 MiB de ARM. Faltan la compilación completa y `dispatch`) |
+| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | 🔶 (todo traducido y **compilado**: 92,25 MiB de ARM, 2 h 5 min con 4 procesos, 0 fallos. Falta enlazar: `dispatch`, externas) |
 | H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | ⬜ |
 | H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ⬜ |
 | H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ⬜ |
@@ -29,7 +29,6 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | Punto | Qué falta |
 |---|---|
-| 1.8 Compilación completa | 🔶 Por muestra: ~92 MiB de ARM, ~1–2 h. Falta compilarlo todo (archivos de ≤ 1 MB de C; en casa, solo con RAM libre) |
 | 1.5 `dispatch()` | ⬜ Llamadas indirectas y vtables: sin esto no arranca nada |
 | 1.6 Coma flotante | 🔶 Limpiar FZ por hilo; NaN con carga útil; `__dtol3`/`__ltod3` con `xmm0` |
 | 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
@@ -96,8 +95,8 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | ⬜ | |
 | 1.6 | Coma flotante igual que en x86 | 🔶 | ✅ Confirmado en la .41: el FPSCR arranca en `0x03000000` (FZ=1, DN=1) y aplana los denormales. Limpiando FZ, runtime traducido y nativo coinciden bit a bit con el x86 en 1698 casos. **Hacer en el port: limpiar FZ al arrancar cada hilo de lógica.** Falta probar NaN con carga útil (DN) |
 | 1.7 | Excepciones C++ y SEH (`fs:0`) | ⬜ | 474 914 funclets de desenrollado (20,4 MiB, la cuarta parte del código): no se traducen mientras el juego no lance excepciones en partida normal. Hay que comprobarlo |
-| 1.8 | Compilar todo para ARM: tamaño y tiempo | 🔶 | Medido por muestra (9,2 % al azar): **~92 MiB de ARM** para GML + runtime (×1,45), ~7,8 h de CPU (~1 h de pared con 8 procesos). Archivos de ≤ 1 MB de C (333 MB de RAM por archivo); con 16 MB el compilador se quedaba sin memoria. Falta la compilación completa |
-| 1.9 | Optimizaciones del traductor | ⬜ | Registros en locales entre trozos, flags perezosos, eliminar las escrituras del número de línea (`[esi+0x280]`) |
+| 1.8 | Compilar todo para ARM: tamaño y tiempo | 🖥️ | **Completa (03-12): 4479 archivos, 0 fallos, 92,25 MiB de ARM** (×1,46), 2 h 5 min de pared con 4 procesos (8,3 h de CPU). `tools/build_all.sh`. Ver TRADUCTOR.md |
+| 1.9 | Optimizaciones del traductor | ⬜ | Flags solo donde se leen (`pf`/`of` casi nunca se usan: el C se hincha y gcc tarda), eliminar las escrituras del número de línea (`[esi+0x280]`), registros en locales entre trozos. `-O1` compila en la mitad y da un 6 % menos de código: medir su velocidad en la Vita |
 
 ## 2. Arnés en PC (H2) — «arnés de PC primero, consola después»
 
@@ -190,6 +189,6 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | Recurso | Riesgo | Qué se hace |
 |---|---|---|
 | **CPU** [CPU-bound] | **Proyección: 1 contra 1 ~20–45 ms, 4 jugadores ~35–80 ms por frame frente a 16,7 ms** (ver VIABILIDAD, «CPU»). Una de cada diez instrucciones llama al runtime | Medir en 2.3/2.4 antes de la capa nativa; 1.9; si no llega: reducir a 1 contra 1, o reescribir a mano en C las funciones del runtime más llamadas |
-| **RAM** [RAM-bound] | ⚠️ ~92 MiB de código + heap del juego + audio | Medir en 1.8; la sonda de 3.9 en cada build |
+| **RAM** [RAM-bound] | 92,25 MiB de código medidos (1.8) + heap del juego + audio | 1.9 y `-O1` pueden bajarlo; la sonda de 3.9 en cada build |
 | **VRAM** [VMEM-bound] | 1099 MiB de texturas | 4.1 y 4.2 |
 | Compilación | Funciones gigantes | 1.2 |

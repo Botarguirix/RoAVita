@@ -117,3 +117,20 @@ Instrucciones añadidas al traductor para llegar ahí: `leave`, `mul`/`imul`/`di
 El ×1,45 es mayor que el ×1,14–1,21 de las primeras medidas. Aquí el x86 es el tamaño de cada función de entrada a entrada, y la muestra mezcla GML y runtime al azar; aquellas eran funciones de GML concretas. La cifra que vale para el presupuesto es la total: **~92 MiB de código ARM** en la RAM de la Vita (DMR: 381 MiB en total), sin contar los funclets (20,4 MiB de x86).
 
 Fallos de compilación en la muestra: 1 de 395. Un salto a mitad de una instrucción en la CRT generaba un `goto` a una etiqueta que no existe. Ahora sale como instrucción sin traducir (`UNIMPL`).
+
+## Compilación completa (1.8) 🖥️ (03-12-2026)
+[tools/build_all.sh](../tools/build_all.sh) en WSL (todo en `~/rv`, fuera del repo), 4 procesos, `arm-vita-eabi-gcc` 15.2, `-O2 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard`:
+
+| | Resultado |
+|---|---|
+| Traducción (`x86all.py … gml,rt`, 8 procesos) | 175 s; 27 885 funciones, 16 552 663 instrucciones, 2242 sin traducir (0,0135 %), 0 errores, 289 externas; 1,2 GB de C en 413 archivos + 4066 trozos de funciones gigantes |
+| Compilación | **4479/4479 sin fallos**; 7503 s de pared (2 h 5 min), 29 954 s de CPU (8,3 h); el archivo más lento, 39 s |
+| ARM `.text` | **92,25 MiB** (×1,46 sobre 63,3 MiB de x86), lo mismo que se extrapoló de la muestra |
+| RAM | ~4,8 GB libres durante toda la compilación (de 5,8 GB de WSL) |
+
+Todavía no enlaza: falta `dispatch()` (1.5), las 289 externas (`rt_XXXX`, capa nativa) y los funclets.
+
+**Dónde se va el tiempo** (prueba con `k02000.c`, 206 KB de C):
+- `-O2` 5,24 s / 13 380 B · `-O1` **2,34 s / 12 556 B** · `-Os` 4,30 s / 12 344 B. Antes de cambiar a `-O1` hay que medir la velocidad en la Vita.
+- Recortar `protos.h` (1,4 MB, incluido en cada archivo) a lo que usa cada archivo: solo −10 % (4,69 s).
+- **Los flags:** `pf` se calcula 579 veces y `of` otras tantas, y casi nunca se leen. gcc los borra, pero el C se hincha y la compilación se alarga. Calcular cada flag solo si una instrucción posterior lo lee (1.9) es la optimización que más rinde.
