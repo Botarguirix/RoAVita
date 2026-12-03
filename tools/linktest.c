@@ -30,6 +30,8 @@ void yy_mm_lock(void) {}
 void yy_mm_unlock(void) {}
 void yy_free(uint32_t p) { (void)p; }
 void yy_delete(uint32_t p) { (void)p; }
+uint32_t yy_new(uint32_t n) { (void)n; TRAP(0x57AF765u); return 0; }
+uint32_t yy_alloc(uint32_t n) { (void)n; TRAP(0x559C640u); return 0; }
 const char *imp_name(uint32_t a);
 void imp_init(void);
 extern char __executable_start[], etext[];

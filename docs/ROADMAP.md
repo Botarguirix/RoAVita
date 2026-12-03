@@ -33,7 +33,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 1.9 `-O1` | ⬜ Compila en la mitad: medir su velocidad en la Vita (.42) con el banco |
 | 1.6 Coma flotante | 🔶 Limpiar FZ por hilo; NaN con carga útil; `__dtol3`/`__ltod3` con `xmm0` |
 | 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
-| 9.3 Runtime nativo | 🔶 Fase 3 (arrays) hecha 🖥️. Siguen: `YYCreateString`, variables integradas, operadores generales (`+`, `-`, `*` con RValue) |
+| 9.3 Runtime nativo | 🔶 Fases 3 (arrays) y 4 (operadores, `YYCreateString`) hechas 🖥️. Siguen: variables integradas (necesitan 9.2: `CInstance`), concatenación de strings, `CallLegacyFunction` |
 | 9.2 ABI | 🔶 `CInstance`, `with`, tabla de funciones integradas |
 | 2.1–2.2 Arnés en PC (H2) | ⬜ El C traducido como exe de Windows con las DLL reales; huellas iguales al original |
 
@@ -182,7 +182,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 |---|---|---|---|
 | 9.1 | Identificar las funciones del runtime más llamadas | 🖥️ | Las ~25 primeras identificadas por desensamblado: `0x401680` = `FREE_RValue` (802 000 llamadas en todo el exe), `0x5555f00` = escritura en array, `0x5557a60`/`0x55575c0` = `REAL_RValue`/`INT32_RValue`, `0x453880` = `operator+(YYRValue,int)`… Ver [RUNTIME_NATIVO.md](RUNTIME_NATIVO.md) |
 | 9.2 | Documentar el ABI de YYC (RValue, instancias, variables, `with`) | 🔶 | RValue (16 B, kind en +0xC), RefString, arrays 2D (`i*32000+j`), variables integradas: hechos. Faltan `CInstance`, `with` y la tabla de funciones integradas |
-| 9.3 | Reescribirlas en C y conectarlas por dirección (sustituyen a la traducción) | 🔶 | Fases 1, 2 y 3 🖥️ (`tools/rt_native.c`): `FREE_RValue`, copia, `REAL`/`INT32`/`BOOL_RValue`, `+=` y `operator+` con int, `YYCompareVal`, **lectura y escritura en arrays** (03-12). Prueba diferencial: 3733 casos, 0 distintos. ARM −1,7 % más con los arrays. Siguen: `YYCreateString`, variables y operadores generales |
+| 9.3 | Reescribirlas en C y conectarlas por dirección (sustituyen a la traducción) | 🔶 | Fases 1–4 🖥️ (`tools/rt_native.c`, 19 funciones): `FREE_RValue`, copia, `REAL`/`INT32`/`BOOL_RValue`, `+=`/`operator+` con int, `YYCompareVal`, arrays, `+=`/`-=`/`*=` y `+ − *` con RValue, `YYCreateString` (03-12). Prueba diferencial: 5279 casos, 0 distintos. ARM: −1,7 % con los arrays, igual con los operadores. Siguen: variables integradas, concatenación, `CallLegacyFunction` |
 | 9.4 | Medir la ganancia por función en la Vita | ✅ | .41 a 333 MHz: nativas **×1,21–×1,86 (media ×1,51)** frente a las originales traducidas. Corrección en la consola: con el bit FZ del FPSCR limpio, 1698/1698 casos iguales al x86 (con FZ del sistema, 2 denormales difieren). Ver RUNTIME_NATIVO.md §6 |
 
 ## Riesgos (con números)

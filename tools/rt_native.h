@@ -23,12 +23,24 @@ extern uint64_t rt_453880(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_5577260(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_408290(uint32_t, uint32_t, uint32_t);
 extern uint64_t rt_5555f00(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_4084b0(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_408d20(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_441fd0(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_408070(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_408610(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_441c20(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_441ea0(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_441d70(uint32_t, uint32_t, uint32_t);
+extern uint64_t rt_554a750(uint32_t, uint32_t, uint32_t);
 
 /* Ganchos del gestor de memoria del runtime (MemoryManagerMutex, YYFree, operator delete). */
 void yy_mm_lock(void);
 void yy_mm_unlock(void);
 void yy_free(uint32_t p);
 void yy_delete(uint32_t p);
+/* operator new (0x57AF765, malloc) y MemoryManager::Alloc(size, file, line, 0) (0x559C640): direcciones del juego */
+uint32_t yy_new(uint32_t size);
+uint32_t yy_alloc(uint32_t size);
 
 #define RTN_POP_401680 0
 #define RTN_POP_401870 4
@@ -40,6 +52,15 @@ void yy_delete(uint32_t p);
 #define RTN_POP_5577260 0
 #define RTN_POP_408290 4
 #define RTN_POP_5555f00 0
+#define RTN_POP_4084b0 4
+#define RTN_POP_408d20 4
+#define RTN_POP_441fd0 4
+#define RTN_POP_408070 0
+#define RTN_POP_408610 0
+#define RTN_POP_441c20 0
+#define RTN_POP_441ea0 0
+#define RTN_POP_441d70 0
+#define RTN_POP_554a750 0
 
 uint64_t rtn_401680_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_401870_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
@@ -51,6 +72,15 @@ uint64_t rtn_453880_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_5577260_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_408290_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 uint64_t rtn_5555f00_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_4084b0_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_408d20_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_441fd0_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_408070_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_408610_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_441c20_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_441ea0_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_441d70_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
+uint64_t rtn_554a750_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 
 /* Por defecto todo es una llamada a rt_native.c: medido el 30-11, es lo que da menos ARM
    (-6 % frente a lo traducido; con REAL en linea +8 %, todo en linea +71 %).
@@ -83,3 +113,12 @@ static inline uint64_t rtn_5556250(uint32_t esp, uint32_t ecx, uint32_t edx) {
 #define rtn_5577260 rtn_5577260_slow
 #define rtn_408290 rtn_408290_slow
 #define rtn_5555f00 rtn_5555f00_slow
+#define rtn_4084b0 rtn_4084b0_slow
+#define rtn_408d20 rtn_408d20_slow
+#define rtn_441fd0 rtn_441fd0_slow
+#define rtn_408070 rtn_408070_slow
+#define rtn_408610 rtn_408610_slow
+#define rtn_441c20 rtn_441c20_slow
+#define rtn_441ea0 rtn_441ea0_slow
+#define rtn_441d70 rtn_441d70_slow
+#define rtn_554a750 rtn_554a750_slow

@@ -177,3 +177,19 @@ Nativas nuevas en `tools/rt_native.c` (solo el camino común; lo demás va a la 
 
 Arreglos del banco en el PC (no afectan al port): compilar con **`-no-pie`** (si no, `FS()` y los punteros de 32 bits se cortan cuando el programa se carga en una dirección alta: caídas al azar); la imagen de datos llega hasta la página de la cookie (`RDATA_N` hasta `0x5FC4000`, ceros salvo las dos páginas de `.rdata`). `rt_orig.c` lleva ahora también `operator[]`, SET y `ldiv` (14 funciones); la copia del 01-12 está en `work/test_rtn/vita_0112/`.
 ⚠️ Falta medir en la Vita: bancos `-O2`/`-O1` listos en `work/vita_rtn_O2|O1` (VPK `RIVRTN001`).
+
+## 8. Fase 4 hecha: operadores y YYCreateString (03-12-2026) 🖥️
+Llamadas en todo el exe: `YYCreateString` 22 893, `operator+(RV, RV)` 15 720, `operator*(RV, int)` 5978, `operator-(RV, RV)` 3998, `+=` 1714, `operator*(int, RV)` 1145, `-=` 1026, `operator-(int, RV)` 647, `*=` 470.
+
+Nativas nuevas en `tools/rt_native.c` (todas las decisiones se toman antes de escribir nada, así que delegar no deja nada a medias):
+- **`+=` (`0x4084B0`), `-=` (`0x408D20`), `*=` (`0x441FD0`)**, thiscall, `ret 4`, por el kind de `this` en 24 bits:
+  - REAL/BOOL op valor real de b (REAL, BOOL, INT32, PTR, INT64); el kind no cambia. El orden de los operandos copia el de la original (`b + this`, `this − b`, `b · this`).
+  - INT32 con REAL → REAL. INT32 con lo demás: `+`/`−` con `INT32_RValue(b)`; en `*`: INT32 → INT32, INT64 → INT64 (multiplica los 64 bits de this, palabra alta incluida, como la original) y lo demás → REAL.
+  - INT64 con REAL → REAL. En `*`: INT64 · INT64 e INT64 · INT32 → INT64.
+  - Se delegan: strings (concatenar; `−=` convierte el string a número; número · string lo repite, `0x5558BB0`, mirando el kind ENTERO de this), INT64 ± no REAL (`INT64_RValue`, `0x55576C0`) y la operación genérica (`0x408890`).
+- **Binarios** `a + b` (`0x408070`), `a − b` (`0x408610`), `a · int` (`0x441C20`), `int · b` (`0x441EA0`), `int − b` (`0x441D70`): temporales en la pila del juego, `t = a; t op= b; res = t;` y se liberan los de kind 1..4. En las variantes con int, el temporal REAL de la original tiene en flags la basura de la pila, que se copia al resultado; la nativa pone 0 (en un REAL no se usa) y la prueba no compara esos 4 bytes.
+- **`YYCreateString(out, s)` (`0x554A750`)**: `operator new(12)` (`0x57AF765`, un `malloc`), `YYStrDup` (`0x5542260`: strlen, `MemoryManager::Alloc(len+1)`, memcpy; su candado `0x559D180`/`0x559D170` está vacío), refcount = 1, kind = 1. No toca flags ni la palabra alta. Ganchos nuevos para el gestor de memoria del port: **`yy_new(size)` y `yy_alloc(size)`**.
+
+**Prueba diferencial:** 5279 casos (todos los pares de kinds de los operadores, también con bits altos; enteros límite; strings de largo 0, 1, 5 y 15, NULL y `new` que devuelve 0). unicorn intercepta `operator new` y `Alloc` y devuelve direcciones fijas, así que también se comparan el orden y el tamaño de las reservas. **2703 iguales, 0 distintos**. Con tres errores metidos a propósito (resta al revés, INT32 + REAL sin pasar a REAL, INT32 · INT64 con 32 bits), 207 diferencias.
+**Banco (PC, `-no-pie`):** 19 funciones, 2834 casos: traducida 2704 iguales, 0 distintos; nativa 2762 iguales, 0 distintos (72 delegados que salen del banco). En el PC (x86-64, orientativo) los operadores ganan poco (×0,98–×1,62): allí el código traducido ya es rápido. Lo que vale es la Vita.
+**ARM** (muestra del 10 %): 8 597 591 → **8 601 619 B (+0,05 %)**, 3916 llamadas nativas nuevas. El tamaño no cambia; la ganancia esperada es de velocidad (sin emular pila y registros en cada operación).

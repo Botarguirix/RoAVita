@@ -742,7 +742,9 @@ CHUNK = 4000  # medido 30-11: 2000-8000 dan tiempos parecidos; 4000 equilibra ta
 # Funciones del runtime con version nativa en rt_native.h (roadmap 9.3); vacio = todas por rt_XXXX
 NATIVE = {0x401680, 0x401870, 0x5557a60, 0x55575c0, 0x5556250,  # fase 1
           0x408350, 0x453880, 0x5577260,  # fase 2
-          0x408290, 0x5555f00}  # fase 3: arrays
+          0x408290, 0x5555f00,  # fase 3: arrays
+          0x4084b0, 0x408d20, 0x441fd0, 0x408070, 0x408610, 0x441c20, 0x441ea0, 0x441d70,  # fase 4: operadores
+          0x554a750}  # fase 4: YYCreateString
 SMART = True  # cortes elegidos por coste (cuts); False = cada CHUNK instrucciones
 
 

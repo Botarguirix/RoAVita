@@ -212,3 +212,160 @@ uint64_t rtn_5555f00_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
         !(e = arr_elem(arr, idx))) RTN_FALLBACK(rt_5555f00);
     return e | ((uint64_t)((uint32_t)idx % 32000u) << 32);  /* edx = columna (resto de ldiv) */
 }
+
+/* ---------- Fase 4: operadores con RValue ---------- */
+
+/* Valor de b como lo dan REAL_RValue / INT32_RValue en los kinds que son nativos (los mismos
+   que rtn_5557a60 / rtn_55575c0). 0 = hay que delegar (strings, errores). */
+static int real_of(uint32_t b, double *v) {
+    switch (RV_KIND(b)) {
+    case K_REAL: case K_BOOL: *v = LDD(b); return 1;
+    case K_PTR: case K_INT32: *v = (double)(int32_t)LD32(b); return 1;
+    case K_INT64: *v = (double)(int64_t)LD64(b); return 1;
+    default: return 0;
+    }
+}
+static int int32_of(uint32_t b, uint32_t *v) {
+    switch (RV_KIND(b)) {
+    case K_REAL: case K_BOOL: *v = CVTT(LDD(b)); return 1;
+    case K_PTR: case K_INT32: case K_INT64: *v = LD32(b); return 1;
+    default: return 0;
+    }
+}
+
+/* 0x4084B0 YYRValue::operator+=(const YYRValue &b), thiscall (ecx = this), ret 4; devuelve this.
+   Por kind de this (24 bits): REAL/BOOL += valor real de b (el kind no cambia); INT32 + REAL ->
+   REAL; INT32 += INT32_RValue(b); INT64 + REAL -> REAL. Strings (concatenar), INT64 con otra
+   cosa (INT64_RValue) y el resto (suma generica 0x408890): original. Todas las decisiones se
+   toman antes de escribir nada, asi que delegar no deja nada a medias. */
+uint64_t rtn_4084b0_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    uint32_t b = LD32(esp), kb = RV_KIND(b), i;
+    double v;
+    switch (RV_KIND(ecx)) {
+    case K_REAL: case K_BOOL:
+        if (kb == K_REAL) v = LDD(b); else if (!real_of(b, &v)) RTN_FALLBACK(rt_4084b0);
+        STD(ecx, v + LDD(ecx)); break;
+    case K_INT32:
+        if (kb == K_REAL) { STD(ecx, (double)(int32_t)LD32(ecx) + LDD(b)); ST32(ecx + 0xC, K_REAL); }
+        else if (int32_of(b, &i)) ST32(ecx, LD32(ecx) + i);
+        else RTN_FALLBACK(rt_4084b0);
+        break;
+    case K_INT64:
+        if (kb != K_REAL) RTN_FALLBACK(rt_4084b0);
+        STD(ecx, LDD(b) + (double)(int64_t)LD64(ecx)); ST32(ecx + 0xC, K_REAL); break;
+    default: RTN_FALLBACK(rt_4084b0);
+    }
+    return ecx | ((uint64_t)edx << 32);
+}
+
+/* 0x408D20 YYRValue::operator-=(const YYRValue &b), igual que += (STRING: la original lo
+   convierte a numero con REAL_RValue: se delega). */
+uint64_t rtn_408d20_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    uint32_t b = LD32(esp), kb = RV_KIND(b), i;
+    double v;
+    switch (RV_KIND(ecx)) {
+    case K_REAL: case K_BOOL:
+        if (kb == K_REAL) v = LDD(b); else if (!real_of(b, &v)) RTN_FALLBACK(rt_408d20);
+        STD(ecx, LDD(ecx) - v); break;
+    case K_INT32:
+        if (kb == K_REAL) { STD(ecx, (double)(int32_t)LD32(ecx) - LDD(b)); ST32(ecx + 0xC, K_REAL); }
+        else if (int32_of(b, &i)) ST32(ecx, LD32(ecx) - i);
+        else RTN_FALLBACK(rt_408d20);
+        break;
+    case K_INT64:
+        if (kb != K_REAL) RTN_FALLBACK(rt_408d20);
+        STD(ecx, (double)(int64_t)LD64(ecx) - LDD(b)); ST32(ecx + 0xC, K_REAL); break;
+    default: RTN_FALLBACK(rt_408d20);
+    }
+    return ecx | ((uint64_t)edx << 32);
+}
+
+/* 0x441FD0 YYRValue::operator*=(const YYRValue &b), thiscall, ret 4. Numero * string (kind de
+   this ENTERO en {0,7,10,13}): repetir el string (0x5558BB0): original. Por kind (24 bits):
+   REAL/BOOL *= real(b); INT32 * INT64 -> INT64 (multiplica los 64 bits de this, incluida la
+   palabra alta, como la original); INT32 * INT32 -> INT32; INT32 * otro -> REAL; INT64 * INT64
+   y INT64 * INT32 -> INT64; INT64 * otro -> REAL. */
+uint64_t rtn_441fd0_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    uint32_t b = LD32(esp), kb = RV_KIND(b), kf = LD32(ecx + 0xC);
+    double v;
+    if (kf <= 13 && ((0x2481u >> kf) & 1) && kb == K_STRING) RTN_FALLBACK(rt_441fd0);
+    switch (kf & 0xFFFFFFu) {
+    case K_REAL: case K_BOOL:
+        if (kb == K_REAL) v = LDD(b); else if (!real_of(b, &v)) RTN_FALLBACK(rt_441fd0);
+        STD(ecx, v * LDD(ecx)); break;
+    case K_INT32:
+        if (kb == K_INT64) { ST32(ecx + 0xC, K_INT64); ST64(ecx, LD64(ecx) * LD64(b)); }
+        else if (kb == K_INT32) ST32(ecx, LD32(ecx) * LD32(b));
+        else {
+            if (kb == K_REAL) v = LDD(b); else if (!real_of(b, &v)) RTN_FALLBACK(rt_441fd0);
+            ST32(ecx + 0xC, K_REAL); STD(ecx, v * (double)(int32_t)LD32(ecx));
+        }
+        break;
+    case K_INT64:
+        if (kb == K_INT64) ST64(ecx, LD64(ecx) * LD64(b));
+        else if (kb == K_INT32) ST64(ecx, LD64(ecx) * (uint64_t)(int64_t)(int32_t)LD32(b));
+        else {
+            if (kb == K_REAL) v = LDD(b); else if (!real_of(b, &v)) RTN_FALLBACK(rt_441fd0);
+            ST32(ecx + 0xC, K_REAL); STD(ecx, v * (double)(int64_t)LD64(ecx));
+        }
+        break;
+    default: RTN_FALLBACK(rt_441fd0);
+    }
+    return ecx | ((uint64_t)edx << 32);
+}
+
+/* Operadores binarios: tmp = a; tmp OP= b; resultado = tmp; liberar los temporales (kind 1..4).
+   Los temporales viven en la pila del juego, por si una llamada delegada necesita su direccion.
+   En las variantes con int, el temporal REAL tiene flags = 0 (la original deja ahi la basura
+   de la pila, que se copia al resultado; en un REAL no se usa). */
+typedef uint64_t (*opfn)(uint32_t, uint32_t, uint32_t);
+static inline void op_free(uint32_t sp, uint32_t t, uint32_t edx) {
+    if (((LD32(t + 0xC) - 1) & 0xFFFFFCu) == 0) { ST32(sp, t); rtn_401680_slow(sp, 0, edx); }
+}
+static inline void op_real(uint32_t t, int32_t i) { STD(t, (double)i); ST32(t + 8, 0); ST32(t + 0xC, K_REAL); }
+/* (res, RValue a, RValue b) */
+static uint64_t binop_rr(uint32_t esp, uint32_t edx, opfn op) {
+    uint32_t res = LD32(esp), a = LD32(esp + 4), b = LD32(esp + 8);
+    uint32_t t = (esp - 0x30) & ~7u, sp = t - 0x10;
+    ST32(sp, a); rtn_401870_slow(sp, t, edx);
+    ST32(sp, b); op(sp, t, edx);
+    ST32(sp, t); rtn_401870_slow(sp, res, edx);
+    op_free(sp, t, edx);
+    return res | ((uint64_t)edx << 32);
+}
+/* (res, RValue a, int b) y (res, int a, RValue b): t1 = a o REAL(a), t2 = REAL(b) o b; t1 OP= t2 */
+static uint64_t binop_ri(uint32_t esp, uint32_t edx, opfn op, int int_first) {
+    uint32_t res = LD32(esp);
+    uint32_t t1 = (esp - 0x40) & ~7u, t2 = t1 + 0x10, sp = t1 - 0x10;
+    if (int_first) { ST32(sp, LD32(esp + 8)); rtn_401870_slow(sp, t2, edx); op_real(t1, (int32_t)LD32(esp + 4)); }
+    else { op_real(t2, (int32_t)LD32(esp + 8)); ST32(sp, LD32(esp + 4)); rtn_401870_slow(sp, t1, edx); }
+    ST32(sp, t2); op(sp, t1, edx);
+    ST32(sp, t1); rtn_401870_slow(sp, res, edx);
+    op_free(sp, t1, edx); op_free(sp, t2, edx);
+    return res | ((uint64_t)edx << 32);
+}
+uint64_t rtn_408070_slow(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)ecx; return binop_rr(esp, edx, rtn_4084b0_slow); } /* a + b */
+uint64_t rtn_408610_slow(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)ecx; return binop_rr(esp, edx, rtn_408d20_slow); } /* a - b */
+uint64_t rtn_441c20_slow(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)ecx; return binop_ri(esp, edx, rtn_441fd0_slow, 0); } /* a * int */
+uint64_t rtn_441ea0_slow(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)ecx; return binop_ri(esp, edx, rtn_441fd0_slow, 1); } /* int * b */
+uint64_t rtn_441d70_slow(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)ecx; return binop_ri(esp, edx, rtn_408d20_slow, 1); } /* int - b */
+
+/* 0x554A750 YYCreateString(RValue *out, const char *s) cdecl; devuelve out.
+   RefString = operator new(12); str = YYStrDup(s, &size) (0x5542260: strlen, Alloc(len+1),
+   memcpy; NULL -> size 0 y str NULL; su candado esta vacio); refcount = 1; out = {RefString, kind 1}.
+   No toca flags ni la palabra alta del valor. Si new devuelve 0, out->ptr = 0. */
+uint64_t rtn_554a750_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx;
+    uint32_t out = LD32(esp), src = LD32(esp + 4);
+    uint32_t s = yy_new(12);
+    if (s) {
+        uint32_t len = src ? (uint32_t)strlen((const char *)P(src)) : 0, p = 0;
+        ST32(s + 8, len);
+        if (src) { p = yy_alloc(len + 1); memcpy(P(p), P(src), len + 1); }
+        ST32(s, p);
+        ST32(s + 4, 1);
+    }
+    ST32(out, s);
+    ST32(out + 0xC, K_STRING);
+    return out | ((uint64_t)edx << 32);
+}

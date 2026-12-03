@@ -14,9 +14,14 @@ from unicorn import x86_const as X
 
 ARENA, A0, STK = 256, 0x10000000, 0x20001000
 RET = 0x0DEAD000
-HOOKS = {0x5553510: 1, 0x5554C50: 2, 0x5558EB0: 3, 0x552CF70: 4}  # lock, unlock, YYFree, delete
+HOOKS = {0x5553510: 1, 0x5554C50: 2, 0x5558EB0: 3, 0x552CF70: 4,  # lock, unlock, YYFree, delete
+         0x57AF765: 5, 0x559C640: 6}  # operator new, MemoryManager::Alloc: devuelven NEW_AT / ALLOC_AT
+NEW_AT, ALLOC_AT = 0x100000C0, 0x100000D0  # A0+0xC0, A0+0xD0; args[3] = 1: new devuelve 0
 FUNCS = {"free": 0x401680, "copy": 0x401870, "real": 0x5557A60, "int32": 0x55575C0, "bool": 0x5556250,
-         "addi": 0x408350, "plus": 0x453880, "cmp": 0x5577260, "aget": 0x408290, "aset": 0x5555F00}
+         "addi": 0x408350, "plus": 0x453880, "cmp": 0x5577260, "aget": 0x408290, "aset": 0x5555F00,
+         "addrv": 0x4084B0, "subrv": 0x408D20, "mulrv": 0x441FD0, "plusrv": 0x408070, "minusrv": 0x408610,
+         "mulri": 0x441C20, "mulir": 0x441EA0, "minusir": 0x441D70, "mkstr": 0x554A750}
+RES_INT = ("mulri", "mulir", "minusir")  # su temporal REAL lleva basura de la pila en flags: no se compara
 CASE = struct.Struct("<8I%ds" % ARENA)
 RES = struct.Struct("<IIdIII16I%ds" % ARENA)
 
@@ -72,6 +77,8 @@ def run_orig(uc, func, ecx, edx, args, arena):
             sp = uc.reg_read(X.UC_X86_REG_ESP)
             ret, a1 = struct.unpack("<II", uc.mem_read(sp, 8))
             log.append((HOOKS[addr], a1 if HOOKS[addr] >= 3 else 0))
+            if HOOKS[addr] == 5: uc.reg_write(X.UC_X86_REG_EAX, 0 if args[3] == 1 else NEW_AT)
+            if HOOKS[addr] == 6: uc.reg_write(X.UC_X86_REG_EAX, ALLOC_AT)
             uc.reg_write(X.UC_X86_REG_ESP, sp + 4)
             uc.reg_write(X.UC_X86_REG_EIP, ret)
     h = uc.hook_add(U.UC_HOOK_CODE, hook, begin=min(HOOKS), end=max(HOOKS))
@@ -186,6 +193,32 @@ def gen_cases(rnd):
         for n in (0, 1):
             cases.append((FUNCS["aget"], A0, 0x55555555, [n, 0, 0, 0], bytes(ar)))
             cases.append((FUNCS["aset"], 0, 0x55555555, [A0, n, 0, 0], bytes(ar)))
+    # fase 4: operadores. a en A0, b en A0+0x20, resultado en A0+0x60; RefString en A0+0x40
+    KOP = [0, 13, 7, 10, 3, 1, 5, 2, 6, 0xFFFFFF, 0x01000000, 0x01000007]
+    def opval(k):
+        if k & 0xFFFFFF == 1: return struct.pack("<II", A0 + 0x40, 0)
+        if k & 0xFFFFFF == 2: return struct.pack("<II", A0 + 0xA0, 0)  # la copia toca el refcount
+        return val(k & 0xFFFFFF)
+    for ka in KOP:
+        for kb in KOP:
+            for _ in range(4 if ka in (0, 13, 7, 10) and kb in (0, 13, 7, 10) else 1):
+                ar = bytearray(junk); ar[0:16] = rv(opval(ka), ka, rnd.getrandbits(32)); ar[0x20:0x30] = rv(opval(kb), kb, rnd.getrandbits(32))
+                ar[0x40:0x4C] = struct.pack("<III", A0 + 0x80, 1, 9)
+                ar = bytes(ar)
+                for name in ("addrv", "subrv", "mulrv"):
+                    cases.append((FUNCS[name], A0, 0x55555555, [A0 + 0x20, 0, 0, 0], ar))
+                for name in ("plusrv", "minusrv"):
+                    cases.append((FUNCS[name], 0, 0x55555555, [A0 + 0x60, A0, A0 + 0x20, 0], ar))
+                n = rnd.choice([0, 1, -1, 3, -7, 0x7FFFFFFF, -0x80000000]) & 0xFFFFFFFF
+                cases.append((FUNCS["mulri"], 0, 0x55555555, [A0 + 0x60, A0, n, 0], ar))
+                cases.append((FUNCS["mulir"], 0, 0x55555555, [A0 + 0x60, n, A0 + 0x20, 0], ar))
+                cases.append((FUNCS["minusir"], 0, 0x55555555, [A0 + 0x60, n, A0 + 0x20, 0], ar))
+    # YYCreateString(out = A0, s): texto en A0+0x40 (largo 0, 1, 5 o 15) o NULL; new devuelve 0 o no
+    for txt in (b"", b"a", b"hola!", b"Zetterburn 1234", None):
+        for fail in (0, 1):
+            ar = bytearray(junk); ar[0:16] = rv(rnd.randbytes(8), rnd.choice([0, 1, 5]), rnd.getrandbits(32))
+            if txt is not None: ar[0x40:0x40 + len(txt) + 1] = txt + b"\0"
+            cases.append((FUNCS["mkstr"], 0, 0x55555555, [A0, A0 + 0x40 if txt is not None else 0, 0, fail], bytes(ar)))
     return cases
 
 
@@ -194,6 +227,9 @@ def same(fn, r, t):
     same_eax = fn in ("free", "real") or r[0] == t[0]
     if fn == "bool": same_eax = (r[0] & 0xFF) == (t[0] & 0xFF)
     same_st0 = fn != "real" or struct.pack("<d", r[2]) == struct.pack("<d", t[2]) or (math.isnan(r[2]) and math.isnan(t[2]))
+    if fn in RES_INT:
+        ra, ta = bytearray(r[-1]), bytearray(t[-1]); ra[0x68:0x6C] = ta[0x68:0x6C] = bytes(4)
+        return same_eax and same_st0 and r[4] == t[4] and r[5:-1] == t[5:-1] and ra == ta
     return same_eax and same_st0 and r[4] == t[4] and r[5:] == t[5:]
 
 
