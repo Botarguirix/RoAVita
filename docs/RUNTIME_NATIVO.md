@@ -193,3 +193,33 @@ Nativas nuevas en `tools/rt_native.c` (todas las decisiones se toman antes de es
 **Prueba diferencial:** 5279 casos (todos los pares de kinds de los operadores, también con bits altos; enteros límite; strings de largo 0, 1, 5 y 15, NULL y `new` que devuelve 0). unicorn intercepta `operator new` y `Alloc` y devuelve direcciones fijas, así que también se comparan el orden y el tamaño de las reservas. **2703 iguales, 0 distintos**. Con tres errores metidos a propósito (resta al revés, INT32 + REAL sin pasar a REAL, INT32 · INT64 con 32 bits), 207 diferencias.
 **Banco (PC, `-no-pie`):** 19 funciones, 2834 casos: traducida 2704 iguales, 0 distintos; nativa 2762 iguales, 0 distintos (72 delegados que salen del banco). En el PC (x86-64, orientativo) los operadores ganan poco (×0,98–×1,62): allí el código traducido ya es rápido. Lo que vale es la Vita.
 **ARM** (muestra del 10 %): 8 597 591 → **8 601 619 B (+0,05 %)**, 3916 llamadas nativas nuevas. El tamaño no cambia; la ganancia esperada es de velocidad (sin emular pila y registros en cada operación).
+
+## 9. Medido en la Vita .42 (03-12-2026) ✅
+Consola 192.168.1.42 (PCH-1101, firmware real 3.65), **relojes de serie 333/222 MHz**, FPSCR del sistema `0x03000000`. Banco `RIVRTN001` con las 19 funciones y 2834 casos, compilado entero con `-O2` y con `-O1`.
+
+**Tiempo por llamada** (traducida → nativa):
+
+| Función | `-O2` | ×  | `-O1` | × |
+|---|---|---|---|---|
+| free | 104,9 → 84,8 ns | 1,24 | 89,4 → 61,4 | 1,46 |
+| copy | 122,9 → 88,7 | 1,39 | 116,8 → 56,9 | 2,05 |
+| real | 162,6 → 93,7 | 1,74 | 155,1 → 71,8 | 2,16 |
+| int32 | 167,1 → 118,7 | 1,41 | 133,8 → 82,1 | 1,63 |
+| bool | 175,4 → 118,2 | 1,48 | 163,0 → 73,6 | 2,22 |
+| += int | 195,6 → 108,2 | 1,81 | 160,1 → 83,0 | 1,93 |
+| + int | 367,5 → 324,2 | 1,13 | 350,0 → 284,9 | 1,23 |
+| YYCompareVal | 304,7 → 216,2 | 1,41 | 304,1 → 193,2 | 1,57 |
+| **lectura de array** | 317,1 → 128,1 | **2,48** | 437,8 → 124,4 | **3,52** |
+| **escritura en array** | 388,0 → 214,4 | **1,81** | 501,6 → 251,2 | 2,00 |
+| += / -= / *= RValue | 210–238 → 185–207 | 1,11–1,17 | 201–217 → 150–160 | 1,33–1,39 |
+| a+b, a−b | 454–455 → 408–411 | 1,10–1,12 | 419–423 → 368–369 | 1,14 |
+| a·int, int·b, int−b | 484–509 → 434–480 | 1,05–1,12 | 450–478 → 409–456 | 1,05–1,11 |
+| YYCreateString | 181,1 → 97,9 | 1,85 | 178,9 → 88,2 | 2,03 |
+| **Media sin ponderar** | **291,6 → 229,8 ns** | **1,27** | **286,5 → 203,1 ns** | **1,41** |
+
+Lectura de los datos:
+- **`-O1` no es más lento**: la traducida sale de media un 1,7 % más rápida que con `-O2` y la nativa un 12 %. Solo la lectura y escritura de arrays *traducidas* van peor con `-O1` (+38 % y +29 %), pero esas ya son nativas en el camino común. Con la mitad de tiempo de compilación y un 6 % menos de código (TRADUCTOR.md), **`-O1` es la opción por defecto** mientras la medida del juego real no diga otra cosa.
+- Los operadores con RValue ganan poco (×1,05–×1,4): su coste está en las copias y liberaciones de los temporales, no en la emulación. Los arrays, las conversiones y `YYCreateString` sí ganan mucho.
+- Cifras a 333 MHz: a 500 MHz serán ~1,5 veces menores.
+
+**Corrección** (las dos variantes dan lo mismo): con el FPSCR del sistema (FZ=1), varios casos con denormales difieren, como ya se vio el 01-12. **Con FZ limpio: 2 casos distintos de 2834**, iguales en la traducida y en la nativa: **`inf × 0`**. El x86 genera el NaN por defecto *negativo* (`0xFFF8000000000000`) y ARM el *positivo* (`0x7FF8000000000000`). Ningún modo del FPSCR lo cambia (el NaN por defecto de ARM siempre es positivo). Solo afecta a los NaN que genera una operación inválida (`inf × 0`, `inf − inf`, `0/0`), no a los que se copian. ⚠️ Diferencia conocida: corregirla costaría una comprobación en cada operación; no se hace mientras el juego no dependa del signo de un NaN.

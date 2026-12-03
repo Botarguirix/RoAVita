@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compilacion completa del juego traducido para ARM (roadmap 1.8). Corre en WSL, sobre el disco de WSL.
 # Requisitos en ~/rv: roa.exe, zdis_all.txt, funciones.tsv (ver docs/TRADUCTOR.md, 1.3/1.4).
-# Uso (WSL): bash tools/build_all.sh [procesos=4]
+# Uso (WSL): bash tools/build_all.sh [procesos=4]   (-O1: medido el 03-12 en la Vita, no es mas lento que -O2)
 # El C y los .o derivan del juego: se quedan en ~/rv, nunca en el repo.
 set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,7 +18,7 @@ if [ ! -f "$C/protos.h" ]; then
   echo "== traduccion: $(( $(date +%s) - t0 )) s, $(du -sh "$C" | cut -f1) de C, $(ls "$C"/*.c | wc -l) archivos" | tee -a "$LOG"
 fi
 
-CF="-O2 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -w -I $REPO/tools -I $C"
+CF="-O1 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -w -I $REPO/tools -I $C"
 export CF O LOG
 one() {
   f=$1; b=$(basename "$f" .c)

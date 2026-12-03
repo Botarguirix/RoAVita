@@ -10,7 +10,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Alcanzable | Cómo se demuestra | Estado |
 |---|---|---|---|
-| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | 🔶 (todo traducido, compilado y **enlazado** en un solo ELF: 92,65 MiB de código, 0 símbolos sin resolver. Falta ver que la Vita carga el módulo) |
+| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | ✅ (todo traducido, compilado y enlazado: 92,65 MiB de código, 0 símbolos sin resolver; **la Vita .42 carga el módulo** y `dispatch()` responde, 03-12) |
 | H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | ⬜ |
 | H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ⬜ |
 | H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ⬜ |
@@ -29,9 +29,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | Punto | Qué falta |
 |---|---|
-| 1.5 Cargar el módulo | ⬜ En la .42: instalar `RIVLNK001` (92 MiB de código) y leer `ux0:data/rivals_link.txt` |
-| 1.9 `-O1` | ⬜ Compila en la mitad: medir su velocidad en la Vita (.42) con el banco |
-| 1.6 Coma flotante | 🔶 Limpiar FZ por hilo; NaN con carga útil; `__dtol3`/`__ltod3` con `xmm0` |
+| 1.6 Coma flotante | 🔶 Limpiar FZ por hilo en el port; `__dtol3`/`__ltod3` con `xmm0` (NaN ya probado: solo cambia el signo del NaN generado) |
 | 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
 | 9.3 Runtime nativo | 🔶 Fases 3 (arrays) y 4 (operadores, `YYCreateString`) hechas 🖥️. Siguen: variables integradas (necesitan 9.2: `CInstance`), concatenación de strings, `CallLegacyFunction` |
 | 9.2 ABI | 🔶 `CInstance`, `with`, tabla de funciones integradas |
@@ -82,6 +80,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 0.4 Relojes | ⬜ sin leer |
 | 0.5 Overclock a 500/222 | ⬜ lo hace el usuario |
 | 0.6 `libshacccg.suprx` (necesaria para vitaGL) | ⬜ comprobar en `ur0:data/` |
+| 0.7 Conexión del agente con la .42 en la PC de casa | ✅ emparejada el 03-12 (`~/wsl-agent-rivals42.sh`, config `~/vita-agent-config-rivals42`). PCH-1101, firmware real 3.65, 46 GB libres; plugins DMR, PSVshell, kubridge, CapUnlocker, NoNpDrm, reVita |
 
 ---
 
@@ -93,11 +92,11 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 1.2 | Trocear funciones gigantes | 🖥️ | Causa: las tablas de `switch` contiguas se leían juntas (2700 casos en vez de 14). Arreglado con el `cmp reg, N` previo, más cortes por coste cada ~4000 instrucciones. `state_update`: 598 KiB → 725 KB de ARM (×1,21), ~1 min con 8 procesos. Lote de prueba (1,86 MiB): ×1,20, 398 s. Ver TRADUCTOR.md |
 | 1.3 | Desensamblar el `.exe` entero (81 MiB de código) | 🖥️ | 22,3 M instrucciones en 16 s (WSL). Traducidos GML y runtime: 27 885 funciones, 16,55 M instrucciones, **0,013 % sin traducir** (todo en la CRT/bibliotecas), 0 errores, 1,2 GB de C. Ver TRADUCTOR.md |
 | 1.4 | Delimitar también las funciones del runtime (no tienen nombre `gml_`) | 🖥️ | `tools/funcs.py`: 6779 GML (60,6 MiB), 21 106 runtime y bibliotecas (2,7 MiB), 474 914 funclets de excepción (20,4 MiB). Las tablas de `switch` están en `.rdata`. Quedan 287 saltos a mitad de otra función (CRT) |
-| 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | 🖥️ | `tools/dispatch.py` (03-12): 27 885 funciones con índice por página, 247 importaciones con stubs débiles, externas. **El juego entero enlaza**: 0 sin resolver, 92,65 MiB de `.text`, 4444 veneers, `vita-elf-create` sin errores. Falta cargarlo en la Vita (VPK `RIVLNK001`). Ver TRADUCTOR.md |
-| 1.6 | Coma flotante igual que en x86 | 🔶 | ✅ Confirmado en la .41: el FPSCR arranca en `0x03000000` (FZ=1, DN=1) y aplana los denormales. Limpiando FZ, runtime traducido y nativo coinciden bit a bit con el x86 en 1698 casos. **Hacer en el port: limpiar FZ al arrancar cada hilo de lógica.** Falta probar NaN con carga útil (DN) |
+| 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | ✅ | `tools/dispatch.py` (03-12): 27 885 funciones con índice por página, 247 importaciones con stubs débiles, externas. El juego entero enlaza (92,65 MiB, 4444 veneers) y **la Vita .42 lo carga** (94 594 KiB de código); con él cargado quedan ~127 MiB de heap y 31 MiB de bloques (≈250 MiB en total: DMR no está activo). Ver TRADUCTOR.md |
+| 1.6 | Coma flotante igual que en x86 | 🔶 | En la .41 y la .42 ✅: el FPSCR arranca en `0x03000000` (FZ=1, DN=1). Limpiando FZ, traducido y nativo coinciden con el x86 en 2832 de 2834 casos. **Hacer en el port: limpiar FZ al arrancar cada hilo de lógica.** ⚠️ Diferencia conocida: el NaN que genera una operación inválida (`inf × 0`) es negativo en x86 y positivo en ARM (RUNTIME_NATIVO §9). Falta: `__dtol3`/`__ltod3` con `xmm0` |
 | 1.7 | Excepciones C++ y SEH (`fs:0`) | ⬜ | 474 914 funclets de desenrollado (20,4 MiB, la cuarta parte del código): no se traducen mientras el juego no lance excepciones en partida normal. Hay que comprobarlo |
 | 1.8 | Compilar todo para ARM: tamaño y tiempo | 🖥️ | **Completa (03-12): 4479 archivos, 0 fallos, 92,25 MiB de ARM** (×1,46), 2 h 5 min de pared con 4 procesos (8,3 h de CPU). `tools/build_all.sh`. Ver TRADUCTOR.md |
-| 1.9 | Optimizaciones del traductor | 🔶 | 🖥️ **Flags solo donde se leen** (03-12): C −20 %, compilación −11 %, ARM −0,9 %; banco del runtime igual al x86 (1640/1640). Faltan: eliminar las escrituras del número de línea (`[esi+0x280]`), registros en locales entre trozos. `-O1` compila en la mitad y da un 6 % menos de código: medir su velocidad en la Vita |
+| 1.9 | Optimizaciones del traductor | 🔶 | 🖥️ **Flags solo donde se leen** (03-12): C −20 %, compilación −11 %, ARM −0,9 %; banco del runtime igual al x86 (1640/1640). Faltan: eliminar las escrituras del número de línea (`[esi+0x280]`), registros en locales entre trozos. **`-O1`** (03-12, medido en la .42): compila en la mitad, da un 6 % menos de código y no es más lento (traducida −1,7 %, nativa −12 % frente a `-O2`): pasa a ser la opción por defecto |
 
 ## 2. Arnés en PC (H2) — «arnés de PC primero, consola después»
 
@@ -120,7 +119,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 3.6 | Audio: la salida de la capa tipo OpenAL interna → `sceAudioOut` | ⬜ | < 1 ms por frame; mezcla en un hilo propio |
 | 3.7 | Vídeo de introducción `rivals_intro_h264.mp4` | ⬜ | H.264 + AAC por hardware (`sceAvPlayer`) |
 | 3.8 | Steam, red (WS2_32, WININET), `GMSched`, `execute_shell`, etc. | ⬜ | Stubs que responden «sin conexión» |
-| 3.9 | Memoria: DMR 381 MiB, sonda al arrancar, informe en cada build | ⬜ | |
+| 3.9 | Memoria: DMR 381 MiB, sonda al arrancar, informe en cada build | ⬜ | 03-12: con los 92 MiB de código cargados quedan 127 MiB de heap de newlib + 31 MiB de bloques (≈250 MiB en total). **DMR no se activa** en nuestra VPK: averiguar cómo (Valdis llegó a ~335 MB) |
 
 ## 4. Datos (H4)
 
@@ -183,7 +182,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 9.1 | Identificar las funciones del runtime más llamadas | 🖥️ | Las ~25 primeras identificadas por desensamblado: `0x401680` = `FREE_RValue` (802 000 llamadas en todo el exe), `0x5555f00` = escritura en array, `0x5557a60`/`0x55575c0` = `REAL_RValue`/`INT32_RValue`, `0x453880` = `operator+(YYRValue,int)`… Ver [RUNTIME_NATIVO.md](RUNTIME_NATIVO.md) |
 | 9.2 | Documentar el ABI de YYC (RValue, instancias, variables, `with`) | 🔶 | RValue (16 B, kind en +0xC), RefString, arrays 2D (`i*32000+j`), variables integradas: hechos. Faltan `CInstance`, `with` y la tabla de funciones integradas |
 | 9.3 | Reescribirlas en C y conectarlas por dirección (sustituyen a la traducción) | 🔶 | Fases 1–4 🖥️ (`tools/rt_native.c`, 19 funciones): `FREE_RValue`, copia, `REAL`/`INT32`/`BOOL_RValue`, `+=`/`operator+` con int, `YYCompareVal`, arrays, `+=`/`-=`/`*=` y `+ − *` con RValue, `YYCreateString` (03-12). Prueba diferencial: 5279 casos, 0 distintos. ARM: −1,7 % con los arrays, igual con los operadores. Siguen: variables integradas, concatenación, `CallLegacyFunction` |
-| 9.4 | Medir la ganancia por función en la Vita | ✅ | .41 a 333 MHz: nativas **×1,21–×1,86 (media ×1,51)** frente a las originales traducidas. Corrección en la consola: con el bit FZ del FPSCR limpio, 1698/1698 casos iguales al x86 (con FZ del sistema, 2 denormales difieren). Ver RUNTIME_NATIVO.md §6 |
+| 9.4 | Medir la ganancia por función en la Vita | ✅ | .41 (01-12, 8 funciones) y **.42 (03-12, 19 funciones)** a 333 MHz: con `-O1`, nativas **×1,41 de media** (arrays ×2,0–3,5, conversiones ×1,6–2,2, `YYCreateString` ×2,0; operadores con RValue solo ×1,05–1,4). Ver RUNTIME_NATIVO.md §9 |
 
 ## Riesgos (con números)
 

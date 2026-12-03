@@ -59,6 +59,25 @@ int main(int argc, char **argv) {
         fprintf(out, "dispatch(%08x) = %p %s\n", (unsigned)probe[i], (void *)f, imp_name(probe[i]) ? imp_name(probe[i]) : "");
     }
     if (argc > 99) imp_init();
+#ifdef __vita__
+    /* memoria que queda de verdad con el codigo cargado: heap de newlib (malloc de 1 MiB hasta
+       que falle) y luego bloques del sistema (sceKernelAllocMemBlock de 1 MiB hasta que falle) */
+    unsigned mb = 0;
+    static char *volatile keep[1024];
+    while (mb < 1024) {  /* se escribe en cada bloque: si no, gcc quita los malloc sin usar */
+        char *p = malloc(1u << 20);
+        if (!p) break;
+        p[0] = p[(1u << 20) - 1] = (char)mb;
+        keep[mb++] = p;
+    }
+    fprintf(out, "malloc: %u MiB\n", mb);
+    unsigned blk = 0;
+    while (blk < 1024 && sceKernelAllocMemBlock("probe", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, 1u << 20, NULL) >= 0) blk++;
+    fprintf(out, "bloques de usuario: %u MiB\n", blk);
+    if (sceKernelGetFreeMemorySize(&fm) == 0)
+        fprintf(out, "despues: usuario %u KiB, cdram %u KiB, phycont %u KiB\n",
+                (unsigned)(fm.size_user >> 10), (unsigned)(fm.size_cdram >> 10), (unsigned)(fm.size_phycont >> 10));
+#endif
     fin(0);
     return 0;
 }
