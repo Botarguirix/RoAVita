@@ -9,7 +9,9 @@ Hablar en español. Estado y tareas: `docs/ROADMAP.md` (leerlo primero). Cifras:
 - Herramientas propias en `tools/` (UndertaleModTool CLI copiado en `tools/utmt_cli/`, ignorado por git).
 
 ## Vita
-- (PC de trabajo) 192.168.1.42 (PCH-1101), compartida con Momodora. En la PC de casa todavía no hay agente de Rivals en WSL. Agente: `~/wsl-agent-rivals.sh` (configuración `~/vita-agent-config-rivals`, ver `tools/local.env`).
+- PC de trabajo: 192.168.1.42 (PCH-1101), compartida con Momodora.
+- PC de casa (desde el 03-12): **192.168.1.42**. La .41 (PCH-1010) la usa otro proyecto: no tocarla. Agente: `~/wsl-agent-rivals.sh` (configuración `~/vita-agent-config-rivals`, ver `tools/local.env`; hay que apuntarla a la .42).
+- En casa la RAM es justa (11,7 GB) y otros proyectos (Touhou) compilan con vitasdk en Windows: antes de compilar en WSL, mirar la RAM libre y los `cc1` en marcha.
 - **Una sola sesión de agente a la vez**: antes de nada, `pgrep -af vita_agent.py` en WSL y `system snapshot` (mirar `foreground`). Si otro proyecto la está usando, esperar.
 
 ## Reglas del encargo

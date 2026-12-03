@@ -1,6 +1,6 @@
 # Rivals of Aether PSVITA — Roadmap
 
-Actualizado: 2026-11-30 (día 1: viabilidad hecha, traductor x86 → C v0 funcionando en PC, Vita 192.168.1.42 conectada)
+Actualizado: 2026-12-03 (todo el `.exe` traducido a C en PC; runtime nativo fases 1–2, medido en la Vita ×1,51; en casa se usa la Vita 192.168.1.42)
 
 Leyenda: ✅ verificado EN LA VITA · 🖥️ solo probado en PC · ⬜ pendiente · 🔶 en curso o a medias · ⚠️ estimación sin confirmar
 
@@ -10,7 +10,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Alcanzable | Cómo se demuestra | Estado |
 |---|---|---|---|
-| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | ⬜ (un personaje y las dos funciones gigantes ya compilan: ×1,20) |
+| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | 🔶 (todo traducido a C: 0,013 % sin traducir; compilado por muestra: ~92 MiB de ARM. Faltan la compilación completa y `dispatch`) |
 | H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | ⬜ |
 | H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ⬜ |
 | H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ⬜ |
@@ -23,21 +23,28 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 **Puerta de decisión tras H2 y H5:** si la lógica de un combate 1 contra 1 no baja de ~12 ms por paso en la Vita a 500 MHz, se replantea antes de seguir (ver «Riesgos»).
 
-## Qué falta (resumen, 30-11)
+## Qué falta (resumen, 03-12)
 
-### A. En curso (Claude)
+### A. En curso (Claude), en este orden
 
 | Punto | Qué falta |
 |---|---|
-| 1.2 Funciones gigantes | 🖥️ Resuelto: el traductor leía de más las tablas de `switch`. Ahora `state_update` compila en ~1 min (×1,21). Falta medir en la Vita los saltos entre trozos |
-| 1.3 Desensamblar el `.exe` entero | ⬜ Siguiente paso tras 1.2 |
+| 1.8 Compilación completa | 🔶 Por muestra: ~92 MiB de ARM, ~1–2 h. Falta compilarlo todo (archivos de ≤ 1 MB de C; en casa, solo con RAM libre) |
+| 1.5 `dispatch()` | ⬜ Llamadas indirectas y vtables: sin esto no arranca nada |
+| 1.6 Coma flotante | 🔶 Limpiar FZ por hilo; NaN con carga útil; `__dtol3`/`__ltod3` con `xmm0` |
+| 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
+| 9.3 Runtime nativo | 🔶 Fases 3–5: arrays (`0x5555F00`), `YYCreateString`, variables, operadores generales |
+| 9.2 ABI | 🔶 `CInstance`, `with`, tabla de funciones integradas |
+| 2.1–2.2 Arnés en PC (H2) | ⬜ El C traducido como exe de Windows con las DLL reales; huellas iguales al original |
 
-### B. Lo puede comprobar Claude en la Vita (agente: capturas, entradas, archivos)
+### B. Lo puede comprobar Claude en la Vita (.42; agente: capturas, entradas, archivos)
 
 | Punto | Qué ver |
 |---|---|
-| 0.4 Relojes | Leerlos en el log del primer VPK (objetivo 500/222 MHz) |
-| 2.4 Velocidad real del código traducido | Ejecutar en la Vita un banco de funciones traducidas y comparar con el original |
+| 0.4 Relojes | Leerlos (objetivo 500/222 MHz) |
+| 0.6 `libshacccg.suprx` | Comprobar `ur0:data/` |
+| 1.2 Saltos entre trozos | Medir su coste en funciones gigantes |
+| 2.4 Proporción Vita/PC | Con código del runtime de GameMaker (persigue punteros) |
 | H3 en adelante | Capturas, GIF y mediciones de cada alcanzable |
 
 ### C. Necesita al usuario (a mano)
