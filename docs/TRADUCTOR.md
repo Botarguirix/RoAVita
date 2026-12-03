@@ -134,3 +134,20 @@ Todavía no enlaza: falta `dispatch()` (1.5), las 289 externas (`rt_XXXX`, capa 
 - `-O2` 5,24 s / 13 380 B · `-O1` **2,34 s / 12 556 B** · `-Os` 4,30 s / 12 344 B. Antes de cambiar a `-O1` hay que medir la velocidad en la Vita.
 - Recortar `protos.h` (1,4 MB, incluido en cada archivo) a lo que usa cada archivo: solo −10 % (4,69 s).
 - **Los flags:** `pf` se calcula 579 veces y `of` otras tantas, y casi nunca se leen. gcc los borra, pero el C se hincha y la compilación se alarga. Calcular cada flag solo si una instrucción posterior lo lee (1.9) es la optimización que más rinde.
+
+## Flags solo donde se leen (1.9) 🖥️ (03-12-2026)
+`x86c.py`: el análisis de vida trata los 5 flags por separado (antes era una sola unidad `fl`). Qué flags lee o escribe cada instrucción sale de su propio C: todo lo que los lee (`jcc`, `setcc`, `cmovcc`, `adc`/`sbb`, `lahf`…) los nombra en el texto. Una escritura dentro de un `if (` (desplazamientos con contador 0) no cuenta como escritura que mata el valor anterior. `prune_flags` borra las asignaciones a flags que nadie lee. Al cruzar de un trozo a otro de una función gigante solo se guardan los flags vivos. `X86C_FLAGS=0` vuelve al comportamiento de antes.
+
+**Corrección:** las 11 funciones del runtime del banco (`work/vita_rtn/zdis_rt.txt`) regeneradas y compiladas en el PC con `tools/test_rtn/vita/main.c`: **1640 iguales al x86, 0 distintos** (58 fuera del banco, igual que antes). Entre la salida vieja y la nueva solo cambian datos sin valor: NaN idénticos bit a bit (en Python NaN ≠ NaN), `edx` en funciones que solo devuelven `eax` (es la dirección real de la arena) y `pop` en casos que salen del banco. Asignaciones a `pf`: de 303 a 13.
+
+**Medida** (la misma muestra del 10 %, 4 procesos, `-O2`):
+
+| | Antes | Después | Cambio |
+|---|---|---|---|
+| C de la muestra | 119,1 MB | 95,1 MB | −20 % |
+| CPU de compilación | 3016 s | 2691 s | **−11 %** |
+| Pared | 763 s | 681 s | −11 % |
+| ARM `.text` | 8 826 643 B | 8 745 759 B | **−0,9 %** |
+| C de todo el juego | 1273 MB | 1016 MB | −20 % (traducción: 175 → 133 s) |
+
+gcc ya quitaba casi todos los flags muertos dentro de cada trozo, así que el ARM apenas cambia. Se gana en tamaño del C y en tiempo de compilación, y en las fronteras entre trozos (se guardan menos flags en la estructura), que aún no se ha medido en la Vita. Para compilar más rápido, lo que más rinde es `-O1` (−55 % en un trozo), si su velocidad en la Vita es aceptable.

@@ -30,6 +30,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | Punto | Qué falta |
 |---|---|
 | 1.5 `dispatch()` | ⬜ Llamadas indirectas y vtables: sin esto no arranca nada |
+| 1.9 `-O1` | ⬜ Compila en la mitad: medir su velocidad en la Vita (.42) con el banco |
 | 1.6 Coma flotante | 🔶 Limpiar FZ por hilo; NaN con carga útil; `__dtol3`/`__ltod3` con `xmm0` |
 | 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
 | 9.3 Runtime nativo | 🔶 Fases 3–5: arrays (`0x5555F00`), `YYCreateString`, variables, operadores generales |
@@ -96,7 +97,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 1.6 | Coma flotante igual que en x86 | 🔶 | ✅ Confirmado en la .41: el FPSCR arranca en `0x03000000` (FZ=1, DN=1) y aplana los denormales. Limpiando FZ, runtime traducido y nativo coinciden bit a bit con el x86 en 1698 casos. **Hacer en el port: limpiar FZ al arrancar cada hilo de lógica.** Falta probar NaN con carga útil (DN) |
 | 1.7 | Excepciones C++ y SEH (`fs:0`) | ⬜ | 474 914 funclets de desenrollado (20,4 MiB, la cuarta parte del código): no se traducen mientras el juego no lance excepciones en partida normal. Hay que comprobarlo |
 | 1.8 | Compilar todo para ARM: tamaño y tiempo | 🖥️ | **Completa (03-12): 4479 archivos, 0 fallos, 92,25 MiB de ARM** (×1,46), 2 h 5 min de pared con 4 procesos (8,3 h de CPU). `tools/build_all.sh`. Ver TRADUCTOR.md |
-| 1.9 | Optimizaciones del traductor | ⬜ | Flags solo donde se leen (`pf`/`of` casi nunca se usan: el C se hincha y gcc tarda), eliminar las escrituras del número de línea (`[esi+0x280]`), registros en locales entre trozos. `-O1` compila en la mitad y da un 6 % menos de código: medir su velocidad en la Vita |
+| 1.9 | Optimizaciones del traductor | 🔶 | 🖥️ **Flags solo donde se leen** (03-12): C −20 %, compilación −11 %, ARM −0,9 %; banco del runtime igual al x86 (1640/1640). Faltan: eliminar las escrituras del número de línea (`[esi+0x280]`), registros en locales entre trozos. `-O1` compila en la mitad y da un 6 % menos de código: medir su velocidad en la Vita |
 
 ## 2. Arnés en PC (H2) — «arnés de PC primero, consola después»
 

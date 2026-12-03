@@ -13,7 +13,7 @@ Modelo (ver docs/TRADUCTOR.md):
   en variables locales; se pasan esp, ecx y edx; vuelven eax y edx; el esp final va en g_esp.
 - st(0) solo aparece como valor de retorno double (fstp tras call): global g_st0.
 """
-import collections, json, re, struct, sys
+import collections, json, os, re, struct, sys
 
 R32 = ("eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi")
 R16 = {"ax": "eax", "cx": "ecx", "dx": "edx", "bx": "ebx", "sp": "esp", "bp": "ebp", "si": "esi", "di": "edi"}
@@ -505,8 +505,11 @@ class Fn:
                 self.unimpl[op] += 1
                 c = f"UNIMPL(0x{addr:x}); /* {op} {a} */"
             body.append((addr, c))
+        live = self.liveness(body) if FLAGS_LIVE else None
+        if live is not None:
+            body = self.prune_flags(body)
         if len(body) > CHUNK:
-            return self.emit_chunked(body)
+            return self.emit_chunked(body, live)
         out = [f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{",
                "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = 0;",
                "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;",
@@ -518,13 +521,17 @@ class Fn:
         out.append("}")
         return "\n".join(out)
 
-    def liveness(self):
+    def liveness(self, body):
         """Registros vivos a la entrada de cada instruccion (analisis hacia atras sobre el CFG).
-        Unidades: 7 registros generales, 'fl' (flags) y x0..x7. esp se guarda siempre."""
-        U = ["eax", "ecx", "edx", "ebx", "esi", "edi", "ebp", "fl"] + [f"x{i}" for i in range(8)]
+        Unidades: 7 registros generales, los 5 flags por separado y x0..x7. esp se guarda siempre.
+        Los flags que lee o escribe cada instruccion salen de su C (body): todo lo que los lee
+        (jcc, setcc, cmovcc, adc/sbb, lahf...) los nombra en su texto. Deja en self.LIVE_OUT los
+        vivos a la salida de cada instruccion (para prune_flags)."""
+        U = ["eax", "ecx", "edx", "ebx", "esi", "edi", "ebp"] + list(FL) + [f"x{i}" for i in range(8)]
         B = {u: 1 << i for i, u in enumerate(U)}
         alias = dict(R16); alias.update(R8L); alias.update(R8H)
         ALLX = sum(B[f"x{i}"] for i in range(8))
+        ALLF = sum(B[f] for f in FL)
         n = len(self.ins)
         idx = {a: i for i, (a, _, _) in enumerate(self.ins)}
         use, dfn, succ = [0] * n, [0] * n, [[] for _ in range(n)]
@@ -544,19 +551,16 @@ class Fn:
             u = d = 0
             if op == "call":
                 u = B["ecx"] | B["edx"] | regs(A[0] if A else "")
-                d = B["eax"] | B["ecx"] | B["edx"] | B["fl"] | ALLX
+                d = B["eax"] | B["ecx"] | B["edx"] | ALLF | ALLX
             elif op == "ret":
                 u = B["eax"] | B["edx"]
             elif op in CC or op == "jmp":
-                if op in CC: u |= B["fl"]
                 if op == "jmp" and not re.match(r"^0x[0-9a-f]+$", A[0]) and addr not in self.swtargets:
                     u |= B["eax"] | B["ecx"] | B["edx"] | regs(A[0])
                 else:
                     u |= regs(A[0]) if not re.match(r"^0x", A[0]) else 0
                     if re.match(r"^0x", A[0]) and not (self.lo <= int(A[0], 16) < self.hi):
                         u |= B["eax"] | B["ecx"] | B["edx"]  # salto de cola: como call + ret
-            elif op.startswith("set") or op.startswith("cmov") or op in ("adc", "sbb"):
-                u |= B["fl"]
             if op not in ("call", "ret") and A and not (op in CC or op == "jmp"):
                 dst, src = A[0], A[1:]
                 for s_ in src: u |= regs(s_)
@@ -573,9 +577,11 @@ class Fn:
                     else: u |= r
                     if op not in ("cmp", "test", "ucomisd", "comisd", "ucomiss", "comiss", "push"):
                         d |= r
-            if op in FLAGW:
-                d |= B["fl"]
-                if op in ("inc", "dec"): u |= B["fl"]  # conservan cf
+            txt = body[i][1]
+            for f in set(FLR.findall(txt)): u |= B[f]
+            if "UNIMPL" in txt: u |= ALLF  # sin traducir: que nada se pode por su culpa
+            elif "if (" not in txt:  # una escritura condicional no mata el valor anterior
+                for f in set(FLW.findall(txt)): d |= B[f]
             use[i], dfn[i] = u, d
             # sucesores
             t = A[0] if A else ""
@@ -601,7 +607,28 @@ class Fn:
                 if v != live[i]:
                     live[i] = v; changed = True
         self.LIVE_U, self.LIVE_B = U, B
+        self.LIVE_OUT = []
+        for i in range(n):
+            o = 0
+            for s_ in succ[i]: o |= live[s_]
+            self.LIVE_OUT.append(o)
         return {a: live[i] for i, (a, _, _) in enumerate(self.ins)}
+
+    def prune_flags(self, body):
+        """Quita las asignaciones a flags que nadie lee despues (casi todas: pf y of casi nunca)."""
+        B, out = self.LIVE_B, []
+        for i, (addr, c) in enumerate(body):
+            lo = self.LIVE_OUT[i]
+            if "UNIMPL" in c or not FLW.search(c):
+                out.append((addr, c)); continue
+            def fix(m):
+                keep = [f for f in FLW.findall(m.group(1)) if lo & B[f]]
+                if not keep and re.search(r"\bST|\+\+|--|\(\s*\w+\s*=[^=]", m.group(2)):
+                    keep = FLW.findall(m.group(1))[:1]  # expresion con efectos: no se toca
+                return "".join(f"{f} = " for f in keep) + m.group(2) + ";" if keep else ""
+            c2 = FLA.sub(fix, c)
+            out.append((addr, re.sub(r"  +", " ", c2) if c2 != c else c))
+        return out
 
     def cuts(self, body, live, rx):
         """Fronteras de los trozos: cada corte se busca entre 0,6 y 1,4 veces CHUNK donde menos
@@ -635,13 +662,13 @@ class Fn:
         out.append((s, n))
         return out
 
-    def emit_chunked(self, body):
+    def emit_chunked(self, body, live=None):
         """Funciones gigantes (gcc tarda horas): trozos de CHUNK instrucciones que comparten el
         estado en una estructura; cada trozo devuelve la direccion por la que seguir (0 = ret)."""
         REGS = ("eax", "ecx", "edx", "ebx", "esp", "esi", "edi", "ebp", "zf", "cf", "sf", "of", "pf")
         XR = [f"x{i}" for i in range(8)]
         rx = re.compile(r"goto L([0-9a-f]+);")
-        live = self.liveness()
+        if live is None: live = self.liveness(body)
         U, Bm = self.LIVE_U, self.LIVE_B
         chunks = [body[i:j] for i, j in self.cuts(body, live, rx)]
         bounds = [(c[0][0], chunks[k + 1][0][0] if k + 1 < len(chunks) else self.hi) for k, c in enumerate(chunks)]
@@ -664,7 +691,7 @@ class Fn:
         def names(a):
             v = live.get(a, (1 << len(U)) - 1); r = ["esp"]
             for u in U:
-                if v & Bm[u]: r += ["zf", "cf", "sf", "of", "pf"] if u == "fl" else [u]
+                if v & Bm[u]: r.append(u)
             return r
         def save(a, nx):
             return "{ " + " ".join(f"s->{r} = {r};" for r in names(a)) + f" return {nx}u; }}"
@@ -706,6 +733,11 @@ class Fn:
         return "\n".join(out)
 
 
+FL = ("zf", "cf", "sf", "of", "pf")
+FLW = re.compile(r"\b(zf|cf|sf|of|pf) = (?!=)")             # escritura
+FLR = re.compile(r"\b(zf|cf|sf|of|pf)\b(?! = (?!=))")       # lectura
+FLA = re.compile(r"((?:\b(?:zf|cf|sf|of|pf) = (?!=))+)([^;{}]*);\s?")  # cadena "cf = of = expr;"
+FLAGS_LIVE = os.environ.get("X86C_FLAGS", "1") != "0"  # roadmap 1.9: flags solo donde se leen
 CHUNK = 4000  # medido 30-11: 2000-8000 dan tiempos parecidos; 4000 equilibra tamano y trozo mas lento
 # Funciones del runtime con version nativa en rt_native.h (roadmap 9.3); vacio = todas por rt_XXXX
 NATIVE = {0x401680, 0x401870, 0x5557a60, 0x55575c0, 0x5556250,  # fase 1
