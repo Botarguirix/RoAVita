@@ -200,7 +200,6 @@ uint64_t imp_KERNEL32_WriteFile(uint32_t esp, uint32_t ecx, uint32_t edx) {
         if (done) ST32(done, n);
         RET(5, 1);
     }
-    vr_log("WriteFile a un archivo (%08x): aun no implementado\n", (unsigned)h);
-    TRAP(0xFFF00000u);
-    RET(5, 0);
+    extern uint32_t vr_file_write(uint32_t h, uint32_t buf, uint32_t n, uint32_t done);  /* imports_files.c */
+    RET(5, vr_file_write(h, buf, n, done));
 }

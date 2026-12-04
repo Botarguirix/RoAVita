@@ -23,7 +23,8 @@ void vr_log(const char *fmt, ...);
 #define FIRST(name) do { static int once; if (!once) { once = 1; vr_log("  importacion %s\n", name); } } while (0)
 #define W32(p) ((uint32_t)(uintptr_t)(p))
 
-static uint32_t last_error;
+uint32_t vr_last_error;  /* compartido con los demas imports_*.c (vr.h) */
+#define last_error vr_last_error
 
 uint64_t imp_KERNEL32_GetSystemTimeAsFileTime(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx; FIRST("GetSystemTimeAsFileTime");

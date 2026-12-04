@@ -15,8 +15,12 @@ arm-vita-eabi-gcc $CF -w -c "$W/dispatch.c" -o "$W/dispatch.o"
 arm-vita-eabi-gcc $CF -w -c "$REPO/tools/rt_native.c" -o "$W/rt_native.o"
 arm-vita-eabi-gcc $CF -Wall -c "$REPO/tools/imgload.c" -o "$W/imgload.o"
 arm-vita-eabi-gcc $CF -Wall -c "$REPO/tools/vita_run/main.c" -o "$W/main.o"
-IMPS=""  # capa nativa: tools/vita_run/imports_*.c sustituyen a los stubs debiles de dispatch.c
-for f in "$REPO"/tools/vita_run/imports_*.c; do
+# capa nativa: tools/vita_run/imports_*.c sustituyen a los stubs debiles de dispatch.c
+# Direct3D 11 / DXGI nulo: tablas de tools/vita_run/gen_com.py (en Windows: python tools/vita_run/gen_com.py work/vita_com)
+[ -f "$REPO/work/vita_com/com_tables.c" ] || { echo "falta work/vita_com/com_tables.c: ejecutar gen_com.py en Windows"; exit 1; }
+arm-vita-eabi-gcc $CF -Wall -I "$REPO/tools/vita_run" -c "$REPO/work/vita_com/com_tables.c" -o "$W/com_tables.o"
+IMPS="$W/com_tables.o"
+for f in "$REPO"/tools/vita_run/com.c "$REPO"/tools/vita_run/imports_*.c; do
   b=$(basename "$f" .c); arm-vita-eabi-gcc $CF -Wall -c "$f" -o "$W/$b.o"; IMPS="$IMPS $W/$b.o"
 done
 ls "$C"/*.c | sed "s#^$C/#$O/#; s#\.c\$#.o#" > "$W/objs.txt"
