@@ -58,7 +58,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 |---|---|
 | 6.4 Filtro «Togsvik» | Sin identificar: no aparece en ninguna búsqueda. No se implementa hasta saber qué es |
 | 8.2 Publicación | El C traducido deriva del juego: no puede ir en un VPK público. Propuesta: publicar solo las herramientas y que cada usuario genere su build con su propio `.exe` |
-| 7.6 Alcance offline | Online, Workshop online y Steam quedan fuera. Los personajes del Workshop ya descargados podrían ir más adelante (8.3) |
+| 7.6 Alcance | Steam, Workshop online y el matchmaking online de Steam quedan fuera. **Decisión del usuario (04-12): sí debe poder jugarse en red entre Vitas (ad hoc, LAN e Internet)**: sección 10, después de terminar el resto. Los personajes del Workshop ya descargados podrían ir más adelante (8.3) |
 
 ### E. Ideas para después
 
@@ -175,6 +175,19 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 8.4 | Menú de trucos | ⬜ |
 
 ---
+
+## 10. Partidas en red entre Vitas (decisión del 04-12; se hace al final)
+
+Rivals ya trae su propio código de red (rollback) y manda los paquetes a través de Steam. Idea: dejar ese código tal cual y que nuestra `steam_api` de la Vita (3.8) lleve los paquetes por ad hoc (`sceNetAdhoc`) o UDP en vez de por Steam.
+
+| # | Tarea | Estado | Notas |
+|---|---|---|---|
+| 10.1 | **Proyecto de prueba pequeño, aparte del juego**: dos personajes simples (propios, no de Rivals), cada uno movido desde una Vita | ⬜ | Demostrar que el movimiento es fluido a 60 fps entre dos consolas: latencia, tirones, desincronías. Probar retardo fijo frente a rollback |
+| 10.2 | Modo ad hoc (Vita con Vita, sin router) | ⬜ | `sceNetAdhoc`/`sceNetAdhocMatching`. Medir latencia y pérdida |
+| 10.3 | LAN (misma red wifi) | ⬜ | UDP; descubrimiento por broadcast |
+| 10.4 | Internet | ⬜ | UDP directo o con un servidor de encuentro; NAT. Lo más difícil |
+| 10.5 | Conectar el código de red de Rivals a ese transporte | ⬜ | Funciones de red de `steam_api` (paquetes P2P, lobbies) hechas sobre 10.2–10.4. Requiere saber cuáles usa el juego |
+| 10.6 | Partida en red completa entre dos Vitas, fluida | ⬜ | Huellas iguales en ambas consolas; GIF de las dos |
 
 ## 9. Runtime nativo (decisión del 30-11)
 
