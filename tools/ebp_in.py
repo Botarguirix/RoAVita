@@ -142,9 +142,32 @@ def xmm_out_targets(ins):
     return res
 
 
+ECX = re.compile(r"\b(ecx|cx|cl|ch)\b")
+
+
+def regs_out_targets(ins):
+    """Destinos de call cuyo ecx lee quien llama justo despues: auxiliares que devuelven valores en
+    registros ademas de edx:eax (__aulldvrm/__alldvrm: el resto en ebx:ecx). En codigo normal ecx
+    no sobrevive a una llamada y nunca se lee despues."""
+    res = set()
+    for i, (a, op, x) in enumerate(ins):
+        m = re.match(r"^0x([0-9a-f]+)$", x) if op == "call" else None
+        if not m: continue
+        for _, op2, x2 in ins[i + 1:i + 12]:
+            if not ECX.search(x2):
+                if op2 in ("call", "ret", "jmp") or op2.startswith("j"): break
+                continue
+            ops = [t.strip() for t in re.split(r",(?![^\[]*\])", x2)]
+            if ops and ops[0] == "ecx" and op2 in ("mov", "lea", "pop", "movzx", "movsx") and not ECX.search(",".join(ops[1:])):
+                break  # se escribe antes de leerse
+            if ops and ops[0] == "ecx" and op2 in ("xor", "sub") and len(ops) == 2 and ops[1] == "ecx": break
+            res.add(int(m.group(1), 16)); break
+    return res
+
+
 def main():
     dis, tsv, out = sys.argv[1:4]
-    xin = []; xout = set()
+    xin = []; xout = set(); rout = set()
     fns = sorted((int(r[0], 16), int(r[1], 16)) for r in (l.rstrip("\n").split("\t") for l in open(tsv))
                  if r[0] != "inicio" and r[3] in ("gml", "rt"))
     los = [lo for lo, _ in fns]
@@ -161,6 +184,7 @@ def main():
                 elif eax_thru(ins, cur): thru.append(cur)
                 if xmm_in(ins, cur): xin.append(cur)
                 xout |= xmm_out_targets(ins)
+                rout |= regs_out_targets(ins)
             cur, ins = fns[k][0], []
         ins.append((a, m.group(2), m.group(3).strip()))
     if cur is not None:
@@ -168,12 +192,14 @@ def main():
         elif eax_thru(ins, cur): thru.append(cur)
         if xmm_in(ins, cur): xin.append(cur)
         xout |= xmm_out_targets(ins)
+        rout |= regs_out_targets(ins)
+    open(out + ".rout", "w").write("".join(f"{a:x}\n" for a in sorted(rout)))
     open(out, "w").write("".join(f"{a:x}\n" for a in res))
     open(out + ".eax", "w").write("".join(f"{a:x}\n" for a in thru))
     open(out + ".xin", "w").write("".join(f"{a:x}\n" for a in xin))
     open(out + ".xout", "w").write("".join(f"{a:x}\n" for a in sorted(xout)))
     print(f"funciones que reciben registros de quien las llama: {len(res)}; que devuelven su eax: {len(thru)}; "
-          f"que reciben xmm0/xmm1: {len(xin)}; que devuelven xmm0: {len(xout)}")
+          f"que reciben xmm0/xmm1: {len(xin)}; que devuelven xmm0: {len(xout)}; que devuelven ecx/ebx: {len(rout)}")
 
 
 if __name__ == "__main__":

@@ -72,6 +72,22 @@ h2t *h2_self(void) {
 }
 
 /* Depuracion (X86C_LOGRET de x86c.py): argumentos y valor de vuelta de funciones concretas */
+/* ultimas 40 llamadas a funciones integradas (YYGML_CallLegacyFunction 0x5549FD0): se vuelcan con YYError */
+static char call_ring[40][200];
+static uint32_t call_k;
+static void rv_text(char *o, size_t n, uint32_t rv) {
+    uint32_t k = LD32(rv + 12) & 0xFFFFFFu;
+    if (k == 1 && LD32(rv) && LD32(LD32(rv))) {  /* STRING: RefString -> char* */
+        const char *c = P(LD32(LD32(rv))); size_t j = 0; o[j++] = 34;
+        for (; *c && j < n - 3 && j < 40; c++) o[j++] = (*c >= 32 && *c < 127) ? *c : '?';
+        o[j++] = 34; o[j] = 0;
+    } else if (k == 0 || k == 13) snprintf(o, n, "%g", LDD(rv));
+    else snprintf(o, n, "k%x:%08x", (unsigned)k, (unsigned)LD32(rv));
+}
+static void dump_calls(void) {
+    h2_log("ultimas llamadas a funciones integradas (la mas reciente al final):\n");
+    for (uint32_t k = call_k > 40 ? call_k - 40 : 0; k < call_k; k++) h2_log("  %s\n", call_ring[k % 40]);
+}
 static void log_str(const char *what, uint32_t p) {
     MEMORY_BASIC_INFORMATION mb;
     if (!p || !VirtualQuery(P(p), &mb, sizeof mb) || mb.State != MEM_COMMIT) return;
@@ -81,6 +97,25 @@ static void log_str(const char *what, uint32_t p) {
     h2_log("    %s: %s\n", what, txt);
 }
 void h2_logargs(uint32_t f, uint32_t esp, uint32_t ecx, uint32_t edx) {
+    if (f == 0x5549fd0u) {  /* CallLegacyFunction(self, other, result, argc, id, args**) */
+        uint32_t argc = LD32(esp + 16), id = LD32(esp + 20), args = LD32(esp + 24);
+        uint32_t tab = LD32(D(0x6063B90u)), ent = tab + id * 0x4Cu;  /* la tabla se reserva al arrancar: puntero */
+        char nm[40] = "?";
+        MEMORY_BASIC_INFORMATION mb;
+        if (tab && VirtualQuery(P(ent), &mb, sizeof mb) && mb.State == MEM_COMMIT) {
+            const char *c = P(ent); int j = 0;  /* nombre dentro de la entrada */
+            for (; j < 39 && c[j] >= 32 && c[j] < 127; j++) nm[j] = c[j];
+            nm[j] = 0; if (!j) { uint32_t q = LD32(ent); if (q && VirtualQuery(P(q), &mb, sizeof mb) && mb.State == MEM_COMMIT) {
+                c = P(q); for (j = 0; j < 39 && c[j] >= 32 && c[j] < 127; j++) nm[j] = c[j]; nm[j] = 0; } }
+        }
+        char *o = call_ring[call_k++ % 40]; int n = 0;
+        n += snprintf(o + n, 200 - n, "#%u %s(", (unsigned)id, nm);
+        for (uint32_t k = 0; k < argc && k < 3 && n < 180; k++) {
+            char t[64]; rv_text(t, sizeof t, LD32(args + 4 * k));
+            n += snprintf(o + n, 200 - n, "%s%s", k ? ", " : "", t);
+        }
+        snprintf(o + n, 200 - n, ")");
+    }
     if (f == 0x5578810u) {  /* funcion integrada (result, self, other, argc, args): vuelca los RValue */
         uint32_t argc = LD32(esp + 16), args = LD32(esp + 20);
         for (uint32_t k = 0; k < argc && k < 6; k++) {
@@ -90,6 +125,8 @@ void h2_logargs(uint32_t f, uint32_t esp, uint32_t ecx, uint32_t edx) {
         }
     }
     if (f == 0x5549940u) {  /* YYError(fmt, ...): el mensaje de error de GML */
+        dump_calls();
+        dump_trace();
         uint32_t fmt = LD32(esp + 4);
         log_str("YYError formato", fmt);
         if (fmt && strstr((const char *)P(fmt), "%s")) log_str("YYError argumento 1", LD32(esp + 8));

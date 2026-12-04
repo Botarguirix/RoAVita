@@ -25,7 +25,7 @@ extern X86_TLS uint32_t g_ftop, g_fsw;
 extern uint32_t g_delta;           /* imagen cargada en (direccion original + g_delta); ver imgload.c */
 extern X86_TLS uint32_t g_fs[16];  /* bloque fs: [0] cadena SEH, [6] el propio bloque, [12] PEB */
 extern X86_TLS uint32_t g_fpucw;   /* palabra de control x87 (redondeo de fistp); MSVC la deja en 0x27F */
-extern X86_TLS uint32_t g_r[10];  /* registros y flags que se pasan a una continuacion (X86C_CONT de x86c.py) */
+extern X86_TLS uint32_t g_r[11];  /* registros y flags que se pasan a una continuacion (X86C_CONT de x86c.py) */
 #define X86_PUT_REGS() (g_r[0] = eax, g_r[1] = ebx, g_r[2] = esi, g_r[3] = edi, g_r[4] = ebp, \
     g_r[5] = zf, g_r[6] = cf, g_r[7] = sf, g_r[8] = of, g_r[9] = pf)
 #define X86_GET_REGS() (eax = g_r[0], ebx = g_r[1], esi = g_r[2], edi = g_r[3], ebp = g_r[4], \

@@ -505,6 +505,7 @@ class Fn:
             n = int(A[0], 0) if A else 0
             fe = "g_ebp = ebp; " if self.start in FRAME_HELPERS else ""
             if self.start in XMM_OUT: fe += "g_xmm[0] = x0; "
+            if self.start in REGS_OUT: fe += "X86_PUT_REGS(); g_r[10] = ecx; "  # resto de __aulldvrm en ebx:ecx
             if self.start in LOGRET:  # depuracion: eax al volver
                 fe += (f"{{ extern void h2_logret(uint32_t, uint32_t, uint32_t); "
                        f"h2_logret(0x{self.start:x}u, 0x{addr:x}u, eax); }} ")
@@ -811,7 +812,7 @@ class Fn:
             return self.emit_chunked(body, live)
         out = [f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{",
                "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = 0;",
-               "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;" + ((" X86_GET_REGS();" if self.start in CONT or self.start in EBP_IN else " eax = g_r[0];" if self.start in EAX_THRU else "")),
+               "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;" + ((" X86_GET_REGS();" if self.start in CONT or self.start in EBP_IN or self.start in REGS_OUT else " eax = g_r[0];" if self.start in EAX_THRU else "")),
                "  X128 " + ", ".join(f"x{i} = {{{{0}}}}" for i in range(8)) + ";"
                + (" x0 = g_xmm[0]; x1 = g_xmm[1];" if self.start in XMM_IN else ""),
                f"  X86_TRACE(0x{self.start:x}u);"]
@@ -1047,7 +1048,7 @@ class Fn:
         out.append(f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{")
         out.append(f"  {S} s; memset(&s, 0, sizeof s); s.esp = esp; s.ecx = ecx; s.edx = edx;"
                    + (" s.eax = g_r[0]; s.ebx = g_r[1]; s.esi = g_r[2]; s.edi = g_r[3]; s.ebp = g_r[4];"
-                      " s.zf = g_r[5]; s.cf = g_r[6]; s.sf = g_r[7]; s.of = g_r[8]; s.pf = g_r[9];" if self.start in CONT or self.start in EBP_IN
+                      " s.zf = g_r[5]; s.cf = g_r[6]; s.sf = g_r[7]; s.of = g_r[8]; s.pf = g_r[9];" if self.start in CONT or self.start in EBP_IN or self.start in REGS_OUT
                       else " s.eax = g_r[0];" if self.start in EAX_THRU else "")
                    + (" s.x0 = g_xmm[0]; s.x1 = g_xmm[1];" if self.start in XMM_IN else ""))
         out.append(f"  X86_TRACE(0x{self.start:x}u);")
@@ -1087,9 +1088,9 @@ CONT = set()
 if os.environ.get("X86C_CONT"):
     CONT = {int(l, 16) for l in open(os.environ["X86C_CONT"]) if l.strip()}
 # xmm0/xmm1 entre funciones (ebp_in.py, .xin/.xout): helpers de MSVC con convenio propio
-XMM_IN, XMM_OUT = set(), set()
+XMM_IN, XMM_OUT, REGS_OUT = set(), set(), set()
 if os.environ.get("X86C_EBP_IN"):
-    for suf, st in ((".xin", XMM_IN), (".xout", XMM_OUT)):
+    for suf, st in ((".xin", XMM_IN), (".xout", XMM_OUT), (".rout", REGS_OUT)):
         if os.path.exists(os.environ["X86C_EBP_IN"] + suf):
             st |= {int(l, 16) for l in open(os.environ["X86C_EBP_IN"] + suf) if l.strip()}
 EAX_THRU = set()
@@ -1123,12 +1124,13 @@ class Gen:
                     f"edx = (uint32_t)(r >> 32); esp += RTN_POP_{tv:x}; }}")
         # la funcion lee registros de quien llama (ebp_in.py: ebp de un __finally, eax de _alloca...)
         # o es una continuacion: se le pasan todos en g_r
-        pe = "X86_PUT_REGS(); " if tv in EBP_IN or tv in CONT else "g_r[0] = eax; " if tv in EAX_THRU else ""
+        pe = "X86_PUT_REGS(); " if tv in EBP_IN or tv in CONT or tv in REGS_OUT else "g_r[0] = eax; " if tv in EAX_THRU else ""
         if tv in XMM_IN: pe += "g_xmm[0] = x0; g_xmm[1] = x1; "  # recibe el double en xmm0 (__dtol3)
         if tail:
             return f"{pe}g_esp = esp; return {name}(esp, ecx, edx);"
         fe = " ebp = g_ebp;" if tv in FRAME_HELPERS else ""  # la auxiliar monta el marco de quien llama
         if tv in XMM_OUT: fe += " x0 = g_xmm[0];"  # devuelve el double en xmm0 (__ltod3)
+        if tv in REGS_OUT: fe += " ebx = g_r[1]; esi = g_r[2]; edi = g_r[3]; ecx = g_r[10];"  # __aulldvrm
         return (f"{{ {pe}esp -= 4; uint64_t r = {name}(esp, ecx, edx); eax = (uint32_t)r; "
                 f"edx = (uint32_t)(r >> 32); esp = g_esp;{fe} }}")
 
