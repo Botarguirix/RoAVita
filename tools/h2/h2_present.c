@@ -10,6 +10,7 @@
 #include <dxgi.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 void h2_log(const char *fmt, ...);
 
@@ -65,14 +66,45 @@ static void dump(IDXGISwapChain *sc, LONG n) {
     ID3D11DeviceContext_Release(ctx); ID3D11Device_Release(dev); ID3D11Texture2D_Release(bb);
 }
 
+/* Teclas programadas (sin nadie delante): H2_KEYS="900:0D,1200:28,..." = fotograma:codigo virtual en
+   hexadecimal. En ese fotograma se manda WM_KEYDOWN a la ventana de la swap chain y 6 despues WM_KEYUP.
+   H2_DUMP=n: guardar un fotograma cada n (por defecto la lista fija de abajo). */
+static struct { LONG f; UINT vk; } keys[256];
+static int nkeys, dump_every;
+static void keys_init(void) {
+    const char *e = getenv("H2_KEYS");
+    while (e && *e && nkeys < 256) {
+        long f; unsigned vk; int used;
+        if (sscanf(e, "%ld:%x%n", &f, &vk, &used) != 2) break;
+        keys[nkeys].f = f; keys[nkeys].vk = vk; nkeys++;
+        e += used; if (*e == ',') e++;
+    }
+    if (getenv("H2_DUMP")) dump_every = atoi(getenv("H2_DUMP"));
+    h2_log("present: %d teclas programadas, volcado cada %d\n", nkeys, dump_every);
+}
+static void keys_frame(IDXGISwapChain *sc, LONG n) {
+    for (int i = 0; i < nkeys; i++) {
+        int down = keys[i].f == n, up = keys[i].f + 6 == n;
+        if (!down && !up) continue;
+        DXGI_SWAP_CHAIN_DESC d; IDXGISwapChain_GetDesc(sc, &d);
+        UINT vsc = MapVirtualKeyA(keys[i].vk, MAPVK_VK_TO_VSC);
+        LPARAM lp = 1 | (vsc << 16) | (up ? (3u << 30) : 0);
+        PostMessageA(d.OutputWindow, up ? WM_KEYUP : WM_KEYDOWN, keys[i].vk, lp);
+        h2_log("present %ld: tecla %02x %s\n", n, keys[i].vk, up ? "suelta" : "pulsada");
+    }
+}
+
 static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UINT flags) {
     LONG n = InterlockedIncrement(&nframes);
     if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas\n", n);
-    if (n == 30 || n == 120 || n == 300 || n == 600 || (n % 900 == 0 && n <= 9000)) dump(sc, n);
+    keys_frame(sc, n);
+    if (dump_every ? n % dump_every == 0 :
+        (n == 30 || n == 120 || n == 300 || n == 600 || (n % 900 == 0 && n <= 9000))) dump(sc, n);
     return real_present(sc, sync, flags);
 }
 
 void h2_present_init(void) {
+    keys_init();
     GetCurrentDirectoryA(MAX_PATH, frames_dir);
     strcat(frames_dir, "\\frames");
     CreateDirectoryA(frames_dir, NULL);
