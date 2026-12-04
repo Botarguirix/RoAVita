@@ -20,6 +20,10 @@ LINE = re.compile(r"^\s*([0-9a-f]+):\t")
 JT = re.compile(r"^\s*([0-9a-f]+):\tjmp\s+DWORD PTR \[(e[a-z]{2})\*4\+0x([0-9a-f]+)\]")
 CALL = re.compile(r"^\s*([0-9a-f]+):\tcall\s+0x([0-9a-f]+)\s*$")
 BR = re.compile(r"^\s*[0-9a-f]+:\t(?:call|j[a-z]+)\s+0x([0-9a-f]+)\s*$")
+# punteros a codigo como constante (funciones integradas que se registran, retrollamadas):
+# `push 0x55607a0`, `mov reg, 0x...`, `mov DWORD PTR [...], 0x...`; no direcciones de memoria
+IMM = re.compile(r"^\s*[0-9a-f]+:\t(?:push\s+|mov\s+(?:e[a-z]{2}|DWORD PTR \[[^\]]*\]),)0x([0-9a-f]+)\s*$")
+MOVZX = re.compile(r"\tmovzx\s+(e[a-z]{2}),\s*BYTE PTR \[e[a-z]{2}\+0x([0-9a-f]+)\]")
 WIN = 0x600
 
 
@@ -36,7 +40,7 @@ def main():
             if TEXT_LO <= a < TEXT_HI: starts[a - TEXT_LO] = 1
         mc = CALL.match(line)
         if mc: calls.add(int(mc.group(2), 16))
-        mb = BR.match(line)
+        mb = BR.match(line) or IMM.match(line)
         if mb: t_ = int(mb.group(1), 16); targets[t_] = targets.get(t_, 0) + 1
         mj = JT.match(line)
         if mj:
@@ -46,15 +50,23 @@ def main():
                 for h in reversed(hist):
                     mm = re.search(rf"\t(cmp|and)\s+{reg},\s*(0x[0-9a-f]+|\d+)\s*$", h)
                     if mm: cnt = int(mm.group(2), 0) + 1; break
-                if cnt and cnt <= 256: tables[t] = cnt
+                # switch con tabla de indices de un byte (movzx reg, [reg+T2]; jmp [reg*4+T]): el
+                # limite cuenta los bytes de T2, y el codigo que sigue empieza detras de T2
+                t2 = None
+                for h in reversed(hist):
+                    mz = MOVZX.search(h)
+                    if mz and mz.group(1) == reg: t2 = int(mz.group(2), 16); break
+                if cnt and cnt <= 256: tables[t] = (cnt, t2)
         hist.append(line.rstrip("\n"))
         if len(hist) > 5: hist.pop(0)
     # tramos: clave = donde empieza lo que se sustituye; valor = desde donde se desensambla de nuevo
     # solo donde objdump de verdad se desincronizo: si la primera instruccion tras la tabla ya
     # empieza donde debe, el tramo esta bien (reescribirlo estropeaba codigo bueno: tablas mal
     # detectadas o con tamano erroneo hacian decodificar desalineado)
-    spans = {t: t + 4 * c for t, c in tables.items()
-             if TEXT_LO <= t + 4 * c < TEXT_HI and not starts[t + 4 * c - TEXT_LO]}
+    def resume(t, c, t2):
+        return t2 + c if t2 is not None and t < t2 < t + 0x1000 else t + 4 * c
+    spans = {t: resume(t, c, t2) for t, (c, t2) in tables.items()
+             if TEXT_LO <= resume(t, c, t2) < TEXT_HI and not starts[resume(t, c, t2) - TEXT_LO]}
     nbad = 0
     for c in calls:
         if not (TEXT_LO <= c < TEXT_HI) or starts[c - TEXT_LO]: continue
@@ -86,7 +98,7 @@ def main():
         # mal decodificados traen saltos falsos (ja 0x...) que no hay que proteger
         inner = {}
         for a, l in old[k]:
-            mb = BR.match(l) if a < end else None
+            mb = (BR.match(l) or IMM.match(l)) if a < end else None
             if mb: t_ = int(mb.group(1), 16); inner[t_] = inner.get(t_, 0) + 1
         real = {t_ for t_, c_ in targets.items() if c_ > inner.get(t_, 0)}
         before = {a for a, _ in old[k] if a < end and a in real}
