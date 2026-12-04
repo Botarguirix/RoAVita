@@ -1,6 +1,6 @@
 # Rivals of Aether PSVITA — Roadmap
 
-Actualizado: 2026-12-03 (el juego entero enlaza y la Vita .42 lo carga; runtime nativo fases 1–4; arnés en PC (H2) arrancando: pasa la inicialización de la CRT)
+Actualizado: 2026-12-04 (el juego entero enlaza y la Vita .42 lo carga; runtime nativo fases 1–4; en el arnés de PC (H2) el juego traducido arranca, carga `data.win`, ejecuta GML y llega a la primera sala; repositorio en GitHub)
 
 Leyenda: ✅ verificado EN LA VITA · 🖥️ solo probado en PC · ⬜ pendiente · 🔶 en curso o a medias · ⚠️ estimación sin confirmar
 
@@ -11,7 +11,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | # | Alcanzable | Cómo se demuestra | Estado |
 |---|---|---|---|
 | H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | ✅ (todo traducido, compilado y enlazado: 92,65 MiB de código, 0 símbolos sin resolver; **la Vita .42 carga el módulo** y `dispatch()` responde, 03-12) |
-| H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | ⬜ |
+| H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | 🔶 (04-12: arranca, crea la ventana D3D11, carga `data.win`, ejecuta GML y llega a la primera sala; aún no muestra el título) |
 | H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ⬜ |
 | H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ⬜ |
 | H5 | **Combate 1 contra 1 a 60 fps** (Zetterburn contra Orcane) | ms de lógica y de dibujo por paso, carga por núcleo, GIF | ⬜ |
@@ -23,17 +23,17 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 **Puerta de decisión tras H2 y H5:** si la lógica de un combate 1 contra 1 no baja de ~12 ms por paso en la Vita a 500 MHz, se replantea antes de seguir (ver «Riesgos»).
 
-## Qué falta (resumen, 03-12)
+## Qué falta (resumen, 04-12)
 
 ### A. En curso (Claude), en este orden
 
 | Punto | Qué falta |
 |---|---|
-| 1.6 Coma flotante | 🔶 Limpiar FZ por hilo en el port; `__dtol3`/`__ltod3` con `xmm0` (NaN ya probado: solo cambia el signo del NaN generado) |
+| 1.6 Coma flotante | 🔶 Limpiar FZ por hilo en el port (`xmm0` de `__dtol3`/`__ltod3` ya hecho en H2; NaN ya probado: solo cambia el signo del NaN generado) |
 | 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
 | 9.3 Runtime nativo | 🔶 Fases 3 (arrays) y 4 (operadores, `YYCreateString`) hechas 🖥️. Siguen: variables integradas (necesitan 9.2: `CInstance`), concatenación de strings, `CallLegacyFunction` |
 | 9.2 ABI | 🔶 `CInstance`, `with`, tabla de funciones integradas |
-| 2.1–2.2 Arnés en PC (H2) | 🔶 04-12: el juego traducido **inicializa Steam, crea su ventana y el dispositivo Direct3D 11, carga `data.win` y ejecuta GML** (evento Create del primer objeto). Después, ya resuelto: `xmm0` a `__dtol3`, `fnstenv`/`fldenv` y los `double` que devuelven las funciones nativas en el st(0) real (extensión de Steam). **Llega a desempaquetar todas las texturas** y a la primera sala; ahora para en un error de GML del objeto `NetworkManager` (convierte en número una cadena con dígitos desplazados 0x5B: falta encontrar qué instrucción traduce mal). Después: pantalla de título y huellas iguales al original |
+| 2.1–2.2 Arnés en PC (H2) | 🔶 04-12: el juego traducido **inicializa Steam, crea su ventana y el dispositivo Direct3D 11, carga `data.win` y ejecuta GML** (evento Create del primer objeto). Después, ya resuelto: `xmm0` a `__dtol3`, `fnstenv`/`fldenv` y los `double` que devuelven las funciones nativas en el st(0) real (extensión de Steam). **Llega a desempaquetar todas las texturas** y a la primera sala. Paraba en un error de GML del objeto `NetworkManager`: `string(300)` daba basura porque `__aulldvrm` (división de 64 bits de la CRT) devuelve el resto en `ebx:ecx` y el traductor lo perdía. Arreglado (las 199 funciones cuyo `ecx` lee quien llama devuelven también `ebx/ecx/esi/edi`); **comprobación en marcha**. Después: pantalla de título y huellas iguales al original |
 
 ### B. Lo puede comprobar Claude en la Vita (.42; agente: capturas, entradas, archivos)
 
@@ -81,6 +81,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 0.5 Overclock a 500/222 | ⬜ lo hace el usuario |
 | 0.6 `libshacccg.suprx` (necesaria para vitaGL) | ⬜ comprobar en `ur0:data/` |
 | 0.7 Conexión del agente con la .42 en la PC de casa | ✅ emparejada el 03-12 (`~/wsl-agent-rivals42.sh`, config `~/vita-agent-config-rivals42`). PCH-1101, firmware real 3.65, 46 GB libres; plugins DMR, PSVshell, kubridge, CapUnlocker, NoNpDrm, reVita |
+| 0.8 Repositorio | 🖥️ público en https://github.com/Botarguirix/RoAVita desde el 04-12 (solo herramientas y documentos) |
 
 ---
 
@@ -90,10 +91,10 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 |---|---|---|---|
 | 1.1 | Traducir las instrucciones del código YYC | 🖥️ | 483 124 instrucciones (Zetterburn completo, `state_update`, `hurtbox_collision`): **0 sin traducir** |
 | 1.2 | Trocear funciones gigantes | 🖥️ | Causa: las tablas de `switch` contiguas se leían juntas (2700 casos en vez de 14). Arreglado con el `cmp reg, N` previo, más cortes por coste cada ~4000 instrucciones. `state_update`: 598 KiB → 725 KB de ARM (×1,21), ~1 min con 8 procesos. Lote de prueba (1,86 MiB): ×1,20, 398 s. Ver TRADUCTOR.md |
-| 1.3 | Desensamblar el `.exe` entero (81 MiB de código) | 🖥️ | 22,3 M instrucciones en 16 s (WSL). Traducidos GML y runtime: 27 885 funciones, 16,55 M instrucciones, **0,013 % sin traducir** (todo en la CRT/bibliotecas), 0 errores, 1,2 GB de C. Ver TRADUCTOR.md |
+| 1.3 | Desensamblar el `.exe` entero (81 MiB de código) | 🖥️ | 22,3 M instrucciones en 16 s (WSL). Traducidos GML y runtime: 28 136 funciones (04-12, con las alcanzables solo por salto), 16,56 M instrucciones, **0,006 % sin traducir** (todo en la CRT/bibliotecas), 0 errores, 1,2 GB de C. Ver TRADUCTOR.md |
 | 1.4 | Delimitar también las funciones del runtime (no tienen nombre `gml_`) | 🖥️ | `tools/funcs.py`: 6779 GML (60,6 MiB), 21 106 runtime y bibliotecas (2,7 MiB), 474 914 funclets de excepción (20,4 MiB). Las tablas de `switch` están en `.rdata`. Quedan 287 saltos a mitad de otra función (CRT) |
 | 1.5 | Tabla de `dispatch()` para llamadas indirectas y vtables | ✅ | `tools/dispatch.py` (03-12): 27 885 funciones con índice por página, 247 importaciones con stubs débiles, externas. El juego entero enlaza (92,65 MiB, 4444 veneers) y **la Vita .42 lo carga** (94 594 KiB de código); con él cargado quedan ~127 MiB de heap y 31 MiB de bloques (≈250 MiB en total: DMR no está activo). Ver TRADUCTOR.md |
-| 1.6 | Coma flotante igual que en x86 | 🔶 | En la .41 y la .42 ✅: el FPSCR arranca en `0x03000000` (FZ=1, DN=1). Limpiando FZ, traducido y nativo coinciden con el x86 en 2832 de 2834 casos. **Hacer en el port: limpiar FZ al arrancar cada hilo de lógica.** ⚠️ Diferencia conocida: el NaN que genera una operación inválida (`inf × 0`) es negativo en x86 y positivo en ARM (RUNTIME_NATIVO §9). Falta: `__dtol3`/`__ltod3` con `xmm0` |
+| 1.6 | Coma flotante igual que en x86 | 🔶 | En la .41 y la .42 ✅: el FPSCR arranca en `0x03000000` (FZ=1, DN=1). Limpiando FZ, traducido y nativo coinciden con el x86 en 2832 de 2834 casos. **Hacer en el port: limpiar FZ al arrancar cada hilo de lógica.** ⚠️ Diferencia conocida: el NaN que genera una operación inválida (`inf × 0`) es negativo en x86 y positivo en ARM (RUNTIME_NATIVO §9). `__dtol3`/`__ltod3` con `xmm0`: hecho 🖥️ (04-12, en H2) |
 | 1.7 | Excepciones C++ y SEH (`fs:0`) | ⬜ | 474 914 funclets de desenrollado (20,4 MiB, la cuarta parte del código): no se traducen mientras el juego no lance excepciones en partida normal. Hay que comprobarlo |
 | 1.8 | Compilar todo para ARM: tamaño y tiempo | 🖥️ | **Completa (03-12): 4479 archivos, 0 fallos, 92,25 MiB de ARM** (×1,46), 2 h 5 min de pared con 4 procesos (8,3 h de CPU). `tools/build_all.sh`. Ver TRADUCTOR.md |
 | 1.9 | Optimizaciones del traductor | 🔶 | 🖥️ **Flags solo donde se leen** (03-12): C −20 %, compilación −11 %, ARM −0,9 %; banco del runtime igual al x86 (1640/1640). Faltan: eliminar las escrituras del número de línea (`[esi+0x280]`), registros en locales entre trozos. **`-O1`** (03-12, medido en la .42): compila en la mitad, da un 6 % menos de código y no es más lento (traducida −1,7 %, nativa −12 % frente a `-O2`): pasa a ser la opción por defecto |
@@ -102,7 +103,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
-| 2.1 | Compilar el C traducido como programa Windows de 32 bits enlazado con las DLL reales | 🔶 | 03-12: `tools/h2/` (MSYS2 i686, `gen.sh` + `build.sh` incrementales; 22 min en limpio, 2–4 min por arreglo). Imagen reubicada con su `.reloc` (`tools/imgload.c`, también para la Vita), puentes a las 247 importaciones reales, saltos de entrada para las retrollamadas, estado por hilo, rastro de depuración. **Arranca y pasa la inicialización de la CRT** (cookie, CPU, heap, FLS, línea de comandos, página de códigos: ~130 llamadas a Windows). Ahora para en un `__fastfail` por la cookie /GS de alguna función. Arreglos del traductor por el camino: punto de entrada, funciones solo alcanzables por salto (+228, externas 290 → ~100), `ebp` de las auxiliares de prólogo y de los bloques `__finally`, continuaciones con todos los registros, `cpuid`, `xchg`, `lock`, `bt` con memoria |
+| 2.1 | Compilar el C traducido como programa Windows de 32 bits enlazado con las DLL reales | 🔶 | 03-12: `tools/h2/` (MSYS2 i686, `gen.sh` + `build.sh` incrementales; 22 min en limpio, 2–4 min por arreglo). Imagen reubicada con su `.reloc` (`tools/imgload.c`, también para la Vita), puentes a las 247 importaciones reales, saltos de entrada para las retrollamadas, estado por hilo, rastro de depuración. **Arranca y pasa la inicialización de la CRT** (cookie, CPU, heap, FLS, línea de comandos, página de códigos: ~130 llamadas a Windows). 04-12: pasa Steam, ventana, Direct3D 11, `data.win`, GML y texturas (ver A). Diagnóstico en `h2_log.txt`: rastro, últimas importaciones, consola de GameMaker (`WriteFile`), errores `YYError` y últimas funciones integradas llamadas con sus argumentos. Arreglos del traductor por el camino: punto de entrada, funciones solo alcanzables por salto (+228, externas 290 → ~100), `ebp` de las auxiliares de prólogo y de los bloques `__finally`, continuaciones con todos los registros, `cpuid`, `xchg`, `lock`, `bt` con memoria; cookie /GS (funciones que devuelven el `eax` de quien llama), tablas de `switch` dentro de `.text` y desincronías del desensamblado, colas compartidas y caídas a la función siguiente, pila x87 completa de 8 registros, `xmm0` de entrada y salida (`__dtol3`/`__ltod3`), `st(0)` real devuelto por las DLL, sondas de pila, resto de `__aulldvrm` en `ebx:ecx` |
 | 2.2 | Huellas de estado (posiciones, daño, estado de cada jugador por paso) original frente a traducido | ⬜ | Como en Valdis: idénticas tras cada cambio |
 | 2.3 | Coste del original en PC por paso de combate | 🖥️ | Demo de 4 jugadores: hilo principal 2,0–3,4 ms/frame (media ~2,5) en un i7-4770 |
 | 2.4 | Proporción Vita/PC con el mismo código traducido | 🔶 | Funciones matemáticas: ~14–20× a 500 MHz ⚠️. Falta medirlo con código del runtime de GameMaker (que persigue punteros) |
