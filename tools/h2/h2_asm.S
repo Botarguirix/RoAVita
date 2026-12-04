@@ -70,19 +70,28 @@ _h2_enter:
         mov     ebx, eax
         mov     esp, [ebx]              /* a S2, por debajo de donde la dejo el nivel de fuera */
         and     esp, -16
-        sub     esp, 12
+        /* los registros guardados en S1 quedan POR DEBAJO del esp emulado: la funcion traducida
+           monta ahi su marco y los pisa (un bufer local con "Received stats..." acabo en eip).
+           Se copian a S2 antes de llamar, junto con la direccion de vuelta. */
+        push    dword ptr [ebp+24]      /* ebp */
+        push    dword ptr [ebp+20]      /* ebx */
+        push    dword ptr [ebp+16]      /* esi */
+        push    dword ptr [ebp+12]      /* edi */
+        push    dword ptr [ebp+28]      /* direccion de vuelta del que llamo */
+        sub     esp, 8
         lea     eax, [ebp+28]
         push    dword ptr [ebp+4]       /* edx */
         push    dword ptr [ebp+8]       /* ecx */
         push    eax                     /* esp emulado */
         push    dword ptr [ebp]         /* salto+5 */
         call    _h2_enter_c             /* eax:edx = resultado; t->esp_out = esp emulado tras ret N */
+        add     esp, 24
         mov     ecx, [ebx+4]
-        mov     esi, [ebp+28]           /* direccion de vuelta del que llamo */
+        pop     esi                     /* direccion de vuelta */
         mov     [ecx-4], esi            /* justo por debajo del esp final: zona ya liberada (argumentos) */
-        mov     esi, [ebp+16]
-        mov     edi, [ebp+12]
-        mov     ebx, [ebp+20]
+        pop     edi
+        pop     esi
+        pop     ebx
+        pop     ebp
         lea     esp, [ecx-4]
-        mov     ebp, [ebp+24]
         ret
