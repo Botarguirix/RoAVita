@@ -723,6 +723,13 @@ class Fn:
                         f"for (int i = 0; i < 16; i++) d8[i] = d8[i] == s8[i] ? 0xff : 0; }}")
             return (f"{{ X128 s = {s}; uint16_t *d16 = (uint16_t *)&{dx}, *s16 = (uint16_t *)&s; "
                     f"for (int i = 0; i < 8; i++) d16[i] = d16[i] == s16[i] ? 0xffff : 0; }}")
+        if op in ("pcmpgtb", "pcmpgtw", "pcmpgtd") and len(A) == 2 and A[0].startswith("xmm"):
+            # comparacion con signo elemento a elemento: todo unos si destino > origen
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0])
+            t, n, lane, ones = {"pcmpgtb": ("int8_t", 16, "b", "0xff"), "pcmpgtw": ("int16_t", 8, "w", "0xffff"),
+                                "pcmpgtd": ("int32_t", 4, "u", "0xffffffffu")}[op]
+            return (f"{{ X128 s = {s}; for (int i = 0; i < {n}; i++) "
+                    f"{dx}.{lane}[i] = ({t}){dx}.{lane}[i] > ({t})s.{lane}[i] ? {ones} : 0; }}")
         if op == "pmovmskb" and len(A) == 2 and A[0] in R32 and A[1].startswith("xmm"):
             x = self.x(A[1])
             return (f"{{ const uint8_t *b8 = (const uint8_t *)&{x}; uint32_t m = 0; "
