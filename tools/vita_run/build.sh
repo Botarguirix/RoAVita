@@ -15,10 +15,14 @@ arm-vita-eabi-gcc $CF -w -c "$W/dispatch.c" -o "$W/dispatch.o"
 arm-vita-eabi-gcc $CF -w -c "$REPO/tools/rt_native.c" -o "$W/rt_native.o"
 arm-vita-eabi-gcc $CF -Wall -c "$REPO/tools/imgload.c" -o "$W/imgload.o"
 arm-vita-eabi-gcc $CF -Wall -c "$REPO/tools/vita_run/main.c" -o "$W/main.o"
+IMPS=""  # capa nativa: tools/vita_run/imports_*.c sustituyen a los stubs debiles de dispatch.c
+for f in "$REPO"/tools/vita_run/imports_*.c; do
+  b=$(basename "$f" .c); arm-vita-eabi-gcc $CF -Wall -c "$f" -o "$W/$b.o"; IMPS="$IMPS $W/$b.o"
+done
 ls "$C"/*.c | sed "s#^$C/#$O/#; s#\.c\$#.o#" > "$W/objs.txt"
 n=$(wc -l < "$W/objs.txt"); m=$(xargs ls 2>/dev/null < "$W/objs.txt" | wc -l)
 [ "$n" = "$m" ] || { echo "faltan .o: $m de $n (tools/build_all.sh sin terminar?)"; exit 1; }
-arm-vita-eabi-gcc -Wl,-q -o "$W/rivals.elf" "$W/main.o" "$W/imgload.o" "$W/rt_native.o" "$W/dispatch.o" @"$W/objs.txt" \
+arm-vita-eabi-gcc -Wl,-q -o "$W/rivals.elf" "$W/main.o" $IMPS "$W/imgload.o" "$W/rt_native.o" "$W/dispatch.o" @"$W/objs.txt" \
     -lSceLibKernel_stub -lSceKernelThreadMgr_stub -lSceSysmem_stub -lSceIofilemgr_stub -lm 2>&1 | grep -v "^$" | head -20
 arm-vita-eabi-size "$W/rivals.elf" | tail -1
 vita-elf-create "$W/rivals.elf" "$W/rivals.velf" > "$W/velf.log"

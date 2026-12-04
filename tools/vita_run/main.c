@@ -27,7 +27,8 @@ double g_fpr[8];
 uint32_t g_ftop, g_fsw;
 
 static FILE *logf;
-uint8_t *vr_pool_lo, *vr_pool_hi;  /* hueco de .text de la imagen: heap del juego (capa nativa) */
+uint8_t *vr_pool_lo, *vr_pool_hi;  
+uint32_t vr_img_base;             /* GetModuleHandle(NULL) */  /* hueco de .text de la imagen: heap del juego (capa nativa) */
 void vr_log(const char *fmt, ...) {
     va_list a; va_start(a, fmt);
     vfprintf(logf, fmt, a);
@@ -109,6 +110,7 @@ static int game_thread(SceSize args, void *argp) {
     vr_log("imagen en %p (g_delta %08x), %u reubicaciones, .text %08x-%08x\n", (void *)img.base,
            (unsigned)g_delta, (unsigned)img.nrelocs, (unsigned)img.text_lo, (unsigned)img.text_hi);
     mem_report("con la imagen cargada");
+    vr_img_base = (uint32_t)(uintptr_t)img.base;
     /* hueco de .text: memoria ya reservada que el juego no usa; la capa nativa la dara como heap
        (HeapAlloc/malloc del juego) */
     vr_pool_lo = img.base + (img.text_lo - img.base0);
