@@ -3,7 +3,7 @@
 Hablar en español. Estado y tareas: `docs/ROADMAP.md` (leerlo primero). Cifras: `docs/VIABILIDAD.md`. Traductor: `docs/TRADUCTOR.md`.
 
 ## Separación entre proyectos
-- Este proyecto vive **solo** en esta carpeta del repo: `D:\Proyectos\GameMaker\RivalsVita` en la PC de trabajo y `C:\Users\ikari\Documents\RoAVita\RivalsVita` en la de casa. El repo no tiene remoto: se pasa entre PCs con `git bundle`. No modificar ValdisStoryVita, MomodoraVita ni otros proyectos: de ellos solo se leen documentos y experiencias.
+- Este proyecto vive **solo** en esta carpeta del repo: `D:\Proyectos\GameMaker\RivalsVita` en la PC de trabajo y `C:\Users\ikari\Documents\RoAVita\RivalsVita` en la de casa. Remoto (desde el 04-12-2026): **https://github.com/Botarguirix/RoAVita**, público por decisión del usuario (rama `main`; en local `master` sigue a `origin/main`). Solo herramientas y documentos: nada del juego ni el C traducido (`work/` está ignorado). No modificar ValdisStoryVita, MomodoraVita ni otros proyectos: de ellos solo se leen documentos y experiencias.
 - Lo común entre proyectos va a `_VitaComun` (`D:\Proyectos\_VitaComun` en el trabajo; en casa hay una copia de solo lectura de las guías en `C:\Users\ikari\Documents\RoAVita\_VitaComun`), con las guías en `conocimiento\00_INDICE.md`, **solo añadiendo**: no cambiar lo que escribieron otros proyectos.
 - `work/` no viaja con el repo: se regenera con los comandos de `docs/TRADUCTOR.md` § Regenerar work/.
 - Herramientas propias en `tools/` (UndertaleModTool CLI copiado en `tools/utmt_cli/`, ignorado por git).
