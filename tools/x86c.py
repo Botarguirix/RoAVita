@@ -641,6 +641,15 @@ class Fn:
             s = self.xrd128(A[1], addr, nxt)
             return (f"{{ X128 s = {s}, d = {d0}; {d0}.u[0] = d.u[0]; {d0}.u[1] = s.u[0]; "
                     f"{d0}.u[2] = d.u[1]; {d0}.u[3] = s.u[1]; }}")
+        m_up = re.match(r"^punpck([lh])(bw|wd|dq|qdq)$", op)
+        if m_up and op not in ("punpckldq", "punpcklqdq") and A[0].startswith("xmm"):
+            # intercala los elementos de la mitad baja (l) o alta (h) de destino y origen
+            s = self.xrd128(A[1], addr, nxt)
+            lane, n = {"bw": ("b", 16), "wd": ("w", 8), "dq": ("u", 4), "qdq": ("q", 2)}[m_up.group(2)]
+            o = 0 if m_up.group(1) == "l" else n // 2
+            return (f"{{ X128 s = {s}, d = {d0}; " + " ".join(
+                f"{d0}.{lane}[{2 * i}] = d.{lane}[{o + i}]; {d0}.{lane}[{2 * i + 1}] = s.{lane}[{o + i}];"
+                for i in range(n // 2)) + " }")
         if op == "punpcklqdq":
             s = self.xrd128(A[1], addr, nxt)
             return f"{{ X128 s = {s}; {d0}.q[1] = s.q[0]; }}"

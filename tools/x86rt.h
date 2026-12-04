@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 
-typedef union { double d[2]; float f[4]; uint32_t u[4]; uint64_t q[2]; } X128;
+typedef union { double d[2]; float f[4]; uint32_t u[4]; uint64_t q[2]; uint16_t w[8]; uint8_t b[16]; } X128;
 typedef uint64_t (*xfn)(uint32_t, uint32_t, uint32_t);
 
 /* X86_TLS: vacio por defecto; el arnes de PC (tools/h2) compila con -DX86_TLS=__thread porque el
