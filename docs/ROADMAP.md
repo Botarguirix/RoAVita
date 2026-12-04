@@ -33,7 +33,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
 | 9.3 Runtime nativo | 🔶 Fases 3 (arrays) y 4 (operadores, `YYCreateString`) hechas 🖥️. Siguen: variables integradas (necesitan 9.2: `CInstance`), concatenación de strings, `CallLegacyFunction` |
 | 9.2 ABI | 🔶 `CInstance`, `with`, tabla de funciones integradas |
-| 2.1–2.2 Arnés en PC (H2) | 🔶 04-12: el juego traducido **inicializa Steam, crea su ventana y el dispositivo Direct3D 11, carga `data.win` y ejecuta GML** (evento Create del primer objeto). Ahora: el paso de `xmm0` a `__dtol3` (daba alineación 0 en `buffer_create`). Después: pantalla de título y huellas iguales al original |
+| 2.1–2.2 Arnés en PC (H2) | 🔶 04-12: el juego traducido **inicializa Steam, crea su ventana y el dispositivo Direct3D 11, carga `data.win` y ejecuta GML** (evento Create del primer objeto). Después, ya resuelto: `xmm0` a `__dtol3`, `fnstenv`/`fldenv` y los `double` que devuelven las funciones nativas en el st(0) real (extensión de Steam). **Llega a desempaquetar todas las texturas** y a la primera sala; ahora para en un error de GML del objeto `NetworkManager` (convierte en número una cadena con dígitos desplazados 0x5B: falta encontrar qué instrucción traduce mal). Después: pantalla de título y huellas iguales al original |
 
 ### B. Lo puede comprobar Claude en la Vita (.42; agente: capturas, entradas, archivos)
 

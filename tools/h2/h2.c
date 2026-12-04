@@ -27,7 +27,7 @@ static void dump_trace(void) {
     h2_log("\n");
 }
 
-typedef struct { uint32_t s2_top, esp_out; uint8_t *s2; } h2t;
+typedef struct { uint32_t s2_top, esp_out; double fpret; uint32_t has_fp, tmp_eax; uint8_t *s2; } h2t;  /* desplazamientos usados en h2_asm.S */
 uint64_t h2_call_real(h2t *t, uint32_t emu_esp, uint32_t ecx, uint32_t edx, void *fn);
 void h2_enter(void);
 void imp_init(void);
@@ -93,6 +93,9 @@ void h2_logargs(uint32_t f, uint32_t esp, uint32_t ecx, uint32_t edx) {
         uint32_t fmt = LD32(esp + 4);
         log_str("YYError formato", fmt);
         if (fmt && strstr((const char *)P(fmt), "%s")) log_str("YYError argumento 1", LD32(esp + 8));
+        uint32_t a1 = LD32(esp + 8);
+        if (a1) { h2_log("    bytes del argumento 1 (%08x):", (unsigned)a1);
+                  for (int k = 0; k < 24; k++) h2_log(" %02x", (unsigned)LD8(a1 + k)); h2_log("\n"); }
     }
     h2_log("  > %x(%x, %x, %x, %x) ecx=%x edx=%x\n", (unsigned)f, (unsigned)LD32(esp + 4), (unsigned)LD32(esp + 8),
            (unsigned)LD32(esp + 12), (unsigned)LD32(esp + 16), (unsigned)ecx, (unsigned)edx);
@@ -136,6 +139,7 @@ uint64_t h2_real(uint32_t esp, uint32_t ecx, uint32_t edx, void **slot, const ch
     h2t *t = h2_self();
     uint64_t r = h2_call_real(t, esp, ecx, edx, *slot);
     g_esp = t->esp_out;
+    if (t->has_fp) FPUSH(t->fpret);  /* devolvio un double en el st(0) real */
     return r;
 }
 
@@ -271,6 +275,7 @@ uint64_t dispatch_miss(uint32_t esp, uint32_t ecx, uint32_t edx) {
         h2t *t = h2_self();
         uint64_t r = h2_call_real(t, esp, ecx, edx, (void *)(uintptr_t)a);
         g_esp = t->esp_out;
+        if (t->has_fp) FPUSH(t->fpret);  /* devolvio un double en el st(0) real */
         return r;
     }
     h2_log("dispatch: direccion desconocida %08x (sin reubicar: %08x)\n", (unsigned)g_dispatch_miss, (unsigned)(g_dispatch_miss - g_delta));

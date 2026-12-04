@@ -3,7 +3,7 @@
      S1 = la pila real del hilo (la que conoce Windows): es la PILA EMULADA del juego (esp traducido).
           Las APIs reales corren sobre ella, asi que ven argumentos y direccion de vuelta donde esperan.
      S2 = pila aparte para el codigo C (traducido y del arnes), en h2t.s2_top.
-   h2t (por hilo): +0 s2_top (posicion libre de S2), +4 esp_out (esp emulado al volver). */
+   h2t (por hilo): +0 s2_top, +4 esp_out (esp emulado al volver), +8 fpret (double devuelto en st0), +16 has_fp, +20 eax guardado. */
         .intel_syntax noprefix
         .text
 
@@ -28,6 +28,20 @@ _h2_call_real:
         mov     dword ptr [esp], offset 1f
         jmp     esi
 1:      mov     [ebx+4], esp            /* esp emulado tras la vuelta */
+        /* si fn devolvio un double, esta en el st(0) REAL del x87 (funciones de extension de
+           GameMaker, por ejemplo): se saca a t->fpret y el C lo mete en la pila x87 emulada.
+           Con la pila real vacia (fxam: C3=1, C0=1) no devolvio double. */
+        mov     [ebx+20], eax           /* fnstsw pisa ax */
+        fxam
+        fnstsw  ax
+        and     ax, 0x4500
+        cmp     ax, 0x4100
+        je      2f
+        fstp    qword ptr [ebx+8]
+        mov     dword ptr [ebx+16], 1
+        jmp     3f
+2:      mov     dword ptr [ebx+16], 0
+3:      mov     eax, [ebx+20]
         mov     esp, [ebx]              /* a S2 */
         pop     dword ptr [ebx]
         pop     edi

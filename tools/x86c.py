@@ -279,6 +279,14 @@ class Fn:
             sw = "((g_fsw & ~0x3800u) | (g_ftop << 11))"
             if A and A[0] == "ax": return f"eax = (eax & 0xffff0000u) | {sw};"
             return f"ST16({self.ea(A[0], addr, nxt)}, {sw});"
+        if op in ("fnstenv", "fstenv"):  # entorno de 28 bytes: control, estado, etiquetas (todas vacias)
+            e = self.ea(A[0], addr, nxt)
+            return (f"{{ uint32_t p = {e}; memset(P(p), 0, 28); ST16(p, g_fpucw); "
+                    f"ST16(p + 4, (g_fsw & ~0x3800u) | (g_ftop << 11)); ST16(p + 8, 0xffffu); g_fpucw |= 0x3fu; }}")
+        if op == "fldenv":
+            e = self.ea(A[0], addr, nxt)
+            return (f"{{ uint32_t p = {e}, sw = LD16(p + 4); g_fpucw = LD16(p); "
+                    f"g_fsw = sw & ~0x3800u; g_ftop = (sw >> 11) & 7u; }}")
         if op in ("ffree", "ffreep"): return ";"
         if op == "fincstp": return "g_ftop = (g_ftop + 1u) & 7u;"
         if op == "fdecstp": return "g_ftop = (g_ftop - 1u) & 7u;"
