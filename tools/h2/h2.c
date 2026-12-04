@@ -239,6 +239,26 @@ uint64_t imp_KERNEL32_WriteFile(uint32_t esp, uint32_t ecx, uint32_t edx) {
     return (uint32_t)r;
 }
 
+/* Teclado: el juego consulta el estado de las teclas directamente (moverse en menus y en combate),
+   asi que las teclas programadas (H2_KEYS, h2_present.c) tienen que verse tambien aqui. */
+extern volatile uint8_t h2_keys_down[256];
+uint64_t imp_USER32_GetKeyState(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    int vk = (int)LD32(esp + 4);
+    SHORT r = GetKeyState(vk);
+    if (vk >= 0 && vk < 256 && h2_keys_down[vk]) r |= (SHORT)0x8000;
+    g_esp = esp + 4 + 4;
+    return (uint16_t)r;
+}
+uint64_t imp_USER32_GetAsyncKeyState(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    int vk = (int)LD32(esp + 4);
+    SHORT r = GetAsyncKeyState(vk);
+    if (vk >= 0 && vk < 256 && h2_keys_down[vk]) r |= (SHORT)0x8000;
+    g_esp = esp + 4 + 4;
+    return (uint16_t)r;
+}
+
 /* Excepciones (accesos invalidos en el codigo C): se registran antes de que el proceso muera. */
 static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;

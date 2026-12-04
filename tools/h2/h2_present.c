@@ -69,23 +69,28 @@ static void dump(IDXGISwapChain *sc, LONG n) {
 /* Teclas programadas (sin nadie delante): H2_KEYS="900:0D,1200:28,..." = fotograma:codigo virtual en
    hexadecimal. En ese fotograma se manda WM_KEYDOWN a la ventana de la swap chain y 6 despues WM_KEYUP.
    H2_DUMP=n: guardar un fotograma cada n (por defecto la lista fija de abajo). */
-static struct { LONG f; UINT vk; } keys[256];
+/* Formato ampliado: fotograma:codigo[:duracion en fotogramas] (por defecto 6). */
+static struct { LONG f; UINT vk; LONG hold; } keys[256];
 static int nkeys, dump_every;
+volatile uint8_t h2_keys_down[256];  /* lo ven GetKeyState/GetAsyncKeyState (h2.c) */
 static void keys_init(void) {
     const char *e = getenv("H2_KEYS");
     while (e && *e && nkeys < 256) {
-        long f; unsigned vk; int used;
+        long f, hold = 6; unsigned vk; int used;
         if (sscanf(e, "%ld:%x%n", &f, &vk, &used) != 2) break;
-        keys[nkeys].f = f; keys[nkeys].vk = vk; nkeys++;
-        e += used; if (*e == ',') e++;
+        e += used;
+        if (*e == ':') { int u2; if (sscanf(e + 1, "%ld%n", &hold, &u2) == 1) e += 1 + u2; }
+        keys[nkeys].f = f; keys[nkeys].vk = vk; keys[nkeys].hold = hold; nkeys++;
+        if (*e == ',') e++;
     }
     if (getenv("H2_DUMP")) dump_every = atoi(getenv("H2_DUMP"));
     h2_log("present: %d teclas programadas, volcado cada %d\n", nkeys, dump_every);
 }
 static void keys_frame(IDXGISwapChain *sc, LONG n) {
     for (int i = 0; i < nkeys; i++) {
-        int down = keys[i].f == n, up = keys[i].f + 6 == n;
+        int down = keys[i].f == n, up = keys[i].f + keys[i].hold == n;
         if (!down && !up) continue;
+        h2_keys_down[keys[i].vk & 255] = down;
         DXGI_SWAP_CHAIN_DESC d; IDXGISwapChain_GetDesc(sc, &d);
         UINT vsc = MapVirtualKeyA(keys[i].vk, MAPVK_VK_TO_VSC);
         LPARAM lp = 1 | (vsc << 16) | (up ? (3u << 30) : 0);
