@@ -563,6 +563,35 @@ class Fn:
             k = min(k, 15)
             return (f"{{ uint16_t *w16 = (uint16_t *)&{dx}; for (int i = 0; i < 8; i++) "
                     f"w16[i] = (uint16_t)((int16_t)w16[i] >> {k}); }}")
+        if op in ("psrad", "psraw") and len(A) == 2 and A[0].startswith("xmm"):
+            # contador en los 64 bits bajos de un xmm o en memoria; por encima del ancho rellena con el signo
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0])
+            if op == "psrad":
+                return (f"{{ uint64_t n = ({s}).q[0]; int k = n > 31 ? 31 : (int)n; for (int i = 0; i < 4; i++) "
+                        f"{dx}.u[i] = (uint32_t)((int32_t){dx}.u[i] >> k); }}")
+            return (f"{{ uint64_t n = ({s}).q[0]; int k = n > 15 ? 15 : (int)n; for (int i = 0; i < 8; i++) "
+                    f"{dx}.w[i] = (uint16_t)((int16_t){dx}.w[i] >> k); }}")
+        m_mm = re.match(r"^p(max|min)(sw|ub|sd|ud|uw|sb)$", op)
+        if m_mm and len(A) == 2 and A[0].startswith("xmm"):
+            # maximo/minimo elemento a elemento (SSE2: pmaxsw/pminsw/pmaxub/pminub; SSE4.1: el resto)
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0])
+            t, n, lane = {"sw": ("int16_t", 8, "w"), "uw": ("uint16_t", 8, "w"), "sd": ("int32_t", 4, "u"),
+                          "ud": ("uint32_t", 4, "u"), "ub": ("uint8_t", 16, "b"), "sb": ("int8_t", 16, "b")}[m_mm.group(2)]
+            c = ">" if m_mm.group(1) == "max" else "<"
+            return (f"{{ X128 s = {s}; for (int i = 0; i < {n}; i++) "
+                    f"if (({t})s.{lane}[i] {c} ({t}){dx}.{lane}[i]) {dx}.{lane}[i] = s.{lane}[i]; }}")
+        if op == "pmulld" and len(A) == 2 and A[0].startswith("xmm"):  # SSE4.1: 32x32 -> 32 bajos
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0])
+            return f"{{ X128 s = {s}; for (int i = 0; i < 4; i++) {dx}.u[i] *= s.u[i]; }}"
+        if op in ("pmovzxwd", "pmovsxwd") and len(A) == 2 and A[0].startswith("xmm"):  # SSE4.1
+            s = self.x(A[1]) if A[1].startswith("xmm") else f"LDX({self.ea(A[1], addr, nxt)})"
+            t = "int16_t" if op == "pmovsxwd" else "uint16_t"
+            return (f"{{ X128 s = {s}; for (int i = 0; i < 4; i++) "
+                    f"{self.x(A[0])}.u[i] = (uint32_t)(int32_t)({t})s.w[i]; }}")
+        if op == "palignr" and len(A) == 3 and A[0].startswith("xmm"):  # SSSE3: (dst:src) >> imm bytes
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0]); k = int(A[2], 0)
+            return (f"{{ X128 s = {s}, d = {dx}; uint8_t t[32]; memcpy(t, &s, 16); memcpy(t + 16, &d, 16); "
+                    f"for (int i = 0; i < 16; i++) {dx}.b[i] = i + {k} < 32 ? t[i + {k}] : 0; }}")
         if op == "shufpd" and len(A) == 3 and A[0].startswith("xmm"):
             s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0]); k = int(A[2], 0)
             return f"{{ X128 d = {dx}, s = {s}; {dx}.q[0] = d.q[{k & 1}]; {dx}.q[1] = s.q[{(k >> 1) & 1}]; }}"
