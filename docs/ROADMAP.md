@@ -112,6 +112,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
+| 3.0 | **Lanzador en la Vita** (`tools/vita_run`): carga la imagen del `.exe` desde `ux0:data/rivals/` leyendo cada sección a su sitio, rellena la IAT, limpia FZ y salta al punto de entrada traducido. Registro en `ux0:data/rivals/run.txt`: la primera importación de Windows que falta para el juego y dice cuál escribir | 🔶 | 04-12: escrito y compila; `tools/build_all.sh` ya traduce con los análisis de H2 y recompila solo lo que cambia; `tools/vita_run/build.sh` enlaza y hace la VPK `RIVRUN001`. ⚠️ Memoria: imagen 98 MiB + código 92 MiB; quedan ~30 MiB de heap. Opciones: DMR (3.9) o no cargar el `.text` de la imagen (81 MiB que el código traducido casi no lee) |
 | 3.1 | KERNEL32 (123): archivos, memoria, hilos, tiempo, cadenas | ⬜ | `sceIo` en bloques grandes (newlib `fread` iba a 3 MB/s) |
 | 3.2 | USER32 / GDI / COMCTL / SHELL / ADVAPI (~75): ventana y sistema | ⬜ | Casi todo stubs |
 | 3.3 | D3D11 + DXGI (COM por vtable) → vitaGL | ⬜ | Lo que use el runtime: buffers, texturas, shaders, estados, `Present` |

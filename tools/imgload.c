@@ -13,25 +13,29 @@ uint32_t g_delta;
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static uint16_t rd16(const uint8_t *p) { uint16_t v; memcpy(&v, p, 2); return v; }
 
-int img_load(const uint8_t *file, uint32_t size, img_alloc_fn alloc, img_info *out) {
-    if (size < 0x400 || rd16(file) != 0x5A4D) return -1;
-    uint32_t pe = rd32(file + 0x3C);
-    if (pe + 0xF8 > size || rd32(file + pe) != 0x4550) return -2;
-    uint32_t nsec = rd16(file + pe + 6), optsz = rd16(file + pe + 20), opt = pe + 24;
-    uint32_t base0 = rd32(file + opt + 28), soi = rd32(file + opt + 56), soh = rd32(file + opt + 60);
+/* Lectura por trozos: la Vita no tiene RAM para el exe entero (100 MB) mas su imagen a la vez.
+   rd(ctx, desplazamiento, destino, n) devuelve 0 si lee los n bytes. */
+int img_load_rd(img_read_fn rd, void *ctx, uint32_t size, img_alloc_fn alloc, img_info *out) {
+    uint8_t h[0x1000];
+    if (size < 0x400 || rd(ctx, 0, h, size < sizeof h ? size : sizeof h) || rd16(h) != 0x5A4D) return -1;
+    uint32_t pe = rd32(h + 0x3C);
+    if (pe + 0xF8 > sizeof h || rd32(h + pe) != 0x4550) return -2;
+    uint32_t nsec = rd16(h + pe + 6), optsz = rd16(h + pe + 20), opt = pe + 24;
+    if (opt + optsz + 40 * nsec > sizeof h) return -2;
+    uint32_t base0 = rd32(h + opt + 28), soi = rd32(h + opt + 56), soh = rd32(h + opt + 60);
     uint8_t *img = alloc(soi);
     if (!img) return -3;
     memset(img, 0, soi);
-    memcpy(img, file, soh < size ? soh : size);
+    memcpy(img, h, soh < sizeof h ? soh : sizeof h);
     for (uint32_t i = 0; i < nsec; i++) {
-        const uint8_t *s = file + opt + optsz + 40 * i;
+        const uint8_t *s = h + opt + optsz + 40 * i;
         uint32_t vsz = rd32(s + 8), va = rd32(s + 12), rsz = rd32(s + 16), roff = rd32(s + 20);
         uint32_t n = rsz < vsz || vsz == 0 ? rsz : vsz;
         if (va + n > soi || roff + n > size) return -4;
-        memcpy(img + va, file + roff, n);
+        if (n && rd(ctx, roff, img + va, n)) return -4;
     }
     uint32_t delta = (uint32_t)(uintptr_t)img - base0;
-    uint32_t rrva = rd32(file + opt + 96 + 5 * 8), rsz = rd32(file + opt + 96 + 5 * 8 + 4), nrel = 0;
+    uint32_t rrva = rd32(h + opt + 96 + 5 * 8), rsz = rd32(h + opt + 96 + 5 * 8 + 4), nrel = 0;
     for (uint32_t p = rrva; p + 8 <= rrva + rsz;) {
         uint32_t page = rd32(img + p), bs = rd32(img + p + 4);
         if (bs < 8) break;
@@ -50,12 +54,24 @@ int img_load(const uint8_t *file, uint32_t size, img_alloc_fn alloc, img_info *o
     out->base = img;
     out->size = soi;
     out->base0 = base0;
-    out->entry = base0 + rd32(file + opt + 16);
+    out->entry = base0 + rd32(h + opt + 16);
     out->nrelocs = nrel;
     out->text_lo = out->text_hi = 0;
     for (uint32_t i = 0; i < nsec; i++) {
-        const uint8_t *s = file + opt + optsz + 40 * i;
+        const uint8_t *s = h + opt + optsz + 40 * i;
         if (!memcmp(s, ".text", 6)) { out->text_lo = base0 + rd32(s + 12); out->text_hi = out->text_lo + rd32(s + 8); }
     }
     return 0;
+}
+
+typedef struct { const uint8_t *p; uint32_t n; } membuf;
+static int mem_rd(void *ctx, uint32_t off, void *dst, uint32_t n) {
+    const membuf *m = ctx;
+    if (off > m->n || n > m->n - off) return -1;
+    memcpy(dst, m->p + off, n);
+    return 0;
+}
+int img_load(const uint8_t *file, uint32_t size, img_alloc_fn alloc, img_info *out) {
+    membuf m = {file, size};
+    return img_load_rd(mem_rd, &m, size, alloc, out);
 }

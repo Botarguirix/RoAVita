@@ -5,18 +5,31 @@
 # El C y los .o derivan del juego: se quedan en ~/rv, nunca en el repo.
 set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-RV=~/rv; C=$RV/all_c; O=$RV/all_o; LOG=$RV/build_all.log
+RV=~/rv; C=$RV/all_c; O=${O_DIR:-$RV/all_o}; LOG=$RV/build_all.log
 NP=${1:-4}
 VS=${VITASDK:-$HOME/vitasdk}; export PATH="$VS/bin:$PATH"
 command -v arm-vita-eabi-gcc >/dev/null || { echo "falta arm-vita-eabi-gcc (VITASDK=$VS)"; exit 1; }
 mkdir -p "$O"; : > "$LOG"
 echo "== inicio $(date '+%F %T'), $NP procesos, $(free -m | awk '/Mem/{print $7}') MB libres" | tee -a "$LOG"
 
-if [ ! -f "$C/protos.h" ]; then
-  t0=$(date +%s)
-  python3 "$REPO/tools/x86all.py" "$RV/roa.exe" "$RV/zdis_all.txt" "$RV/funciones.tsv" "$C" gml,rt 8 2>&1 | grep -v "^  sin traducir" | tee -a "$LOG"
-  echo "== traduccion: $(( $(date +%s) - t0 )) s, $(du -sh "$C" | cut -f1) de C, $(ls "$C"/*.c | wc -l) archivos" | tee -a "$LOG"
-fi
+# Traduccion con los mismos analisis que el arnes de PC (H2): registros que reciben/devuelven las
+# funciones (ebp_in.py) y continuaciones (funcs.py). Sin ellos el C es el de antes de H2 y falla.
+[ -s "$RV/ebp_in.txt" ] || python3 "$REPO/tools/ebp_in.py" "$RV/zdis_all.txt" "$RV/funciones.tsv" "$RV/ebp_in.txt"
+export X86C_EBP_IN=$RV/ebp_in.txt X86C_CONT=$RV/funciones.tsv.cont X86C_LOGRET=
+t0=$(date +%s)
+NEW=$RV/all_c_nuevo; rm -rf "$NEW"
+python3 "$REPO/tools/x86all.py" "$RV/roa.exe" "$RV/zdis_all.txt" "$RV/funciones.tsv" "$NEW" gml,rt 8 2>&1 | grep -v "^  sin traducir" | tee -a "$LOG"
+# solo cambia lo que cambia: archivo de C distinto => su .o se borra y se recompila
+mkdir -p "$C"; nc=0
+for f in "$NEW"/*; do
+  b=$(basename "$f")
+  if ! cmp -s "$f" "$C/$b"; then cp "$f" "$C/$b"; rm -f "$O/${b%.c}.o"; nc=$((nc+1)); fi
+done
+for f in "$C"/*; do b=$(basename "$f"); [ -e "$NEW/$b" ] || rm -f "$f" "$O/${b%.c}.o"; done
+rm -rf "$NEW"
+# protos.h / cabeceras cambiadas: todo se recompila
+[ "$(find "$REPO/tools/x86rt.h" -newer "$O/.stamp" 2>/dev/null)" ] && rm -f "$O"/*.o
+echo "== traduccion: $(( $(date +%s) - t0 )) s, $(ls "$C"/*.c | wc -l) archivos, $nc cambian" | tee -a "$LOG"
 
 CF="-O1 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -w -I $REPO/tools -I $C"
 export CF O LOG
@@ -35,6 +48,7 @@ export -f one
 t0=$(date +%s)
 ls "$C"/*.c | xargs -P "$NP" -I{} bash -c 'one {}'
 T=$(( $(date +%s) - t0 ))
+touch "$O/.stamp"
 TEXT=$(arm-vita-eabi-size "$O"/*.o | awk 'NR>1{t+=$1;d+=$2;b+=$3} END{printf "%d %d %d", t, d, b}')
 read tx dt bs <<< "$TEXT"
 echo "== fin $(date '+%F %T'): pared ${T} s; .o $(ls "$O"/*.o | wc -l); fallos $(grep -c ^FALLO "$LOG")" | tee -a "$LOG"
