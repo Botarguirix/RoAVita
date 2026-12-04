@@ -515,6 +515,57 @@ class Fn:
             s = self.xrd128(A[1], addr, nxt)
             return f"{{ X128 s = {s}; {d0}.q[1] = s.q[0]; }}"
         # SSE empaquetado
+        if op == "pinsrw" and len(A) == 3 and A[0].startswith("xmm"):
+            # inserta 16 bits (de un registro de 32 o de memoria) en el carril imm & 7
+            k = int(A[2], 0) & 7; dx = self.x(A[0])
+            v = A[1] if A[1] in R32 else f"LD16({self.ea(A[1], addr, nxt)})"
+            sh = 16 * (k & 1)
+            return f"{dx}.u[{k >> 1}] = ({dx}.u[{k >> 1}] & ~(0xffffu << {sh})) | (({v} & 0xffffu) << {sh});"
+        if op == "unpckhpd" and len(A) == 2 and A[0].startswith("xmm"):
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0])
+            return f"{{ X128 s = {s}; {dx}.q[0] = {dx}.q[1]; {dx}.q[1] = s.q[1]; }}"
+        if op == "shufps" and len(A) == 3 and A[0].startswith("xmm"):
+            # carriles 0-1 del destino, 2-3 de la fuente, elegidos por los pares de bits del inmediato
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0]); k = int(A[2], 0)
+            return (f"{{ X128 d = {dx}, s = {s}; {dx}.u[0] = d.u[{k & 3}]; {dx}.u[1] = d.u[{(k >> 2) & 3}]; "
+                    f"{dx}.u[2] = s.u[{(k >> 4) & 3}]; {dx}.u[3] = s.u[{(k >> 6) & 3}]; }}")
+        if op in ("paddq", "psubq") and len(A) == 2 and A[0].startswith("xmm"):
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0]); c = "+" if op == "paddq" else "-"
+            return f"{{ X128 s = {s}; {dx}.q[0] {c}= s.q[0]; {dx}.q[1] {c}= s.q[1]; }}"
+        if op == "pmuludq" and len(A) == 2 and A[0].startswith("xmm"):
+            # carriles 0 y 2 de 32 bits, multiplicados sin signo a 64 bits
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0])
+            return (f"{{ X128 s = {s}; uint64_t p0 = (uint64_t){dx}.u[0] * s.u[0], p1 = (uint64_t){dx}.u[2] * s.u[2]; "
+                    f"{dx}.q[0] = p0; {dx}.q[1] = p1; }}")
+        if op in ("movhpd", "movhps") and len(A) == 2:
+            if A[0].startswith("xmm"): return f"{self.x(A[0])}.q[1] = LD64({self.ea(A[1], addr, nxt)});"
+            return f"ST64({self.ea(A[0], addr, nxt)}, {self.x(A[1])}.q[1]);"
+        if op == "movmskpd" and len(A) == 2 and A[0] in R32:
+            x = self.x(A[1])
+            return f"{A[0]} = (uint32_t)(({x}.q[0] >> 63) | (({x}.q[1] >> 63) << 1));"
+        if op == "movmskps" and len(A) == 2 and A[0] in R32:
+            x = self.x(A[1])
+            return f"{A[0]} = ({x}.u[0] >> 31) | (({x}.u[1] >> 31) << 1) | (({x}.u[2] >> 31) << 2) | (({x}.u[3] >> 31) << 3);"
+        mcmp = re.match(r"^cmp(eq|lt|le|unord|neq|nlt|nle|ord)(pd|ps|sd|ss)$", op)
+        if mcmp and len(A) == 2 and A[0].startswith("xmm"):
+            # comparaciones SSE: cada carril queda todo a 1 si se cumple, a 0 si no (NaN: solo
+            # unord/neq/nlt/nle dan verdadero). sd/ss: solo el carril bajo; el resto no cambia.
+            pr, ty = mcmp.groups()
+            cond = {"eq": "a == b", "lt": "a < b", "le": "a <= b", "unord": "a != a || b != b",
+                    "neq": "!(a == b)", "nlt": "!(a < b)", "nle": "!(a <= b)", "ord": "a == a && b == b"}[pr]
+            dx = self.x(A[0])
+            if ty in ("pd", "ps"):
+                s = self.xrd128(A[1], addr, nxt)
+                if ty == "pd":
+                    return (f"{{ X128 s = {s}; for (int i = 0; i < 2; i++) {{ double a = {dx}.d[i], b = s.d[i]; "
+                            f"{dx}.q[i] = ({cond}) ? ~0ull : 0ull; }} }}")
+                return (f"{{ X128 s = {s}; for (int i = 0; i < 4; i++) {{ float a = {dx}.f[i], b = s.f[i]; "
+                        f"{dx}.u[i] = ({cond}) ? ~0u : 0u; }} }}")
+            if ty == "sd":
+                b_ = self.xrd64(A[1], addr, nxt)
+                return f"{{ double a = {dx}.d[0], b = {b_}; {dx}.q[0] = ({cond}) ? ~0ull : 0ull; }}"
+            b_ = f"{self.x(A[1])}.f[0]" if A[1].startswith("xmm") else f"LDF({self.ea(A[1], addr, nxt)})"
+            return f"{{ float a = {dx}.f[0], b = {b_}; {dx}.u[0] = ({cond}) ? ~0u : 0u; }}"
         if op in ("addpd", "subpd", "mulpd", "divpd", "addps", "subps", "mulps", "divps"):
             s = self.xrd128(A[1], addr, nxt)
             c = {"add": "+", "sub": "-", "mul": "*", "div": "/"}[op[:3]]
