@@ -27,6 +27,7 @@ double g_fpr[8];
 uint32_t g_ftop, g_fsw;
 
 static FILE *logf;
+uint8_t *vr_pool_lo, *vr_pool_hi;  /* hueco de .text de la imagen: heap del juego (capa nativa) */
 void vr_log(const char *fmt, ...) {
     va_list a; va_start(a, fmt);
     vfprintf(logf, fmt, a);
@@ -101,12 +102,18 @@ static int game_thread(SceSize args, void *argp) {
     FILE *f = fopen(DIR "RivalsofAether.exe", "rb");
     if (!f) { vr_log("no esta " DIR "RivalsofAether.exe (copiarlo del juego de Steam)\n"); fin(2); }
     fseek(f, 0, SEEK_END); long sz = ftell(f);
+    img.skip_text = 1;  /* 84 MiB de codigo x86 que nadie lee: su hueco sera heap del juego */
     int e = img_load_rd(file_rd, f, (uint32_t)sz, alloc_img, &img);
     fclose(f);
     if (e) { vr_log("img_load: error %d\n", e); fin(2); }
     vr_log("imagen en %p (g_delta %08x), %u reubicaciones, .text %08x-%08x\n", (void *)img.base,
            (unsigned)g_delta, (unsigned)img.nrelocs, (unsigned)img.text_lo, (unsigned)img.text_hi);
     mem_report("con la imagen cargada");
+    /* hueco de .text: memoria ya reservada que el juego no usa; la capa nativa la dara como heap
+       (HeapAlloc/malloc del juego) */
+    vr_pool_lo = img.base + (img.text_lo - img.base0);
+    vr_pool_hi = img.base + (img.text_hi - img.base0);
+    vr_log("hueco de .text para el heap del juego: %u KiB en %p\n", (unsigned)((vr_pool_hi - vr_pool_lo) >> 10), (void *)vr_pool_lo);
     imp_init();
     /* pila emulada: la CRT la usa como la pila de un hilo de Windows; fs:[4]/[8] = sus limites */
     uint8_t *stk = malloc(EMU_STACK);

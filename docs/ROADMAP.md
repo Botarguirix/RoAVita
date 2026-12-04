@@ -112,7 +112,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
-| 3.0 | **Lanzador en la Vita** (`tools/vita_run`): carga la imagen del `.exe` desde `ux0:data/rivals/` leyendo cada sección a su sitio, rellena la IAT, limpia FZ y salta al punto de entrada traducido. Registro en `ux0:data/rivals/run.txt`: la primera importación de Windows que falta para el juego y dice cuál escribir | 🔶 | 04-12: escrito y compila; `tools/build_all.sh` ya traduce con los análisis de H2 y recompila solo lo que cambia; `tools/vita_run/build.sh` enlaza y hace la VPK `RIVRUN001`. ⚠️ Memoria: imagen 98 MiB + código 92 MiB; quedan ~30 MiB de heap. Opciones: DMR (3.9) o no cargar el `.text` de la imagen (81 MiB que el código traducido casi no lee) |
+| 3.0 | **Lanzador en la Vita** (`tools/vita_run`): carga la imagen del `.exe` desde `ux0:data/rivals/` leyendo cada sección a su sitio, rellena la IAT, limpia FZ y salta al punto de entrada traducido. Registro en `ux0:data/rivals/run.txt`: la primera importación de Windows que falta para el juego y dice cuál escribir | 🔶 | 04-12: escrito y compila; `tools/build_all.sh` ya traduce con los análisis de H2 y recompila solo lo que cambia; `tools/vita_run/build.sh` enlaza y hace la VPK `RIVRUN001`. Memoria: el `.text` de la imagen (84 MiB) **ya no se carga**: en H2, con `.text` solo ejecutable, una sesión completa (título, menús, Práctica con combate, 5400 fotogramas) no hizo ninguna lectura (`H2_TEXT_NOREAD=1`). Su hueco queda reservado y será el heap del juego (`vr_pool_lo/hi`). La imagen fija ocupa así ~14 MiB |
 | 3.1 | KERNEL32 (123): archivos, memoria, hilos, tiempo, cadenas | ⬜ | `sceIo` en bloques grandes (newlib `fread` iba a 3 MB/s) |
 | 3.2 | USER32 / GDI / COMCTL / SHELL / ADVAPI (~75): ventana y sistema | ⬜ | Casi todo stubs |
 | 3.3 | D3D11 + DXGI (COM por vtable) → vitaGL | ⬜ | Lo que use el runtime: buffers, texturas, shaders, estados, `Present` |
@@ -121,7 +121,8 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 3.6 | Audio: la salida de la capa tipo OpenAL interna → `sceAudioOut` | ⬜ | < 1 ms por frame; mezcla en un hilo propio |
 | 3.7 | Vídeo de introducción `rivals_intro_h264.mp4` | ⬜ | H.264 + AAC por hardware (`sceAvPlayer`) |
 | 3.8 | Steam, red (WS2_32, WININET), `GMSched`, `execute_shell`, etc. | ⬜ | Stubs que responden «sin conexión» |
-| 3.9 | Memoria: DMR 381 MiB, sonda al arrancar, informe en cada build | ⬜ | 03-12: con los 92 MiB de código cargados quedan 127 MiB de heap de newlib + 31 MiB de bloques (≈250 MiB en total). **DMR no se activa** en nuestra VPK: averiguar cómo (Valdis llegó a ~335 MB) |
+| 3.9 | Memoria: DMR 381 MiB, sonda al arrancar, informe en cada build | ⬜ |
+| 3.10 | Recortes posibles si no llega (04-12, por orden de coste) | ⬜ | 1) hecho: no cargar `.text` de la imagen (−84 MiB efectivos). 2) DMR (+~85–130 MiB si se activa como en Valdis). 3) compilar con `-Os` las funciones frías (medir: −10–20 % de 92 MiB). 4) texturas: DXT1/DXT5 y cargar solo personajes + escenario + HUD del combate (4.1/4.2); bajar a la mitad los fondos grandes si hace falta. 5) audio: música en streaming y efectos en OGG/ADPCM con tope. 6) quitar código de online/Workshop/Steam que nunca se llama en la Vita (pequeño). 7) a 1 contra 1 si 4 jugadores no cabe | 03-12: con los 92 MiB de código cargados quedan 127 MiB de heap de newlib + 31 MiB de bloques (≈250 MiB en total). **DMR no se activa** en nuestra VPK: averiguar cómo (Valdis llegó a ~335 MB) |
 
 ## 4. Datos (H4)
 

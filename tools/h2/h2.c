@@ -263,6 +263,18 @@ uint64_t imp_USER32_GetAsyncKeyState(uint32_t esp, uint32_t ecx, uint32_t edx) {
 static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;
     if (c == 0x406D1388 || c == DBG_PRINTEXCEPTION_C || c == 0x4001000Au) return EXCEPTION_CONTINUE_SEARCH;  /* nombres de hilo, OutputDebugString */
+    if (c == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2 && getenv("H2_TEXT_NOREAD")) {
+        uint8_t *lo = img.base + (img.text_lo - img.base0), *hi = lo + (img.text_hi - img.text_lo);
+        uint8_t *a = (uint8_t *)e->ExceptionRecord->ExceptionInformation[1];
+        if (a >= lo && a < hi) {  /* lectura de .text como datos: se anota, la pagina pasa a legible */
+            DWORD old;
+            h2_log("LECTURA DE .text: %08x (sin reubicar %08x) desde eip %08lx\n", (unsigned)(uintptr_t)a,
+                   (unsigned)((uintptr_t)a - g_delta), (unsigned long)e->ContextRecord->Eip);
+            dump_trace();
+            VirtualProtect((void *)((uintptr_t)a & ~0xFFFu), 4096, PAGE_EXECUTE_READ, &old);
+            return EXCEPTION_CONTINUE_EXECUTION;
+        }
+    }
     h2_log("EXCEPCION %08lx en eip %08lx (hilo %lu)", c, (unsigned long)e->ContextRecord->Eip, GetCurrentThreadId());
     if (c == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2)
         h2_log(" %s %08lx", e->ExceptionRecord->ExceptionInformation[0] ? "escribiendo" : "leyendo",
@@ -383,6 +395,13 @@ static void write_stubs(void) {
     }
     FlushInstructionCache(GetCurrentProcess(), lo, img.text_hi - img.text_lo);
     h2_log("saltos de entrada: %u (y %u int3 en funciones de menos de 5 bytes)\n", n5, n1);
+    /* H2_TEXT_NOREAD=1: .text solo ejecutable. Si el codigo traducido nunca lee esos bytes como
+       datos, en la Vita no hace falta cargarlos (84 MiB) y ese hueco puede ser heap del juego.
+       Cada lectura salta como excepcion (VEH: direccion, rastro) y se deja pasar. */
+    if (getenv("H2_TEXT_NOREAD")) {
+        VirtualProtect(lo, img.text_hi - img.text_lo, PAGE_EXECUTE, &old);
+        h2_log(".text solo ejecutable (H2_TEXT_NOREAD)\n");
+    }
 }
 
 static uint8_t *alloc_img(uint32_t n) { return VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }

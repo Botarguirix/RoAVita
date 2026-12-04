@@ -10,6 +10,7 @@ typedef struct {
     uint32_t entry;     /* punto de entrada, sin reubicar */
     uint32_t nrelocs;   /* reubicaciones aplicadas */
     uint32_t text_lo, text_hi;  /* .text, sin reubicar */
+    int skip_text;      /* entrada: no leer .text (en la Vita su hueco es heap del juego) */
 } img_info;
 
 extern uint32_t g_delta;
