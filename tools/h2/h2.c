@@ -394,6 +394,7 @@ int main(int argc, char **argv) {
     h2_log("imagen en %p (g_delta %08x), %u reubicaciones, .text %08x-%08x\n", img.base, (unsigned)g_delta, img.nrelocs, img.text_lo, img.text_hi);
     imp_init();
     write_stubs();
+    { extern void h2_present_init(void); h2_present_init(); }  /* fotogramas a work/h2/frames */
     tls_idx = TlsAlloc();
     AddVectoredExceptionHandler(1, veh);
     /* la carpeta del juego como carpeta actual (data.win, audiogroups, opciones) */

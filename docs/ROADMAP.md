@@ -11,7 +11,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | # | Alcanzable | Cómo se demuestra | Estado |
 |---|---|---|---|
 | H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | ✅ (todo traducido, compilado y enlazado: 92,65 MiB de código, 0 símbolos sin resolver; **la Vita .42 carga el módulo** y `dispatch()` responde, 03-12) |
-| H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | 🔶 (04-12: arranca, crea la ventana D3D11, carga `data.win`, ejecuta GML y llega a la primera sala; aún no muestra el título) |
+| H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | 🔶 (04-12: **el C traducido dibuja la pantalla de título y el combate de demostración de 4 jugadores** en PC, ~36 fps con depuración, 150 s sin caerse. Faltan entrada por teclado/mando, menús y las huellas frente al original) |
 | H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ⬜ |
 | H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ⬜ |
 | H5 | **Combate 1 contra 1 a 60 fps** (Zetterburn contra Orcane) | ms de lógica y de dibujo por paso, carga por núcleo, GIF | ⬜ |

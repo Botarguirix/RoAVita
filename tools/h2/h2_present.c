@@ -1,0 +1,99 @@
+/* Arnes de PC (H2): ver lo que dibuja el juego traducido sin depender de capturas de pantalla.
+   Al arrancar se crea una swap chain de prueba en una ventana oculta y se cambia la entrada de
+   Present (indice 8) de su tabla virtual, que vive en dxgi.dll y comparten todas las swap chains del
+   proceso: asi tambien pasa por aqui la del juego. En algunos fotogramas se copia el backbuffer a una
+   textura de lectura y se guarda como BMP de 32 bits en <carpeta de arranque>/frames/. */
+#define COBJMACROS
+#define CINTERFACE
+#include <windows.h>
+#include <d3d11.h>
+#include <dxgi.h>
+#include <stdio.h>
+#include <stdint.h>
+
+void h2_log(const char *fmt, ...);
+
+typedef HRESULT (STDMETHODCALLTYPE *present_fn)(IDXGISwapChain *, UINT, UINT);
+static present_fn real_present;
+static char frames_dir[MAX_PATH];
+static volatile LONG nframes;
+
+static void save_bmp(const char *path, const uint8_t *px, UINT pitch, UINT w, UINT h, int bgr) {
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    uint32_t sz = 54 + w * h * 4;
+    uint8_t hd[54] = {'B', 'M'};
+    memcpy(hd + 2, &sz, 4); hd[10] = 54; hd[14] = 40;
+    int32_t ww = (int32_t)w, hh = -(int32_t)h;  /* de arriba abajo */
+    memcpy(hd + 18, &ww, 4); memcpy(hd + 22, &hh, 4); hd[26] = 1; hd[28] = 32;
+    fwrite(hd, 1, 54, f);
+    uint8_t *row = malloc(w * 4);
+    for (UINT y = 0; y < h; y++) {
+        const uint8_t *s = px + (size_t)y * pitch;
+        for (UINT x = 0; x < w; x++) {  /* BMP quiere B,G,R,A */
+            row[4 * x + 0] = bgr ? s[4 * x + 0] : s[4 * x + 2];
+            row[4 * x + 1] = s[4 * x + 1];
+            row[4 * x + 2] = bgr ? s[4 * x + 2] : s[4 * x + 0];
+            row[4 * x + 3] = 255;
+        }
+        fwrite(row, 1, w * 4, f);
+    }
+    free(row); fclose(f);
+}
+
+static void dump(IDXGISwapChain *sc, LONG n) {
+    ID3D11Texture2D *bb = NULL, *st = NULL; ID3D11Device *dev = NULL; ID3D11DeviceContext *ctx = NULL;
+    if (FAILED(IDXGISwapChain_GetBuffer(sc, 0, &IID_ID3D11Texture2D, (void **)&bb))) { h2_log("present %ld: GetBuffer falla\n", n); return; }
+    D3D11_TEXTURE2D_DESC d; ID3D11Texture2D_GetDesc(bb, &d);
+    ID3D11Texture2D_GetDevice(bb, &dev); ID3D11Device_GetImmediateContext(dev, &ctx);
+    UINT samples = d.SampleDesc.Count;
+    d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
+    d.SampleDesc.Count = 1; d.SampleDesc.Quality = 0; d.MipLevels = 1; d.ArraySize = 1;
+    if (SUCCEEDED(ID3D11Device_CreateTexture2D(dev, &d, NULL, &st))) {
+        if (samples > 1) ID3D11DeviceContext_ResolveSubresource(ctx, (ID3D11Resource *)st, 0, (ID3D11Resource *)bb, 0, d.Format);
+        else ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)st, (ID3D11Resource *)bb);
+        D3D11_MAPPED_SUBRESOURCE m;
+        if (SUCCEEDED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)st, 0, D3D11_MAP_READ, 0, &m))) {
+            char p[MAX_PATH]; snprintf(p, sizeof p, "%s\\frame_%05ld.bmp", frames_dir, n);
+            int bgr = d.Format == DXGI_FORMAT_B8G8R8A8_UNORM || d.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+            save_bmp(p, m.pData, m.RowPitch, d.Width, d.Height, bgr);
+            ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)st, 0);
+            h2_log("present %ld: %ux%u formato %u -> %s\n", n, d.Width, d.Height, (unsigned)d.Format, p);
+        }
+        ID3D11Texture2D_Release(st);
+    }
+    ID3D11DeviceContext_Release(ctx); ID3D11Device_Release(dev); ID3D11Texture2D_Release(bb);
+}
+
+static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UINT flags) {
+    LONG n = InterlockedIncrement(&nframes);
+    if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas\n", n);
+    if (n == 30 || n == 120 || n == 300 || n == 600 || (n % 900 == 0 && n <= 9000)) dump(sc, n);
+    return real_present(sc, sync, flags);
+}
+
+void h2_present_init(void) {
+    GetCurrentDirectoryA(MAX_PATH, frames_dir);
+    strcat(frames_dir, "\\frames");
+    CreateDirectoryA(frames_dir, NULL);
+    WNDCLASSA wc = {0}; wc.lpfnWndProc = DefWindowProcA; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "h2_dummy";
+    RegisterClassA(&wc);
+    HWND w = CreateWindowA("h2_dummy", "", WS_OVERLAPPEDWINDOW, 0, 0, 64, 64, NULL, NULL, wc.hInstance, NULL);
+    DXGI_SWAP_CHAIN_DESC sd = {0};
+    sd.BufferCount = 1; sd.BufferDesc.Width = 64; sd.BufferDesc.Height = 64;
+    sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.OutputWindow = w; sd.SampleDesc.Count = 1; sd.Windowed = TRUE;
+    IDXGISwapChain *sc = NULL; ID3D11Device *dev = NULL; ID3D11DeviceContext *ctx = NULL;
+    HRESULT hr = D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION,
+                                               &sd, &sc, &dev, NULL, &ctx);
+    if (FAILED(hr)) { h2_log("present: no se pudo crear la swap chain de prueba (%08lx)\n", hr); return; }
+    void **vt = *(void ***)sc;
+    DWORD old;
+    VirtualProtect(&vt[8], sizeof(void *), PAGE_EXECUTE_READWRITE, &old);
+    real_present = (present_fn)vt[8];
+    vt[8] = (void *)hook_present;
+    VirtualProtect(&vt[8], sizeof(void *), old, &old);
+    h2_log("present: interceptado (tabla %p), fotogramas en %s\n", (void *)vt, frames_dir);
+    IDXGISwapChain_Release(sc); ID3D11DeviceContext_Release(ctx); ID3D11Device_Release(dev);
+    DestroyWindow(w);
+}
