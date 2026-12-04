@@ -88,7 +88,10 @@ def main():
     w = W.append
     w("/* Generado por tools/dispatch.py: deriva del juego, no va al repo. */")
     w('#include "x86rt.h"')
-    w("uint32_t g_dispatch_miss;")
+    w("X86_TLS uint32_t g_dispatch_miss;")
+    w("uint32_t g_mxcsr = 0x1F80u;")
+    w("X86_TLS uint32_t g_ebp;")
+    w("volatile int g_x86_lock;")
     w("__attribute__((weak)) uint64_t dispatch_miss(uint32_t esp, uint32_t ecx, uint32_t edx) "
       "{ (void)esp; (void)ecx; (void)edx; TRAP(g_dispatch_miss); return 0; }")
     for a in ents: w(f"uint64_t f_{a:x}(uint32_t, uint32_t, uint32_t);")

@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from dispatch import pe_imports  # noqa: E402
 
-OVERRIDE = {"KERNEL32_GetModuleFileNameW", "KERNEL32_GetModuleFileNameA"}  # definidas en h2.c
+OVERRIDE = {"KERNEL32_GetModuleFileNameW", "KERNEL32_GetModuleFileNameA", "KERNEL32_GetProcAddress"}  # en h2.c
 
 
 def main():

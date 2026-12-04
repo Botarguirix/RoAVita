@@ -117,6 +117,40 @@ uint64_t imp_KERNEL32_GetModuleFileNameA(uint32_t esp, uint32_t ecx, uint32_t ed
     return r;
 }
 
+/* GetProcAddress: se registra que nombre pide el juego (la CRT busca APIs opcionales). */
+uint64_t imp_KERNEL32_GetProcAddress(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    HMODULE m = (HMODULE)(uintptr_t)LD32(esp + 4);
+    uint32_t n = LD32(esp + 8);
+    FARPROC p = GetProcAddress(m, (LPCSTR)(uintptr_t)n);
+    char mod[MAX_PATH] = "?";
+    GetModuleFileNameA(m, mod, MAX_PATH);
+    const char *base = strrchr(mod, 92); base = base ? base + 1 : mod;
+    if (n >> 16) h2_log("  GetProcAddress(%s, %s) = %p\n", base, (const char *)(uintptr_t)n, (void *)p);
+    else h2_log("  GetProcAddress(%s, #%u) = %p\n", base, (unsigned)n, (void *)p);
+    g_esp = esp + 4 + 8;
+    return (uint32_t)(uintptr_t)p;
+}
+
+/* Excepciones (accesos invalidos en el codigo C): se registran antes de que el proceso muera. */
+static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
+    DWORD c = e->ExceptionRecord->ExceptionCode;
+    if (c == 0x406D1388 || c == DBG_PRINTEXCEPTION_C || c == 0x4001000Au) return EXCEPTION_CONTINUE_SEARCH;  /* nombres de hilo, OutputDebugString */
+    h2_log("EXCEPCION %08lx en eip %08lx (hilo %lu)", c, (unsigned long)e->ContextRecord->Eip, GetCurrentThreadId());
+    if (c == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2)
+        h2_log(" %s %08lx", e->ExceptionRecord->ExceptionInformation[0] ? "escribiendo" : "leyendo",
+               (unsigned long)e->ExceptionRecord->ExceptionInformation[1]);
+    HMODULE m = NULL; char mod[MAX_PATH] = "?";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)(uintptr_t)e->ContextRecord->Eip, &m)) GetModuleFileNameA(m, mod, MAX_PATH);
+    const char *b = strrchr(mod, 92); b = b ? b + 1 : mod;
+    h2_log(" [%s+%lx] esp %08lx ebp %08lx eax %08lx ecx %08lx edx %08lx\n", b,
+           (unsigned long)(e->ContextRecord->Eip - (DWORD)(uintptr_t)m),
+           (unsigned long)e->ContextRecord->Esp, (unsigned long)e->ContextRecord->Ebp,
+           (unsigned long)e->ContextRecord->Eax, (unsigned long)e->ContextRecord->Ecx, (unsigned long)e->ContextRecord->Edx);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 void TRAP(uint32_t a) {
     const char *n = imp_name(a);
     h2_log("TRAP en %08x %s (hilo %lu)\n", (unsigned)a, n ? n : "", GetCurrentThreadId());
@@ -128,9 +162,18 @@ void UNIMPL(uint32_t a) {
     fprintf(stderr, "UNIMPL %08x\n", (unsigned)a);
     ExitProcess(1);
 }
-extern uint32_t g_dispatch_miss;
+extern X86_TLS uint32_t g_dispatch_miss;
 uint64_t dispatch_miss(uint32_t esp, uint32_t ecx, uint32_t edx) {
-    (void)esp; (void)ecx; (void)edx;
+    uint32_t a = g_dispatch_miss;
+    if (a < (uint32_t)(uintptr_t)img.base || a >= (uint32_t)(uintptr_t)img.base + img.size) {
+        /* fuera de la imagen: codigo nativo (lo que devuelve GetProcAddress, callbacks de DLL) */
+        static volatile LONG n_native;
+        if (InterlockedIncrement(&n_native) <= 200) h2_log("  llamada nativa a %08x\n", (unsigned)a);
+        h2t *t = h2_self();
+        uint64_t r = h2_call_real(t, esp, ecx, edx, (void *)(uintptr_t)a);
+        g_esp = t->esp_out;
+        return r;
+    }
     h2_log("dispatch: direccion desconocida %08x (sin reubicar: %08x)\n", (unsigned)g_dispatch_miss, (unsigned)(g_dispatch_miss - g_delta));
     TRAP(g_dispatch_miss);
     return 0;
@@ -211,6 +254,7 @@ int main(int argc, char **argv) {
     imp_init();
     write_stubs();
     tls_idx = TlsAlloc();
+    AddVectoredExceptionHandler(1, veh);
     /* la carpeta del juego como carpeta actual (data.win, audiogroups, opciones) */
     char dir[MAX_PATH]; strcpy(dir, game_exe);
     char *sl = strrchr(dir, '\\'); if (sl) { *sl = 0; SetCurrentDirectoryA(dir); }

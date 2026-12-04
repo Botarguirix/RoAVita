@@ -16,6 +16,11 @@ extern X86_TLS double g_st0;       /* st(0): valor double devuelto por una llama
 extern uint32_t g_delta;           /* imagen cargada en (direccion original + g_delta); ver imgload.c */
 extern X86_TLS uint32_t g_fs[16];  /* bloque fs: [0] cadena SEH, [6] el propio bloque, [12] PEB */
 extern X86_TLS uint32_t g_fpucw;   /* palabra de control x87 (redondeo de fistp); MSVC la deja en 0x27F */
+extern X86_TLS uint32_t g_ebp;    /* ebp que deja una auxiliar de prologo (FRAME_HELPERS de x86c.py) */
+extern uint32_t g_mxcsr;           /* MXCSR (stmxcsr/ldmxcsr): se guarda pero no cambia el redondeo */
+extern volatile int g_x86_lock;    /* cerrojo global de las instrucciones lock/xchg con memoria */
+#define X86_ATOMIC_BEGIN() while (__atomic_exchange_n(&g_x86_lock, 1, __ATOMIC_ACQUIRE)) {}
+#define X86_ATOMIC_END() __atomic_store_n(&g_x86_lock, 0, __ATOMIC_RELEASE)
 xfn dispatch(uint32_t guest_code_addr);
 void TRAP(uint32_t at);
 void UNIMPL(uint32_t at);
@@ -51,5 +56,13 @@ static inline int64_t FIST(double v, int bits, int mode) {
     double lim = bits == 64 ? 9223372036854775808.0 : bits == 32 ? 2147483648.0 : 32768.0;
     if (!(r >= -lim && r < lim)) return bits == 64 ? INT64_MIN : bits == 32 ? INT32_MIN : INT16_MIN;
     return (int64_t)r;
+}
+/* cpuid: una CPU fija y conservadora, igual en el PC y en la Vita: Intel con SSE2 y nada mas
+   (sin SSE3/AVX/OSXSAVE), para que la CRT elija sus rutinas SSE2, que el traductor sabe hacer. */
+static inline void CPUID(uint32_t *a, uint32_t *b, uint32_t *c, uint32_t *d) {
+    uint32_t leaf = *a;
+    if (leaf == 0) { *a = 1; *b = 0x756e6547u; *d = 0x49656e69u; *c = 0x6c65746eu; }  /* "GenuineIntel" */
+    else if (leaf == 1) { *a = 0x000006F6u; *b = 0; *c = 0; *d = 0x07808111u; }  /* FPU TSC CX8 CMOV MMX FXSR SSE SSE2 */
+    else { *a = *b = *c = *d = 0; }
 }
 static inline uint32_t CVTR(double v) { return (v > -2147483649.0 && v < 2147483648.0) ? (uint32_t)(int32_t)__builtin_nearbyint(v) : 0x80000000u; }

@@ -179,9 +179,27 @@ class Fn:
     def tr(self, addr, op, a, nxt):
         A = [s.strip() for s in re.split(r",(?![^\[]*\])", a)] if a else []
         g = self.g
-        if op in ("nop", "xchg", "data16", "fnop") or op.startswith("nop"):
+        if op in ("nop", "data16", "fnop", "fwait") or op.startswith("nop"):
             return ";"
+        if op == "xchg":
+            if len(A) != 2 or A[0] == A[1]: return ";"  # xchg ax,ax y similares: nop
+            w = self.width(A[0], A[1])
+            body = (f"{{ uint32_t t0 = {self.rd(A[0], w, addr, nxt)}, t1 = {self.rd(A[1], w, addr, nxt)}; "
+                    f"{self.wr(A[0], 't1', w, addr, nxt)} {self.wr(A[1], 't0', w, addr, nxt)} }}")
+            # con memoria, xchg es atomico (cerrojos)
+            return f"{{ X86_ATOMIC_BEGIN(); {body} X86_ATOMIC_END(); }}" if self.ismem(A[0]) or self.ismem(A[1]) else body
+        if op == "lock":  # lock <instr>: la instruccion de dentro, bajo el cerrojo global
+            iop, _, iargs = a.partition(" ")
+            return f"{{ X86_ATOMIC_BEGIN(); {self.tr(addr, iop, iargs.strip(), nxt)} X86_ATOMIC_END(); }}"
+        if op == "stmxcsr": return f"ST32({self.ea(A[0], addr, nxt)}, g_mxcsr);"
+        if op == "ldmxcsr": return f"g_mxcsr = LD32({self.ea(A[0], addr, nxt)});"
+        if op == "sahf":
+            return "{ uint32_t h = (eax >> 8) & 0xffu; sf = (h >> 7) & 1; zf = (h >> 6) & 1; pf = (h >> 2) & 1; cf = h & 1; }"
+        if op == "bsr" and len(A) == 2 and A[0] in R32:
+            s_ = self.rd(A[1], 32, addr, nxt)
+            return f"{{ uint32_t s = {s_}; if (s) {{ {A[0]} = 31u - (uint32_t)__builtin_clz(s); zf = 0; }} else {{ zf = 1; }} }}"
         if op == "int3": return "TRAP(0x%x);" % addr
+        if op == "cpuid": return "CPUID(&eax, &ebx, &ecx, &edx);"  # CPU fija (x86rt.h)
         m = re.match(r"^BYTE PTR \[(e[a-z]{2})\+0x([0-9a-f]+)\]$", A[1]) if op == "movzx" and len(A) == 2 else None
         if m and g.pe.intext(int(m.group(2), 16)):
             # switch de dos niveles: tabla de bytes (kind -> caso) dentro de .text. El .text no se
@@ -337,7 +355,8 @@ class Fn:
                     f"dispatch(t)(esp, ecx, edx); eax = (uint32_t)r; edx = (uint32_t)(r >> 32); esp = g_esp; }}")
         if op == "ret":
             n = int(A[0], 0) if A else 0
-            return f"esp += {4 + n}; g_esp = esp; return eax | ((uint64_t)edx << 32);"
+            fe = "g_ebp = ebp; " if self.start in FRAME_HELPERS else ""
+            return f"{fe}esp += {4 + n}; g_esp = esp; return eax | ((uint64_t)edx << 32);"
         # x87: solo st(0) devuelto por una llamada
         if op == "fstp":
             w = self.width(A[0])
@@ -553,7 +572,10 @@ class Fn:
         for i, (addr, op, a) in enumerate(self.ins):
             A = [s.strip() for s in re.split(r",(?![^\[]*\])", a)] if a else []
             u = d = 0
-            if op == "call":
+            if op == "cpuid":
+                u = B["eax"] | B["ecx"]
+                d = B["eax"] | B["ebx"] | B["ecx"] | B["edx"]
+            elif op == "call":
                 u = B["ecx"] | B["edx"] | regs(A[0] if A else "")
                 d = B["eax"] | B["ecx"] | B["edx"] | ALLF | ALLX
             elif op == "ret":
@@ -750,6 +772,10 @@ NATIVE = {0x401680, 0x401870, 0x5557a60, 0x55575c0, 0x5556250,  # fase 1
           0x4084b0, 0x408d20, 0x441fd0, 0x408070, 0x408610, 0x441c20, 0x441ea0, 0x441d70,  # fase 4: operadores
           0x554a750}  # fase 4: YYCreateString
 SMART = True  # cortes elegidos por coste (cuts); False = cada CHUNK instrucciones
+# Auxiliares de MSVC que montan el marco DE QUIEN LAS LLAMA (fijan su ebp): __SEH_prolog4 y dos
+# variantes de __EH_prolog3. Su ebp final se devuelve en g_ebp y quien llama lo toma. (Las de
+# epilogo restauran el ebp del nivel de arriba, que en el C traducido no hace falta.)
+FRAME_HELPERS = {0x552d930, 0x57b0005, 0x57b0038}
 
 
 class Gen:
@@ -775,8 +801,9 @@ class Gen:
                     f"edx = (uint32_t)(r >> 32); esp += RTN_POP_{tv:x}; }}")
         if tail:
             return f"g_esp = esp; return {name}(esp, ecx, edx);"
+        fe = " ebp = g_ebp;" if tv in FRAME_HELPERS else ""  # la auxiliar monta el marco de quien llama
         return (f"{{ esp -= 4; uint64_t r = {name}(esp, ecx, edx); eax = (uint32_t)r; "
-                f"edx = (uint32_t)(r >> 32); esp = g_esp; }}")
+                f"edx = (uint32_t)(r >> 32); esp = g_esp;{fe} }}")
 
     def run(self, out):
         ents = sorted(self.entries)
