@@ -81,9 +81,11 @@ def parse(path):
 class Fn:
     """Traduce una funcion; tr() devuelve lineas de C por instruccion."""
 
-    def __init__(self, g, start, ins):
+    def __init__(self, g, start, ins, hi=None):
         self.g, self.start, self.ins = g, start, ins
-        self.lo, self.hi = ins[0][0], ins[-1][0] + 16
+        # hi: fin real de la funcion (funciones.tsv). Sin el, ultima instruccion + 16: un salto a
+        # la funcion siguiente dentro de ese margen se tomaba por un salto interno roto.
+        self.lo, self.hi = ins[0][0], (hi if hi else ins[-1][0] + 16)
         self.labels, self.unimpl = set(), collections.Counter()
         self.swtargets = {}
 
@@ -278,6 +280,15 @@ class Fn:
             e = {"bt": "", "bts": "a | (1u << n)", "btr": "a & ~(1u << n)", "btc": "a ^ (1u << n)"}[op]
             w_ = f" {A[0]} = {e};" if e else ""
             return f"{{ uint32_t a = {A[0]}, n = ({b}) & 31u; cf = (a >> n) & 1;{w_} }}"
+        if op in ("bt", "bts", "btr", "btc") and len(A) == 2 and self.ismem(A[0]) and self.width(A[0]) == 32:
+            # bt con memoria: inmediato (bit 0..31 de la palabra) o registro (cadena de bits: la
+            # palabra es ea + 4*(n>>5), con signo, y el bit n & 31)
+            ea = self.ea(A[0], addr, nxt)
+            if A[1] in R32: p = f"(uint32_t)({ea} + (uint32_t)(((int32_t){A[1]} >> 5) * 4))"; nb = f"({A[1]} & 31u)"
+            else: p = ea; nb = f"({int(A[1], 0) & 31}u)"
+            e = {"bt": "", "bts": "a | (1u << n)", "btr": "a & ~(1u << n)", "btc": "a ^ (1u << n)"}[op]
+            w_ = f" ST32(p, {e});" if e else ""
+            return f"{{ uint32_t p = {p}, a = LD32(p), n = {nb}; cf = (a >> n) & 1;{w_} }}"
         if op in ("mul", "imul", "div", "idiv") and len(A) == 1 and self.width(A[0]) == 32:
             s = self.rd(A[0], 32, addr, nxt)
             if op == "mul":
@@ -534,9 +545,10 @@ class Fn:
         if len(body) > CHUNK:
             return self.emit_chunked(body, live)
         out = [f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{",
-               "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = 0;",
-               "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;",
-               "  X128 " + ", ".join(f"x{i} = {{{{0}}}}" for i in range(8)) + ";"]
+               "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = %s;" % ("g_ebp" if self.start in EBP_IN else "0"),
+               "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;" + (" X86_GET_REGS();" if self.start in CONT else ""),
+               "  X128 " + ", ".join(f"x{i} = {{{{0}}}}" for i in range(8)) + ";",
+               f"  X86_TRACE(0x{self.start:x}u);"]
         for addr, c in body:
             if addr in self.labels: out.append(f"L{addr:x}:;")
             out.append("  " + c)
@@ -747,7 +759,11 @@ class Fn:
                 out.append("  g_esp = esp; " + rsave)
             out.append("}")
         out.append(f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{")
-        out.append(f"  {S} s; memset(&s, 0, sizeof s); s.esp = esp; s.ecx = ecx; s.edx = edx;")
+        out.append(f"  {S} s; memset(&s, 0, sizeof s); s.esp = esp; s.ecx = ecx; s.edx = edx;"
+                   + (" s.ebp = g_ebp;" if self.start in EBP_IN else "")
+                   + (" s.eax = g_r[0]; s.ebx = g_r[1]; s.esi = g_r[2]; s.edi = g_r[3]; s.ebp = g_r[4];"
+                      " s.zf = g_r[5]; s.cf = g_r[6]; s.sf = g_r[7]; s.of = g_r[8]; s.pf = g_r[9];" if self.start in CONT else ""))
+        out.append(f"  X86_TRACE(0x{self.start:x}u);")
         out.append(f"  uint32_t pc = {ID[chunks[0][0][0]]}u;")
         out.append("  while (pc) {")
         for k in range(len(chunks)):
@@ -776,6 +792,14 @@ SMART = True  # cortes elegidos por coste (cuts); False = cada CHUNK instruccion
 # variantes de __EH_prolog3. Su ebp final se devuelve en g_ebp y quien llama lo toma. (Las de
 # epilogo restauran el ebp del nivel de arriba, que en el C traducido no hace falta.)
 FRAME_HELPERS = {0x552d930, 0x57b0005, 0x57b0038}
+# Funciones que usan el ebp de quien las llama (bloques __finally de MSVC llamados con `call`):
+# lista de tools/ebp_in.py en X86C_EBP_IN. Quien llama deja su ebp en g_ebp; la funcion arranca con el.
+CONT = set()
+if os.environ.get("X86C_CONT"):
+    CONT = {int(l, 16) for l in open(os.environ["X86C_CONT"]) if l.strip()}
+EBP_IN = set()
+if os.environ.get("X86C_EBP_IN"):
+    EBP_IN = {int(l, 16) for l in open(os.environ["X86C_EBP_IN"]) if l.strip()}
 
 
 class Gen:
@@ -799,10 +823,12 @@ class Gen:
             self.nnative += 1
             return (f"{{ uint64_t r = rtn_{tv:x}(esp, ecx, edx); eax = (uint32_t)r; "
                     f"edx = (uint32_t)(r >> 32); esp += RTN_POP_{tv:x}; }}")
+        pe = "g_ebp = ebp; " if tv in EBP_IN else ""  # la llamada usa el ebp de quien llama (ebp_in.py)
+        if tv in CONT: pe += "X86_PUT_REGS(); "         # continuacion: todos los registros
         if tail:
-            return f"g_esp = esp; return {name}(esp, ecx, edx);"
+            return f"{pe}g_esp = esp; return {name}(esp, ecx, edx);"
         fe = " ebp = g_ebp;" if tv in FRAME_HELPERS else ""  # la auxiliar monta el marco de quien llama
-        return (f"{{ esp -= 4; uint64_t r = {name}(esp, ecx, edx); eax = (uint32_t)r; "
+        return (f"{{ {pe}esp -= 4; uint64_t r = {name}(esp, ecx, edx); eax = (uint32_t)r; "
                 f"edx = (uint32_t)(r >> 32); esp = g_esp;{fe} }}")
 
     def run(self, out):

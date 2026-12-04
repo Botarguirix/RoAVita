@@ -16,7 +16,20 @@ extern X86_TLS double g_st0;       /* st(0): valor double devuelto por una llama
 extern uint32_t g_delta;           /* imagen cargada en (direccion original + g_delta); ver imgload.c */
 extern X86_TLS uint32_t g_fs[16];  /* bloque fs: [0] cadena SEH, [6] el propio bloque, [12] PEB */
 extern X86_TLS uint32_t g_fpucw;   /* palabra de control x87 (redondeo de fistp); MSVC la deja en 0x27F */
-extern X86_TLS uint32_t g_ebp;    /* ebp que deja una auxiliar de prologo (FRAME_HELPERS de x86c.py) */
+extern X86_TLS uint32_t g_r[10];  /* registros y flags que se pasan a una continuacion (X86C_CONT de x86c.py) */
+#define X86_PUT_REGS() (g_r[0] = eax, g_r[1] = ebx, g_r[2] = esi, g_r[3] = edi, g_r[4] = ebp, \
+    g_r[5] = zf, g_r[6] = cf, g_r[7] = sf, g_r[8] = of, g_r[9] = pf)
+#define X86_GET_REGS() (eax = g_r[0], ebx = g_r[1], esi = g_r[2], edi = g_r[3], ebp = g_r[4], \
+    zf = g_r[5], cf = g_r[6], sf = g_r[7], of = g_r[8], pf = g_r[9])
+extern X86_TLS uint32_t g_ebp;
+/* Rastro de depuracion (arnes de PC, -DX86_TRACE_ON): ultimas 64 funciones traducidas en las que
+   se entro, por hilo. En la Vita no se compila. */
+#ifdef X86_TRACE_ON
+extern X86_TLS uint32_t g_trace[64], g_trace_n;
+#define X86_TRACE(a) (g_trace[g_trace_n++ & 63u] = (a))
+#else
+#define X86_TRACE(a) ((void)0)
+#endif    /* ebp que deja una auxiliar de prologo (FRAME_HELPERS de x86c.py) */
 extern uint32_t g_mxcsr;           /* MXCSR (stmxcsr/ldmxcsr): se guarda pero no cambia el redondeo */
 extern volatile int g_x86_lock;    /* cerrojo global de las instrucciones lock/xchg con memoria */
 #define X86_ATOMIC_BEGIN() while (__atomic_exchange_n(&g_x86_lock, 1, __ATOMIC_ACQUIRE)) {}

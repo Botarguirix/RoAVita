@@ -17,6 +17,14 @@
 
 X86_TLS uint32_t g_esp, g_fs[16], g_fpucw = 0x27F;
 X86_TLS double g_st0;
+void h2_log(const char *fmt, ...);
+X86_TLS uint32_t g_trace[64], g_trace_n;
+static void dump_trace(void) {
+    h2_log("rastro (ultimas funciones traducidas, la mas reciente al final):");
+    uint32_t n = g_trace_n, k = n > 64 ? n - 64 : 0;
+    for (; k < n; k++) h2_log(" %x", (unsigned)g_trace[k & 63u]);
+    h2_log("\n");
+}
 
 typedef struct { uint32_t s2_top, esp_out; uint8_t *s2; } h2t;
 uint64_t h2_call_real(h2t *t, uint32_t emu_esp, uint32_t ecx, uint32_t edx, void *fn);
@@ -154,11 +162,13 @@ static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
 void TRAP(uint32_t a) {
     const char *n = imp_name(a);
     h2_log("TRAP en %08x %s (hilo %lu)\n", (unsigned)a, n ? n : "", GetCurrentThreadId());
+    dump_trace();
     fprintf(stderr, "TRAP %08x %s\n", (unsigned)a, n ? n : "");
     ExitProcess(1);
 }
 void UNIMPL(uint32_t a) {
     h2_log("UNIMPL en %08x (instruccion sin traducir)\n", (unsigned)a);
+    dump_trace();
     fprintf(stderr, "UNIMPL %08x\n", (unsigned)a);
     ExitProcess(1);
 }

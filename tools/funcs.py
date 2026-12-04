@@ -187,6 +187,7 @@ def main():
     # cayendo (detras de ret/jmp/int3): son funciones que solo se alcanzan por llamada de cola
     # (p. ej. __scrt_common_main_seh desde el punto de entrada). Las colas compartidas de verdad
     # (se llega tambien cayendo) siguen como externas.
+    cont = set()
     for vuelta in range(4):
         ents = sorted(entries)
         sys.stderr.write(f"funciones {len(ents)}\n")
@@ -195,6 +196,10 @@ def main():
         if not new: break
         sys.stderr.write(f"vuelta {vuelta + 1}: {len(new)} entradas nuevas por llamada de cola\n")
         entries |= new
+        cont |= new
+    # continuaciones: se llega por jmp desde otra funcion (llamada de cola o un trozo de la madre
+    # separado por un bloque __finally). x86c les pasa todos los registros (X86C_CONT).
+    open(out + ".cont", "w").write("".join(f"{a:x}\n" for a in sorted(cont)))
 
 
 def delimit(ents, dis, out, pe, names):

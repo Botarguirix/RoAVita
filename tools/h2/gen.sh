@@ -11,6 +11,8 @@ RV=~/rv; OUT=$REPO/work/h2; NEW=$RV/h2c_nuevo; MIR=$RV/h2c
 mkdir -p "$OUT/c" "$MIR"
 t0=$(date +%s)
 rm -rf "$NEW"
+[ -s "$RV/ebp_in.txt" ] || python3 "$REPO/tools/ebp_in.py" "$RV/zdis_all.txt" "$RV/funciones.tsv" "$RV/ebp_in.txt"
+export X86C_EBP_IN=$RV/ebp_in.txt X86C_CONT=$RV/funciones.tsv.cont
 python3 "$REPO/tools/x86all.py" "$RV/roa.exe" "$RV/zdis_all.txt" "$RV/funciones.tsv" "$NEW" gml,rt 8 2>&1 | grep -v "^  sin traducir"
 nc=0
 for f in "$NEW"/*; do

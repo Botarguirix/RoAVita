@@ -49,7 +49,7 @@ def init(exe, ents):
 def work(job):
     lo, hi, ins = job
     seen = funcs.reach(ins, lo, G.pe)
-    f = x86c.Fn(G, lo, ins)
+    f = x86c.Fn(G, lo, ins, hi)
     tr = f.tr
     reach = {ins[i][0] for i in range(len(ins)) if seen[i]}
     f.tr = lambda addr, op, a, nxt: tr(addr, op, a, nxt) if addr in reach else ";"

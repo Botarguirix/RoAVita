@@ -7,7 +7,7 @@ set -u
 NP=${1:-6}
 W=work/h2; O=$W/o; LOG=$W/build.log
 mkdir -p "$O"; : > "$LOG"
-CF="-O1 -fno-strict-aliasing -w -DX86_TLS=__thread -I tools -I $W/c"
+CF="-O1 -fno-strict-aliasing -w -DX86_TLS=__thread -DX86_TRACE_ON -I tools -I $W/c"
 export CF O LOG
 one() {
   b=$(basename "$1" .c)
@@ -20,7 +20,7 @@ t0=$(date +%s)
 ls $W/c/*.c | xargs -P "$NP" -I{} bash -c 'one {}'
 echo "== compilado en $(( $(date +%s) - t0 )) s; .o $(ls $O/*.o | wc -l); fallos $(grep -c ^FALLO "$LOG")" | tee -a "$LOG"
 grep ^FALLO "$LOG" | head -5
-H="-O1 -fno-strict-aliasing -Wall -Wno-unused-function -DX86_TLS=__thread -I tools"
+H="-O1 -fno-strict-aliasing -Wall -Wno-unused-function -DX86_TLS=__thread -DX86_TRACE_ON -I tools"
 gcc $H -c tools/h2/h2.c -o $W/h2.o && gcc -c tools/h2/h2_asm.S -o $W/h2_asm.o &&
 gcc $H -c tools/imgload.c -o $W/imgload.o && gcc $H -w -c tools/rt_native.c -o $W/rt_native.o &&
 gcc $H -w -DH2_IMPORTS -c $W/dispatch.c -o $W/dispatch.o &&
