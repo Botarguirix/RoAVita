@@ -1,6 +1,6 @@
 # Rivals of Aether PSVITA — Roadmap
 
-Actualizado: 2026-12-03 (todo el `.exe` traducido a C en PC; runtime nativo fases 1–2, medido en la Vita ×1,51; en casa se usa la Vita 192.168.1.42)
+Actualizado: 2026-12-03 (el juego entero enlaza y la Vita .42 lo carga; runtime nativo fases 1–4; arnés en PC (H2) arrancando: pasa la inicialización de la CRT)
 
 Leyenda: ✅ verificado EN LA VITA · 🖥️ solo probado en PC · ⬜ pendiente · 🔶 en curso o a medias · ⚠️ estimación sin confirmar
 
@@ -33,7 +33,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
 | 9.3 Runtime nativo | 🔶 Fases 3 (arrays) y 4 (operadores, `YYCreateString`) hechas 🖥️. Siguen: variables integradas (necesitan 9.2: `CInstance`), concatenación de strings, `CallLegacyFunction` |
 | 9.2 ABI | 🔶 `CInstance`, `with`, tabla de funciones integradas |
-| 2.1–2.2 Arnés en PC (H2) | ⬜ El C traducido como exe de Windows con las DLL reales; huellas iguales al original |
+| 2.1–2.2 Arnés en PC (H2) | 🔶 Arranca y pasa la inicialización de la CRT; ahora, un fallo de la cookie /GS. Después: pantalla de título y huellas iguales al original |
 
 ### B. Lo puede comprobar Claude en la Vita (.42; agente: capturas, entradas, archivos)
 
@@ -102,7 +102,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
-| 2.1 | Compilar el C traducido como programa Windows de 32 bits enlazado con las DLL reales | ⬜ | El mismo código que irá a la Vita, depurable en el PC |
+| 2.1 | Compilar el C traducido como programa Windows de 32 bits enlazado con las DLL reales | 🔶 | 03-12: `tools/h2/` (MSYS2 i686, `gen.sh` + `build.sh` incrementales; 22 min en limpio, 2–4 min por arreglo). Imagen reubicada con su `.reloc` (`tools/imgload.c`, también para la Vita), puentes a las 247 importaciones reales, saltos de entrada para las retrollamadas, estado por hilo, rastro de depuración. **Arranca y pasa la inicialización de la CRT** (cookie, CPU, heap, FLS, línea de comandos, página de códigos: ~130 llamadas a Windows). Ahora para en un `__fastfail` por la cookie /GS de alguna función. Arreglos del traductor por el camino: punto de entrada, funciones solo alcanzables por salto (+228, externas 290 → ~100), `ebp` de las auxiliares de prólogo y de los bloques `__finally`, continuaciones con todos los registros, `cpuid`, `xchg`, `lock`, `bt` con memoria |
 | 2.2 | Huellas de estado (posiciones, daño, estado de cada jugador por paso) original frente a traducido | ⬜ | Como en Valdis: idénticas tras cada cambio |
 | 2.3 | Coste del original en PC por paso de combate | 🖥️ | Demo de 4 jugadores: hilo principal 2,0–3,4 ms/frame (media ~2,5) en un i7-4770 |
 | 2.4 | Proporción Vita/PC con el mismo código traducido | 🔶 | Funciones matemáticas: ~14–20× a 500 MHz ⚠️. Falta medirlo con código del runtime de GameMaker (que persigue punteros) |
