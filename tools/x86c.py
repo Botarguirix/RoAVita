@@ -366,8 +366,13 @@ class Fn:
                         break
                     cases.append(v)
                     self.labels.add(v)
-                self.swtargets[addr] = [v for v in cases if self.lo <= v < self.hi]
-                sw = " ".join(f"case {i}: goto L{v:x};" if self.lo <= v < self.hi else
+                if not hasattr(self, "addrs"): self.addrs = {x for x, _, _ in self.ins}
+                # un caso a mitad de instruccion (desensamblado sin corregir): trampa, no etiqueta inexistente
+                for v in cases:
+                    if self.lo <= v < self.hi and v not in self.addrs: self.labels.discard(v)
+                self.swtargets[addr] = [v for v in cases if self.lo <= v < self.hi and v in self.addrs]
+                sw = " ".join(f"case {i}: goto L{v:x};" if self.lo <= v < self.hi and v in self.addrs else
+                              f"case {i}: TRAP(0x{v:x});" if self.lo <= v < self.hi else
                               f"case {i}: {{ X86_PUT_REGS(); {g.callexpr(v, tail=True)} }}"
                               for i, v in enumerate(cases))
                 return f"switch ({m.group(1)}) {{ {sw} default: TRAP(0x{addr:x}); }}"
