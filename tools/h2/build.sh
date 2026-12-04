@@ -25,7 +25,9 @@ gcc $H -c tools/h2/h2.c -o $W/h2.o && gcc -c tools/h2/h2_asm.S -o $W/h2_asm.o &&
 gcc $H -c tools/imgload.c -o $W/imgload.o && gcc $H -w -c tools/rt_native.c -o $W/rt_native.o &&
 gcc $H -w -DH2_IMPORTS -c $W/dispatch.c -o $W/dispatch.o &&
 gcc $H -w -c $W/h2_imports.c -o $W/h2_imports.o && gcc $H -w -c $W/h2_entries.c -o $W/h2_entries.o || exit 1
-ls $O/*.o > $W/objs.txt
+# solo los objetos con su .c (al reorganizar funciones entre archivos quedan .o huerfanos)
+for o in $O/*.o; do [ -e "$W/c/$(basename "$o" .o).c" ] || rm -f "$o"; done
+ls $W/c/*.c | sed "s#^$W/c/#$O/#; s#\.c\$#.o#" > $W/objs.txt
 t0=$(date +%s)
 gcc -o $W/rivals_h2.exe -Wl,-Map=$W/rivals_h2.map -Wl,--large-address-aware $W/h2.o $W/h2_asm.o $W/imgload.o $W/rt_native.o \
     $W/dispatch.o $W/h2_imports.o $W/h2_entries.o @$W/objs.txt 2>&1 | head -30
