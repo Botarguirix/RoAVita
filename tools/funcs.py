@@ -15,7 +15,7 @@ alcanzable de los datos que objdump decodifica como instrucciones (tablas, relle
 
 Salida (TSV): inicio fin nombre tipo(gml|rt) instrucciones alcanzables bytes_inalcanzables
               saltos_fuera tablas"""
-import json, re, struct, sys
+import json, os, re, struct, sys
 from array import array
 
 TEXT_LO, TEXT_HI = 0x401000, 0x57BC7EB
@@ -183,13 +183,19 @@ def main():
         prev = (a, op, x)
     sys.stderr.write(f"inmediatos que son punteros a funcion: {added}\n")
     in_text = set()
+    tbytes = set()  # solo los bytes de las tablas (datos): nunca son entrada
     nfalse = 0
     for tb, cnt in tables.items():
         if TEXT_LO <= tb < TEXT_HI and cnt:
             # una "tabla" cuyos bytes contienen el destino de un call no es una tabla: es codigo
             if any(a in calls for a in range(tb, tb + 4 * cnt)): nfalse += 1; continue
+            # una tabla de saltos de verdad solo tiene direcciones de codigo cercanas (la misma funcion);
+            # si alguna entrada no lo es, son otros bytes (relleno int3, thunks) leidos como tabla
+            vals = [pe.u32(tb + 4 * k) for k in range(cnt)]
+            if any(v is None or not (TEXT_LO <= v < TEXT_HI) or abs(v - tb) >= 0x10000 for v in vals): nfalse += 1; continue
             for k in range(cnt):
                 in_text.update(range(tb + 4 * k, tb + 4 * k + 4))
+                tbytes.update(range(tb + 4 * k, tb + 4 * k + 4))
                 v = pe.u32(tb + 4 * k)
                 if v is not None: in_text.add(v)
     in_text -= calls  # un destino directo de call siempre es una funcion de verdad
@@ -208,7 +214,14 @@ def main():
         ents = sorted(entries)
         sys.stderr.write(f"funciones {len(ents)}\n")
         outt = delimit(ents, dis, out, pe, names)
-        new = {t for t in outt if TEXT_LO <= t < TEXT_HI and start[t - TEXT_LO]} - entries - in_text  # tambien colas compartidas (se llega cayendo): x86c llama a la continuacion al caer
+        # tambien colas compartidas (se llega cayendo): x86c llama a la continuacion al caer. Un destino
+        # de tabla al que salta codigo de otra funcion es una entrada legitima: solo se excluyen los
+        # bytes de las tablas (antes se excluian tambien sus destinos y se perdian thunks)
+        new = {t for t in outt if TEXT_LO <= t < TEXT_HI and start[t - TEXT_LO]} - entries - tbytes
+        dbg = int(os.environ.get("FUNCS_DEBUG", "0"), 16)
+        if dbg:
+            sys.stderr.write(f"  depuracion {dbg:x}: en salidas {dbg in outt}, comienzo {bool(start[dbg - TEXT_LO])}, "
+                             f"ya entrada {dbg in entries}, en bytes de tabla {dbg in tbytes}, nueva {dbg in new}\n")
         if not new: break
         sys.stderr.write(f"vuelta {vuelta + 1}: {len(new)} entradas nuevas por llamada de cola\n")
         entries |= new

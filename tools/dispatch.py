@@ -136,11 +136,32 @@ def main():
     # externas rt_XXXX
     ne = nt = 0
     es = set(ents)
+    # thunks: una externa cuyos bytes son un jmp directo (E9 rel32 / EB rel8) a una funcion
+    # traducida se reenvia a ella (un jmp no toca registros); p. ej. thunks entre relleno int3
+    d = open(exe, "rb").read()
+    pe = struct.unpack_from("<I", d, 0x3C)[0]
+    nsec, optsz = struct.unpack_from("<H", d, pe + 6)[0], struct.unpack_from("<H", d, pe + 20)[0]
+    base0 = struct.unpack_from("<I", d, pe + 24 + 28)[0]
+    secs = [struct.unpack_from("<IIII", d, pe + 24 + optsz + 40 * i + 8) for i in range(nsec)]
+
+    def thunk_target(va):
+        for vsz, va0, rsz, roff in secs:
+            if base0 + va0 <= va < base0 + va0 + rsz:
+                o = roff + va - base0 - va0
+                if d[o] == 0xE9: return (va + 5 + struct.unpack_from("<i", d, o + 1)[0]) & 0xFFFFFFFF
+                if d[o] == 0xEB: return (va + 2 + struct.unpack_from("<b", d, o + 1)[0]) & 0xFFFFFFFF
+        return None
+
+    nthunk = 0
     for x in externs:
         a = int(x[3:], 16)
+        tt = thunk_target(a) if a not in es else None
         if a in es:
             w(f"uint64_t {x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{ return f_{a:x}(esp, ecx, edx); }}")
             ne += 1
+        elif tt in es:
+            w(f"uint64_t {x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{ return f_{tt:x}(esp, ecx, edx); }}  /* thunk: jmp {tt:x} */")
+            nthunk += 1
         else:
             w(f"__attribute__((weak)) uint64_t {x}(uint32_t esp, uint32_t ecx, uint32_t edx) "
               f"{{ (void)esp; (void)ecx; (void)edx; TRAP(0x{a:x}u); return 0; }}")
@@ -148,7 +169,7 @@ def main():
     open(outp, "w").write("\n".join(W) + "\n")
     maxp = max(pg[i + 1] - pg[i] for i in range(npg))
     print(f"funciones {len(ents)}, paginas {npg} (maximo {maxp} funciones por pagina), "
-          f"importaciones {len(imps)}, externas {len(externs)}: {ne} a f_, {nt} trampas")
+          f"importaciones {len(imps)}, externas {len(externs)}: {ne} a f_, {nthunk} thunks, {nt} trampas")
 
 
 if __name__ == "__main__":
