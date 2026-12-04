@@ -72,7 +72,9 @@ def main():
     os.makedirs(out, exist_ok=True)
     rows = [l.rstrip("\n").split("\t") for l in open(tsv)][1:]
     fns = [(int(r[0], 16), int(r[1], 16), r[3]) for r in rows]
-    ents = {lo for lo, _, _ in fns}
+    # entradas que el traductor llama por su nombre f_XXXX: solo las que se traducen (protos.h);
+    # las demas (funclets de excepcion) son externas rt_XXXX con trampa
+    ents = {lo for lo, _, k in fns if k in kinds}
     want = {lo for lo, _, k in fns if k in kinds}
     # muestra reproducible (X86ALL_SAMPLE=0.1): cada funcion entra segun un hash de su direccion
     frac = float(os.environ.get("X86ALL_SAMPLE", "1"))

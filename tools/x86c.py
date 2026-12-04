@@ -362,7 +362,7 @@ class Fn:
                     if not (self.lo <= v < self.hi):
                         # con limite conocido, un caso puede ir a otra funcion traducida (los finales
                         # del memcpy de la CRT quedan detras de su tabla): llamada de cola
-                        if n is not None and v in g.entries: cases.append(v); continue
+                        if n is not None and g.pe.intext(v) and v in g.entries: cases.append(v); continue
                         break
                     cases.append(v)
                     self.labels.add(v)
@@ -520,6 +520,37 @@ class Fn:
             s = self.xrd128(A[1], addr, nxt)
             return f"{{ X128 s = {s}; {d0}.q[1] = s.q[0]; }}"
         # SSE empaquetado
+        if op == "cmpxchg" and len(A) == 2 and A[1] in R32 and self.width(A[0], A[1]) == 32:
+            # if (eax == dst) { zf = 1; dst = src; } else { zf = 0; eax = dst; }  (flags como cmp eax, dst)
+            d_ = self.rd(A[0], 32, addr, nxt)
+            return (f"{{ uint32_t a = eax, b = {d_}, r = a - b; zf = r == 0; sf = r >> 31; cf = a < b; "
+                    f"of = (((a ^ b) & (a ^ r)) >> 31) & 1; pf = PF(r); "
+                    f"if (zf) {{ {self.wr(A[0], A[1], 32, addr, nxt)} }} else {{ eax = b; }} }}")
+        if op in ("movlhps", "movhlps") and len(A) == 2 and A[0].startswith("xmm") and A[1].startswith("xmm"):
+            dx, sx = self.x(A[0]), self.x(A[1])
+            return f"{dx}.q[1] = {sx}.q[0];" if op == "movlhps" else f"{dx}.q[0] = {sx}.q[1];"
+        if op == "pshuflw" and len(A) == 3 and A[0].startswith("xmm"):
+            # las 4 palabras bajas, elegidas por pares de bits del inmediato; la mitad alta se copia
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0]); k = int(A[2], 0)
+            w = lambda j: f"((s.q[0] >> {16 * ((k >> (2 * j)) & 3)}) & 0xffffull)"
+            return (f"{{ X128 s = {s}; {dx}.q[0] = {w(0)} | ({w(1)} << 16) | ({w(2)} << 32) | ({w(3)} << 48); "
+                    f"{dx}.q[1] = s.q[1]; }}")
+        if op in ("pcmpeqb", "pcmpeqw") and len(A) == 2 and A[0].startswith("xmm"):
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0])
+            if op == "pcmpeqb":
+                return (f"{{ X128 s = {s}; uint8_t *d8 = (uint8_t *)&{dx}, *s8 = (uint8_t *)&s; "
+                        f"for (int i = 0; i < 16; i++) d8[i] = d8[i] == s8[i] ? 0xff : 0; }}")
+            return (f"{{ X128 s = {s}; uint16_t *d16 = (uint16_t *)&{dx}, *s16 = (uint16_t *)&s; "
+                    f"for (int i = 0; i < 8; i++) d16[i] = d16[i] == s16[i] ? 0xffff : 0; }}")
+        if op == "pmovmskb" and len(A) == 2 and A[0] in R32 and A[1].startswith("xmm"):
+            x = self.x(A[1])
+            return (f"{{ const uint8_t *b8 = (const uint8_t *)&{x}; uint32_t m = 0; "
+                    f"for (int i = 0; i < 16; i++) m |= (uint32_t)(b8[i] >> 7) << i; {A[0]} = m; }}")
+        if op == "repnz" and a.startswith("scas BYTE PTR es:[edi]"):
+            # repnz scasb hacia delante (DF = 0; std no se traduce y pararia antes)
+            return ("{ while (ecx) { uint32_t a = eax & 0xffu, b = LD8(edi), r = (a - b) & 0xffu; ecx--; edi++; "
+                    "zf = r == 0; sf = (r >> 7) & 1; cf = a < b; of = (((a ^ b) & (a ^ r)) >> 7) & 1; pf = PF(r); "
+                    "if (zf) break; } }")
         if op == "pinsrw" and len(A) == 3 and A[0].startswith("xmm"):
             # inserta 16 bits (de un registro de 32 o de memoria) en el carril imm & 7
             k = int(A[2], 0) & 7; dx = self.x(A[0])
@@ -631,9 +662,18 @@ class Fn:
         for addr, c in body:
             if addr in self.labels: out.append(f"L{addr:x}:;")
             out.append("  " + c)
-        out.append("  g_esp = esp; return eax | ((uint64_t)edx << 32);")
+        ft = self.fallthrough()
+        out.append(f"  {ft}" if ft else "  g_esp = esp; return eax | ((uint64_t)edx << 32);")
         out.append("}")
         return "\n".join(out)
+
+    def fallthrough(self):
+        """Si la funcion termina sin ret/jmp y cae en la funcion siguiente (cola compartida o
+        continuacion: funcs.py la hace entrada), llamada de cola con todos los registros."""
+        if not self.ins or self.ins[-1][1] in ("ret", "jmp", "int3", "hlt", "ud2"): return None
+        nx = self.hi
+        if nx not in self.g.entries: return None
+        return f"X86_PUT_REGS(); g_esp = esp; return f_{nx:x}(esp, ecx, edx);"
 
     def liveness(self, body):
         """Registros vivos a la entrada de cada instruccion (analisis hacia atras sobre el CFG).
@@ -834,6 +874,9 @@ class Fn:
             if k + 1 < len(chunks):
                 a = chunks[k + 1][0][0]
                 out.append("  " + save(a, ID[a]))
+            elif self.fallthrough():  # cae en la funcion siguiente: llamada con todos los registros
+                out.append(f"  X86_PUT_REGS(); {{ uint64_t r = f_{self.hi:x}(esp, ecx, edx); eax = (uint32_t)r; "
+                           f"edx = (uint32_t)(r >> 32); esp = g_esp; }} " + rsave)
             else:
                 out.append("  g_esp = esp; " + rsave)
             out.append("}")

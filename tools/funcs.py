@@ -208,7 +208,7 @@ def main():
         ents = sorted(entries)
         sys.stderr.write(f"funciones {len(ents)}\n")
         outt = delimit(ents, dis, out, pe, names)
-        new = {t for t in outt if TEXT_LO <= t < TEXT_HI and start[t - TEXT_LO] and after_term[t - TEXT_LO]} - entries - in_text
+        new = {t for t in outt if TEXT_LO <= t < TEXT_HI and start[t - TEXT_LO]} - entries - in_text  # tambien colas compartidas (se llega cayendo): x86c llama a la continuacion al caer
         if not new: break
         sys.stderr.write(f"vuelta {vuelta + 1}: {len(new)} entradas nuevas por llamada de cola\n")
         entries |= new
