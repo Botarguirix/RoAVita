@@ -39,7 +39,7 @@ def main():
             a = int(m.group(1), 16)
             if TEXT_LO <= a < TEXT_HI: starts[a - TEXT_LO] = 1
         mc = CALL.match(line)
-        if mc: calls.add(int(mc.group(2), 16))
+        if mc: calls.add((int(mc.group(1), 16), int(mc.group(2), 16)))
         mb = BR.match(line) or IMM.match(line)
         if mb: t_ = int(mb.group(1), 16); targets[t_] = targets.get(t_, 0) + 1
         mj = JT.match(line)
@@ -68,7 +68,15 @@ def main():
     spans = {t: resume(t, c, t2) for t, (c, t2) in tables.items()
              if TEXT_LO <= resume(t, c, t2) < TEXT_HI and not starts[resume(t, c, t2) - TEXT_LO]}
     nbad = 0
-    for c in calls:
+    # un `call` decodificado dentro de una tabla de .text es un falso (bytes de la tabla de memcpy
+    # en 0x577dfc4 daban `call 0x17d57b0` y se cortaba codigo bueno de un script GML)
+    tr = sorted((t, resume(t, c_, t2)) for t, (c_, t2) in tables.items())
+    trs = [a for a, _ in tr]
+    def in_table(a):
+        k = bisect.bisect_right(trs, a) - 1
+        return k >= 0 and a < tr[k][1]
+    for site, c in calls:
+        if in_table(site): continue
         if not (TEXT_LO <= c < TEXT_HI) or starts[c - TEXT_LO]: continue
         L = next((c - k for k in range(1, 16) if c - k >= TEXT_LO and starts[c - k - TEXT_LO]), None)
         if L is not None and L not in spans: spans[L] = c; nbad += 1
