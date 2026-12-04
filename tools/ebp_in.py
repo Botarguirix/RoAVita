@@ -94,8 +94,57 @@ def check(ins, lo):
     return False
 
 
+XMM_FULLW = {"movsd", "movss", "movaps", "movapd", "movdqa", "movdqu", "movups", "movupd", "movq", "movd",
+             "cvtsi2sd", "cvtsi2ss", "cvtdq2pd", "cvtps2pd", "cvtpd2ps", "cvtss2sd", "cvtsd2ss"}
+
+
+def xmm_access(op, x, r):
+    """'w' si la instruccion escribe xmm r entero sin leerlo, 'r' si lo lee, None si no lo toca."""
+    if not re.search(rf"\b{r}\b", x): return None
+    ops = [t.strip() for t in re.split(r",(?![^\[]*\])", x)]
+    if ops and ops[0] == r:
+        if op in XMM_FULLW and not any(r == o for o in ops[1:]): return "w"
+        if op in ("xorps", "xorpd", "pxor", "subps", "subpd") and len(ops) == 2 and ops[1] == r: return "w"
+    return "r"
+
+
+def xmm_in(ins, lo, regs=("xmm0", "xmm1")):
+    """La funcion lee xmm0/xmm1 al entrar antes de escribirlos (__dtol3 recibe el double en xmm0)."""
+    idx = {a: i for i, (a, _, _) in enumerate(ins)}
+    for r in regs:
+        seen = set(); stack = [0] if ins and ins[0][0] == lo else []
+        while stack:
+            i = stack.pop()
+            while i < len(ins) and i not in seen:
+                seen.add(i)
+                a, op, x = ins[i]
+                acc = xmm_access(op, x, r)
+                if acc == "r": return True
+                if acc == "w" or op in ("ret", "int3", "hlt", "ud2"): break
+                if op.startswith("j"):
+                    m = re.match(r"^0x([0-9a-f]+)$", x)
+                    if m and int(m.group(1), 16) in idx: stack.append(idx[int(m.group(1), 16)])
+                    if op == "jmp": break
+                i += 1
+    return False
+
+
+def xmm_out_targets(ins):
+    """Destinos de call cuyo xmm0 lee quien llama justo despues (__ltod3 devuelve el double en xmm0)."""
+    res = set()
+    for i, (a, op, x) in enumerate(ins):
+        m = re.match(r"^0x([0-9a-f]+)$", x) if op == "call" else None
+        if not m: continue
+        for _, op2, x2 in ins[i + 1:i + 14]:
+            acc = xmm_access(op2, x2, "xmm0")
+            if acc == "r": res.add(int(m.group(1), 16)); break
+            if acc == "w" or op2 in ("call", "ret", "jmp") or op2.startswith("j"): break
+    return res
+
+
 def main():
     dis, tsv, out = sys.argv[1:4]
+    xin = []; xout = set()
     fns = sorted((int(r[0], 16), int(r[1], 16)) for r in (l.rstrip("\n").split("\t") for l in open(tsv))
                  if r[0] != "inicio" and r[3] in ("gml", "rt"))
     los = [lo for lo, _ in fns]
@@ -110,14 +159,21 @@ def main():
             if cur is not None:
                 if check(ins, cur): res.append(cur)
                 elif eax_thru(ins, cur): thru.append(cur)
+                if xmm_in(ins, cur): xin.append(cur)
+                xout |= xmm_out_targets(ins)
             cur, ins = fns[k][0], []
         ins.append((a, m.group(2), m.group(3).strip()))
     if cur is not None:
         if check(ins, cur): res.append(cur)
         elif eax_thru(ins, cur): thru.append(cur)
+        if xmm_in(ins, cur): xin.append(cur)
+        xout |= xmm_out_targets(ins)
     open(out, "w").write("".join(f"{a:x}\n" for a in res))
     open(out + ".eax", "w").write("".join(f"{a:x}\n" for a in thru))
-    print(f"funciones que reciben registros de quien las llama: {len(res)}; que devuelven su eax: {len(thru)}")
+    open(out + ".xin", "w").write("".join(f"{a:x}\n" for a in xin))
+    open(out + ".xout", "w").write("".join(f"{a:x}\n" for a in sorted(xout)))
+    print(f"funciones que reciben registros de quien las llama: {len(res)}; que devuelven su eax: {len(thru)}; "
+          f"que reciben xmm0/xmm1: {len(xin)}; que devuelven xmm0: {len(xout)}")
 
 
 if __name__ == "__main__":

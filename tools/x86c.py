@@ -496,6 +496,7 @@ class Fn:
         if op == "ret":
             n = int(A[0], 0) if A else 0
             fe = "g_ebp = ebp; " if self.start in FRAME_HELPERS else ""
+            if self.start in XMM_OUT: fe += "g_xmm[0] = x0; "
             if self.start in LOGRET:  # depuracion: eax al volver
                 fe += (f"{{ extern void h2_logret(uint32_t, uint32_t, uint32_t); "
                        f"h2_logret(0x{self.start:x}u, 0x{addr:x}u, eax); }} ")
@@ -505,16 +506,44 @@ class Fn:
         if r87 is not None: return r87
         if op in ("fnstcw", "fstcw"): return f"ST16({self.ea(A[0], addr, nxt)}, g_fpucw);"
         if op == "fldcw": return f"g_fpucw = LD16({self.ea(A[0], addr, nxt)});"
-        if op in ("shld", "shrd") and A[0] in R32:
+        if op in ("shld", "shrd") and len(A) == 3 and (A[0] in R32 or (self.ismem(A[0]) and self.width(A[0]) == 32)):
+            # registro o memoria de 32 bits como destino
             n = A[2]
             cnt = "(ecx&31u)" if n == "cl" else f"({int(n, 0) & 31}u)"
             s = self.rd(A[1], 32, addr, nxt)
+            d_ = self.rd(A[0], 32, addr, nxt)
             if op == "shld":
                 e, c = "(d << n) | (s >> (32 - n))", "(d >> (32 - n)) & 1"
             else:
                 e, c = "(d >> n) | (s << (32 - n))", "(d >> (n - 1)) & 1"
-            return (f"{{ uint32_t d = {A[0]}, s = {s}, n = {cnt}; if (n) {{ uint32_t r = {e}; cf = {c}; "
-                    f"zf = r == 0; sf = r >> 31; pf = PF(r); {A[0]} = r; }} }}")
+            return (f"{{ uint32_t d = {d_}, s = {s}, n = {cnt}; if (n) {{ uint32_t r = {e}; cf = {c}; "
+                    f"zf = r == 0; sf = r >> 31; pf = PF(r); {self.wr(A[0], 'r', 32, addr, nxt)} }} }}")
+        if op in ("rcr", "rcl") and len(A) >= 1 and self.width(A[0]) == 32:
+            # rotacion de 33 bits a traves de cf (n mod 33)
+            n = A[1] if len(A) > 1 else "1"
+            cnt = "(ecx & 31u)" if n == "cl" else f"({int(n, 0) & 31}u)"
+            d_ = self.rd(A[0], 32, addr, nxt)
+            if op == "rcl":
+                body = "uint64_t v = ((uint64_t)cf << 32) | d; v = ((v << n) | (v >> (33 - n))) & 0x1ffffffffull;"
+            else:
+                body = "uint64_t v = ((uint64_t)cf << 32) | d; v = ((v >> n) | (v << (33 - n))) & 0x1ffffffffull;"
+            return (f"{{ uint32_t d = {d_}, n = {cnt} % 33u; if (n) {{ {body} uint32_t r = (uint32_t)v; cf = (uint32_t)(v >> 32); "
+                    f"{self.wr(A[0], 'r', 32, addr, nxt)} }} }}")
+        if op == "cld": return ";"  # DF = 0 (el traductor solo hace las cadenas hacia delante)
+        if op == "stc": return "cf = 1;"
+        if op == "clc": return "cf = 0;"
+        if op == "cmc": return "cf ^= 1;"
+        if op in ("psrad", "psraw") and len(A) == 2 and A[0].startswith("xmm") and not A[1].startswith("xmm"):
+            dx = self.x(A[0]); k = int(A[1], 0)
+            if op == "psrad":
+                k = min(k, 31)
+                return f"for (int i = 0; i < 4; i++) {dx}.u[i] = (uint32_t)((int32_t){dx}.u[i] >> {k});"
+            k = min(k, 15)
+            return (f"{{ uint16_t *w16 = (uint16_t *)&{dx}; for (int i = 0; i < 8; i++) "
+                    f"w16[i] = (uint16_t)((int16_t)w16[i] >> {k}); }}")
+        if op == "shufpd" and len(A) == 3 and A[0].startswith("xmm"):
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0]); k = int(A[2], 0)
+            return f"{{ X128 d = {dx}, s = {s}; {dx}.q[0] = d.q[{k & 1}]; {dx}.q[1] = s.q[{(k >> 1) & 1}]; }}"
         # SSE
         d0 = self.x(A[0]) if A else None
         if op in ("movsd", "movq") and len(A) == 2:
@@ -610,6 +639,37 @@ class Fn:
             s = self.xrd128(A[1], addr, nxt)
             return f"{{ X128 s = {s}; {d0}.q[1] = s.q[0]; }}"
         # SSE empaquetado
+        if op in ("psllq", "psrlq", "pslld", "psrld", "psllw", "psrlw") and len(A) == 2 and A[0].startswith("xmm") \
+                and (A[1].startswith("xmm") or self.ismem(A[1])):
+            # cuenta en los 64 bits bajos del operando; si pasa del ancho del carril, el carril queda a 0
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0]); left = op.startswith("psll")
+            w = {"q": 64, "d": 32, "w": 16}[op[-1]]
+            sh = "<<" if left else ">>"
+            if w == 64:
+                return (f"{{ uint64_t n = ({s}).q[0]; for (int i = 0; i < 2; i++) "
+                        f"{dx}.q[i] = n > 63 ? 0 : {dx}.q[i] {sh} n; }}")
+            if w == 32:
+                return (f"{{ uint64_t n = ({s}).q[0]; for (int i = 0; i < 4; i++) "
+                        f"{dx}.u[i] = n > 31 ? 0 : {dx}.u[i] {sh} n; }}")
+            return (f"{{ uint64_t n = ({s}).q[0]; uint16_t *w16 = (uint16_t *)&{dx}; for (int i = 0; i < 8; i++) "
+                    f"w16[i] = n > 15 ? 0 : (uint16_t)(w16[i] {sh} n); }}")
+        if op in ("paddb", "psubb", "paddw", "psubw") and len(A) == 2 and A[0].startswith("xmm"):
+            # suma/resta empaquetada por bytes o palabras, sin saturacion
+            s = self.xrd128(A[1], addr, nxt); dx = self.x(A[0]); c = "+" if op.startswith("padd") else "-"
+            if op.endswith("b"):
+                return (f"{{ X128 s = {s}; uint8_t *d8 = (uint8_t *)&{dx}, *s8 = (uint8_t *)&s; "
+                        f"for (int i = 0; i < 16; i++) d8[i] = (uint8_t)(d8[i] {c} s8[i]); }}")
+            return (f"{{ X128 s = {s}; uint16_t *d16 = (uint16_t *)&{dx}, *s16 = (uint16_t *)&s; "
+                    f"for (int i = 0; i < 8; i++) d16[i] = (uint16_t)(d16[i] {c} s16[i]); }}")
+        if op in ("sqrtsd", "sqrtss", "sqrtpd", "sqrtps") and len(A) == 2 and A[0].startswith("xmm"):
+            dx = self.x(A[0])
+            if op == "sqrtsd": return f"{dx}.d[0] = __builtin_sqrt({self.xrd64(A[1], addr, nxt)});"
+            if op == "sqrtss":
+                s_ = f"{self.x(A[1])}.f[0]" if A[1].startswith("xmm") else f"LDF({self.ea(A[1], addr, nxt)})"
+                return f"{dx}.f[0] = __builtin_sqrtf({s_});"
+            s = self.xrd128(A[1], addr, nxt)
+            if op == "sqrtpd": return f"{{ X128 s = {s}; {dx}.d[0] = __builtin_sqrt(s.d[0]); {dx}.d[1] = __builtin_sqrt(s.d[1]); }}"
+            return f"{{ X128 s = {s}; for (int i = 0; i < 4; i++) {dx}.f[i] = __builtin_sqrtf(s.f[i]); }}"
         if op == "cmpxchg" and len(A) == 2 and A[1] in R32 and self.width(A[0], A[1]) == 32:
             # if (eax == dst) { zf = 1; dst = src; } else { zf = 0; eax = dst; }  (flags como cmp eax, dst)
             d_ = self.rd(A[0], 32, addr, nxt)
@@ -744,7 +804,8 @@ class Fn:
         out = [f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{",
                "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = 0;",
                "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;" + ((" X86_GET_REGS();" if self.start in CONT or self.start in EBP_IN else " eax = g_r[0];" if self.start in EAX_THRU else "")),
-               "  X128 " + ", ".join(f"x{i} = {{{{0}}}}" for i in range(8)) + ";",
+               "  X128 " + ", ".join(f"x{i} = {{{{0}}}}" for i in range(8)) + ";"
+               + (" x0 = g_xmm[0]; x1 = g_xmm[1];" if self.start in XMM_IN else ""),
                f"  X86_TRACE(0x{self.start:x}u);"]
         if self.start in LOGRET:  # depuracion: argumentos al entrar (h2.c)
             out.append(f"  {{ extern void h2_logargs(uint32_t, uint32_t, uint32_t, uint32_t); "
@@ -874,6 +935,11 @@ class Fn:
                     keep = FLW.findall(m.group(1))[:1]  # expresion con efectos: no se toca
                 return "".join(f"{f} = " for f in keep) + m.group(2) + ";" if keep else ""
             c2 = FLA.sub(fix, c)
+            # test/cmp sobre memoria sin ningun flag vivo: la lectura se conserva como volatile. Son
+            # sondeos de pila (__chkstk: test [eax], eax pagina a pagina para que Windows la haga
+            # crecer); sin esto el compilador quitaba la lectura y la pila no crecia.
+            if c2 != c and self.ins[i][1] in ("test", "cmp") and not FLW.search(c2) and "LD32(" in c2:
+                c2 = c2.replace("LD32(", "*(volatile uint32_t *)P(", 1)
             out.append((addr, re.sub(r"  +", " ", c2) if c2 != c else c))
         return out
 
@@ -974,7 +1040,8 @@ class Fn:
         out.append(f"  {S} s; memset(&s, 0, sizeof s); s.esp = esp; s.ecx = ecx; s.edx = edx;"
                    + (" s.eax = g_r[0]; s.ebx = g_r[1]; s.esi = g_r[2]; s.edi = g_r[3]; s.ebp = g_r[4];"
                       " s.zf = g_r[5]; s.cf = g_r[6]; s.sf = g_r[7]; s.of = g_r[8]; s.pf = g_r[9];" if self.start in CONT or self.start in EBP_IN
-                      else " s.eax = g_r[0];" if self.start in EAX_THRU else ""))
+                      else " s.eax = g_r[0];" if self.start in EAX_THRU else "")
+                   + (" s.x0 = g_xmm[0]; s.x1 = g_xmm[1];" if self.start in XMM_IN else ""))
         out.append(f"  X86_TRACE(0x{self.start:x}u);")
         out.append(f"  uint32_t pc = {ID[chunks[0][0][0]]}u;")
         out.append("  while (pc) {")
@@ -1011,6 +1078,12 @@ LOGRET = {int(x, 16) for x in os.environ.get("X86C_LOGRET", "").split(",") if x}
 CONT = set()
 if os.environ.get("X86C_CONT"):
     CONT = {int(l, 16) for l in open(os.environ["X86C_CONT"]) if l.strip()}
+# xmm0/xmm1 entre funciones (ebp_in.py, .xin/.xout): helpers de MSVC con convenio propio
+XMM_IN, XMM_OUT = set(), set()
+if os.environ.get("X86C_EBP_IN"):
+    for suf, st in ((".xin", XMM_IN), (".xout", XMM_OUT)):
+        if os.path.exists(os.environ["X86C_EBP_IN"] + suf):
+            st |= {int(l, 16) for l in open(os.environ["X86C_EBP_IN"] + suf) if l.strip()}
 EAX_THRU = set()
 if os.environ.get("X86C_EBP_IN") and os.path.exists(os.environ["X86C_EBP_IN"] + ".eax"):
     EAX_THRU = {int(l, 16) for l in open(os.environ["X86C_EBP_IN"] + ".eax") if l.strip()}
@@ -1043,9 +1116,11 @@ class Gen:
         # la funcion lee registros de quien llama (ebp_in.py: ebp de un __finally, eax de _alloca...)
         # o es una continuacion: se le pasan todos en g_r
         pe = "X86_PUT_REGS(); " if tv in EBP_IN or tv in CONT else "g_r[0] = eax; " if tv in EAX_THRU else ""
+        if tv in XMM_IN: pe += "g_xmm[0] = x0; g_xmm[1] = x1; "  # recibe el double en xmm0 (__dtol3)
         if tail:
             return f"{pe}g_esp = esp; return {name}(esp, ecx, edx);"
         fe = " ebp = g_ebp;" if tv in FRAME_HELPERS else ""  # la auxiliar monta el marco de quien llama
+        if tv in XMM_OUT: fe += " x0 = g_xmm[0];"  # devuelve el double en xmm0 (__ltod3)
         return (f"{{ {pe}esp -= 4; uint64_t r = {name}(esp, ecx, edx); eax = (uint32_t)r; "
                 f"edx = (uint32_t)(r >> 32); esp = g_esp;{fe} }}")
 

@@ -31,6 +31,7 @@ extern X86_TLS uint32_t g_r[10];  /* registros y flags que se pasan a una contin
 #define X86_GET_REGS() (eax = g_r[0], ebx = g_r[1], esi = g_r[2], edi = g_r[3], ebp = g_r[4], \
     zf = g_r[5], cf = g_r[6], sf = g_r[7], of = g_r[8], pf = g_r[9])
 extern X86_TLS uint32_t g_ebp;
+extern X86_TLS X128 g_xmm[2];      /* xmm0/xmm1 que se pasan a/desde helpers con convenio propio (__dtol3, __ltod3) */
 /* Rastro de depuracion (arnes de PC, -DX86_TRACE_ON): ultimas 64 funciones traducidas en las que
    se entro, por hilo. En la Vita no se compila. */
 #ifdef X86_TRACE_ON

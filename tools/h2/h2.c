@@ -72,7 +72,28 @@ h2t *h2_self(void) {
 }
 
 /* Depuracion (X86C_LOGRET de x86c.py): argumentos y valor de vuelta de funciones concretas */
+static void log_str(const char *what, uint32_t p) {
+    MEMORY_BASIC_INFORMATION mb;
+    if (!p || !VirtualQuery(P(p), &mb, sizeof mb) || mb.State != MEM_COMMIT) return;
+    char txt[400]; int k = 0;
+    for (const char *c = P(p); *c && k < 399; c++) txt[k++] = (*c >= 32 && *c < 127) ? *c : '.';
+    txt[k] = 0;
+    h2_log("    %s: %s\n", what, txt);
+}
 void h2_logargs(uint32_t f, uint32_t esp, uint32_t ecx, uint32_t edx) {
+    if (f == 0x5578810u) {  /* funcion integrada (result, self, other, argc, args): vuelca los RValue */
+        uint32_t argc = LD32(esp + 16), args = LD32(esp + 20);
+        for (uint32_t k = 0; k < argc && k < 6; k++) {
+            uint32_t rv = args + 16u * k;
+            h2_log("    arg %u: kind %x flags %x val %08x %08x (double %g)\n", (unsigned)k, (unsigned)LD32(rv + 12),
+                   (unsigned)LD32(rv + 8), (unsigned)LD32(rv), (unsigned)LD32(rv + 4), LDD(rv));
+        }
+    }
+    if (f == 0x5549940u) {  /* YYError(fmt, ...): el mensaje de error de GML */
+        uint32_t fmt = LD32(esp + 4);
+        log_str("YYError formato", fmt);
+        if (fmt && strstr((const char *)P(fmt), "%s")) log_str("YYError argumento 1", LD32(esp + 8));
+    }
     h2_log("  > %x(%x, %x, %x, %x) ecx=%x edx=%x\n", (unsigned)f, (unsigned)LD32(esp + 4), (unsigned)LD32(esp + 8),
            (unsigned)LD32(esp + 12), (unsigned)LD32(esp + 16), (unsigned)ecx, (unsigned)edx);
 }
@@ -161,6 +182,22 @@ uint64_t imp_KERNEL32_GetProcAddress(uint32_t esp, uint32_t ecx, uint32_t edx) {
     return (uint32_t)(uintptr_t)p;
 }
 
+/* WriteFile: se registra lo que escribe el juego (su registro de errores, la consola). */
+uint64_t imp_KERNEL32_WriteFile(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    HANDLE h = (HANDLE)(uintptr_t)LD32(esp + 4);
+    const char *buf = P(LD32(esp + 8));
+    DWORD n = LD32(esp + 12), done = 0;
+    char txt[256]; DWORD k = n < 255 ? n : 255;
+    for (DWORD i = 0; i < k; i++) txt[i] = (buf[i] >= 32 && buf[i] < 127) ? buf[i] : '.';
+    txt[k] = 0;
+    h2_log("  WriteFile(%p, %lu bytes): %s\n", (void *)h, (unsigned long)n, txt);
+    BOOL r = WriteFile(h, buf, n, &done, (LPOVERLAPPED)(uintptr_t)LD32(esp + 20));
+    if (LD32(esp + 16)) ST32(LD32(esp + 16), done);
+    g_esp = esp + 4 + 20;
+    return (uint32_t)r;
+}
+
 /* Excepciones (accesos invalidos en el codigo C): se registran antes de que el proceso muera. */
 static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
     DWORD c = e->ExceptionRecord->ExceptionCode;
@@ -177,6 +214,17 @@ static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
            (unsigned long)(e->ContextRecord->Eip - (DWORD)(uintptr_t)m),
            (unsigned long)e->ContextRecord->Esp, (unsigned long)e->ContextRecord->Ebp,
            (unsigned long)e->ContextRecord->Eax, (unsigned long)e->ContextRecord->Ecx, (unsigned long)e->ContextRecord->Edx);
+    if (c == 0xE06D7363u && e->ExceptionRecord->NumberParameters >= 3) {
+        /* throw de C++ (MSVC): [1] objeto, [2] ThrowInfo -> +0xC CatchableTypeArray -> [1] tipo -> +4 TypeDescriptor -> +8 nombre */
+        uint32_t obj = (uint32_t)e->ExceptionRecord->ExceptionInformation[1];
+        uint32_t ti = (uint32_t)e->ExceptionRecord->ExceptionInformation[2];
+        uint32_t cta = ti ? LD32(ti + 0xC) : 0, ct = cta ? LD32(cta + 4) : 0, td = ct ? LD32(ct + 4) : 0;
+        h2_log("  throw de C++: objeto %08x, tipo %s\n", (unsigned)obj, td ? (const char *)P(td + 8) : "?");
+        if (obj) h2_log("  primeras palabras del objeto: %08x %08x %08x %08x\n", (unsigned)LD32(obj), (unsigned)LD32(obj + 4),
+                        (unsigned)LD32(obj + 8), (unsigned)LD32(obj + 12));
+        dump_trace();
+        dump_imports();
+    }
     if (c == EXCEPTION_ACCESS_VIOLATION) {
         dump_trace();
         dump_imports();

@@ -33,7 +33,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
 | 9.3 Runtime nativo | 🔶 Fases 3 (arrays) y 4 (operadores, `YYCreateString`) hechas 🖥️. Siguen: variables integradas (necesitan 9.2: `CInstance`), concatenación de strings, `CallLegacyFunction` |
 | 9.2 ABI | 🔶 `CInstance`, `with`, tabla de funciones integradas |
-| 2.1–2.2 Arnés en PC (H2) | 🔶 Arranca y pasa la inicialización de la CRT; ahora, un fallo de la cookie /GS. Después: pantalla de título y huellas iguales al original |
+| 2.1–2.2 Arnés en PC (H2) | 🔶 04-12: el juego traducido **inicializa Steam, crea su ventana y el dispositivo Direct3D 11, carga `data.win` y ejecuta GML** (evento Create del primer objeto). Ahora: el paso de `xmm0` a `__dtol3` (daba alineación 0 en `buffer_create`). Después: pantalla de título y huellas iguales al original |
 
 ### B. Lo puede comprobar Claude en la Vita (.42; agente: capturas, entradas, archivos)
 

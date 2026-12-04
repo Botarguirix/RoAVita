@@ -92,6 +92,7 @@ def main():
     w("uint32_t g_mxcsr = 0x1F80u;")
     w("X86_TLS uint32_t g_ebp;")
     w("X86_TLS uint32_t g_r[10];")
+    w("X86_TLS X128 g_xmm[2];")
     w("volatile int g_x86_lock;")
     w("__attribute__((weak)) uint64_t dispatch_miss(uint32_t esp, uint32_t ecx, uint32_t edx) "
       "{ (void)esp; (void)ecx; (void)edx; TRAP(g_dispatch_miss); return 0; }")
