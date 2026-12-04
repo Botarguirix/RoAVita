@@ -550,7 +550,9 @@ class Fn:
     def emit(self):
         body = []
         for i, (addr, op, a) in enumerate(self.ins):
-            nxt = self.ins[i + 1][0] if i + 1 < len(self.ins) else addr + 1
+            # ultima instruccion: hasta el fin real de la funcion (con addr + 1 solo se miraba el primer
+            # byte y se perdia la reubicacion del operando: jmp [IAT] de los thunks quedaba sin D())
+            nxt = self.ins[i + 1][0] if i + 1 < len(self.ins) else max(self.hi, addr + 1)
             try:
                 c = self.tr(addr, op, a, nxt)
             except (NotImplementedError, ValueError, IndexError) as e:
