@@ -400,6 +400,19 @@ class Fn:
             c = "r & 1" if op == "rol" else "r >> 31"
             return (f"{{ uint32_t a = {a_}, n = {cnt}; if (n) {{ uint32_t r = {e}; cf = {c}; "
                     f"{self.wr(A[0], 'r', 32, addr, nxt)} }} }}")
+        if op in ("rol", "ror") and self.width(A[0]) in (8, 16):
+            # 8/16 bits (clasificacion de x87 en la CRT: shl ch,1; sar ch,1; rol ch,1): el contador se
+            # enmascara a 5 bits y se rota modulo el ancho; cf solo cambia si el contador no es 0
+            w = self.width(A[0]); m = (1 << w) - 1
+            n = A[1] if len(A) > 1 else "1"
+            cnt = "(ecx&31u)" if n == "cl" else f"({int(n, 0) & 31}u)"
+            a_ = self.rd(A[0], w, addr, nxt)
+            e = f"((a << k) | (a >> (({w} - k) % {w}))) & {m}u" if op == "rol" else f"((a >> k) | (a << (({w} - k) % {w}))) & {m}u"
+            c = "r & 1" if op == "rol" else f"r >> {w - 1}"
+            return (f"{{ uint32_t a = ({a_}) & {m}u, n = {cnt}; if (n) {{ uint32_t k = n % {w}; uint32_t r = {e}; "
+                    f"cf = {c}; {self.wr(A[0], 'r', w, addr, nxt)} }} }}")
+        if op == "xlat":  # al = [ebx + al]
+            return "eax = (eax & ~0xffu) | LD8(ebx + (eax & 0xffu));"
         if op in ("bt", "bts", "btr", "btc") and A[0] in R32:
             b = self.rd(A[1], 32, addr, nxt)
             e = {"bt": "", "bts": "a | (1u << n)", "btr": "a & ~(1u << n)", "btc": "a ^ (1u << n)"}[op]
