@@ -39,7 +39,8 @@ static void *alloc32(size_t n) { return mmap(0, n, PROT_READ | PROT_WRITE, MAP_P
 #define RDATA_N (0x5FC4000u - RDATA_LO)
 
 uint32_t g_esp, g_delta, g_fs[16], g_fpucw = 0x27F;
-double g_st0;
+double g_fpr[8];
+uint32_t g_ftop, g_fsw;
 static jmp_buf jb;
 static uint32_t trap, nlog, lg[16];
 void TRAP(uint32_t a) { trap = a ? a : 1; longjmp(jb, 1); }

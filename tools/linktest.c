@@ -14,7 +14,8 @@
 #endif
 
 uint32_t g_esp, g_delta, g_fs[16], g_fpucw = 0x27F;
-double g_st0;
+double g_fpr[8];
+uint32_t g_ftop, g_fsw;
 static FILE *out;
 static void fin(int code) {
     fprintf(out, "fin %d\n", code);

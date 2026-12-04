@@ -16,7 +16,8 @@
 #include "../imgload.h"
 
 X86_TLS uint32_t g_esp, g_fs[16], g_fpucw = 0x27F;
-X86_TLS double g_st0;
+X86_TLS double g_fpr[8];
+X86_TLS uint32_t g_ftop, g_fsw;
 void h2_log(const char *fmt, ...);
 X86_TLS uint32_t g_trace[64], g_trace_n;
 static void dump_trace(void) {

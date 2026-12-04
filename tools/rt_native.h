@@ -94,7 +94,7 @@ uint64_t rtn_554a750_slow(uint32_t esp, uint32_t ecx, uint32_t edx);
 #else
 static inline uint64_t rtn_5557a60(uint32_t esp, uint32_t ecx, uint32_t edx) {
     uint32_t rv = LD32(esp);
-    if (RV_KIND(rv) == K_REAL) { g_st0 = LDD(rv); return (uint64_t)edx << 32; }
+    if (RV_KIND(rv) == K_REAL) { FPUSH(LDD(rv)); return (uint64_t)edx << 32; }
     return rtn_5557a60_slow(esp, ecx, edx);
 }
 static inline uint64_t rtn_55575c0(uint32_t esp, uint32_t ecx, uint32_t edx) {

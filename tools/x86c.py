@@ -178,6 +178,112 @@ class Fn:
         if o.startswith("xmm"): return self.x(o)
         return f"LDX({self.ea(o, addr, nxt)})"
 
+    # --- x87 ------------------------------------------------------------------------
+    def fmem(self, o, addr, nxt):
+        """lectura de un operando de memoria x87 como double (float, double, extendido de 80 bits)."""
+        e = self.ea(o, addr, nxt)
+        w = self.width(o)
+        if o.startswith("TBYTE"): return f"LD80({e})"
+        return f"LDD({e})" if w == 64 else f"(double)LDF({e})"
+
+    def x87(self, op, A, addr, nxt):
+        """Instrucciones x87 con una pila real de 8 registros. Devuelve None si op no es x87."""
+        if not op.startswith("f"): return None
+        sti = lambda o: int(o[3]) if o.startswith("st(") else 0  # "st(3)" -> 3, "st" -> 0
+        ismem = bool(A) and self.ismem(A[0])
+        if op in ("fld", "fild", "fldz", "fld1", "fldpi", "fldl2e", "fldl2t", "fldlg2", "fldln2"):
+            if op == "fild":
+                w = self.width(A[0]); e = self.ea(A[0], addr, nxt)
+                v = {16: f"(int16_t)LD16({e})", 32: f"(int32_t)LD32({e})", 64: f"(int64_t)LD64({e})"}[w]
+                return f"FPUSH((double){v});"
+            if op == "fld":
+                if ismem: return f"FPUSH({self.fmem(A[0], addr, nxt)});"
+                return f"FPUSH(ST({sti(A[0])}));"
+            k = {"fldz": "0.0", "fld1": "1.0", "fldpi": "3.14159265358979323846", "fldl2e": "1.44269504088896340736",
+                 "fldl2t": "3.32192809488736234787", "fldlg2": "0.30102999566398119521", "fldln2": "0.69314718055994530942"}[op]
+            return f"FPUSH({k});"
+        if op in ("fst", "fstp"):
+            pop = " FPOP();" if op == "fstp" else ""
+            if not A or not ismem:
+                return f"ST({sti(A[0]) if A else 1}) = ST(0);{pop}"
+            e = self.ea(A[0], addr, nxt); w = self.width(A[0])
+            if A[0].startswith("TBYTE"): return f"ST80({e}, ST(0));{pop}"
+            return (f"STD({e}, ST(0));" if w == 64 else f"STF({e}, (float)ST(0));") + pop
+        if op in ("fist", "fistp", "fisttp"):
+            w = self.width(A[0]); e = self.ea(A[0], addr, nxt)
+            rnd = "FTRUNC" if op == "fisttp" else "FROUND"
+            st = {16: f"ST16({e}, (uint32_t)(int16_t)FIST(ST(0), 16, {rnd}))",
+                  32: f"ST32({e}, (uint32_t)FIST(ST(0), 32, {rnd}))",
+                  64: f"ST64({e}, (uint64_t)FIST(ST(0), 64, {rnd}))"}[w]
+            return st + ";" + (" FPOP();" if op != "fist" else "")
+        if op in ("fadd", "fsub", "fmul", "fdiv", "fsubr", "fdivr", "faddp", "fsubp", "fmulp", "fdivp", "fsubrp", "fdivrp",
+                  "fiadd", "fisub", "fimul", "fidiv", "fisubr", "fidivr"):
+            if ismem or op.startswith("fi"):
+                base = op[2:] if op.startswith("fi") else op[1:]
+                if op.startswith("fi"):
+                    w = self.width(A[0]); e = self.ea(A[0], addr, nxt)
+                    m = f"(double)(int{w}_t)LD{w}({e})" if w in (16, 32) else f"(double)(int64_t)LD64({e})"
+                else:
+                    m = self.fmem(A[0], addr, nxt)
+                ex = {"add": "ST(0) + m", "sub": "ST(0) - m", "mul": "ST(0) * m", "div": "ST(0) / m",
+                      "subr": "m - ST(0)", "divr": "m / ST(0)"}[base]
+                return f"{{ double m = {m}; ST(0) = {ex}; }}"
+            # formas entre registros: por los bytes (objdump invierte fsub/fsubr y fdiv/fdivr aqui)
+            o = self.g.pe.va2off(addr)
+            b0, mr = self.g.pe.d[o], self.g.pe.d[o + 1]
+            i, grp = mr & 7, (mr >> 3) & 7
+            name = {0: "add", 1: "mul", 4: "sub", 5: "subr", 6: "div", 7: "divr"}.get(grp)
+            if b0 == 0xD8 and name:  # st(0) = st(0) op st(i)
+                ex = {"add": "a + b", "mul": "a * b", "sub": "a - b", "subr": "b - a", "div": "a / b", "divr": "b / a"}[name]
+                return f"{{ double a = ST(0), b = ST({i}); ST(0) = {ex}; }}"
+            if b0 in (0xDC, 0xDE) and name:  # st(i) = st(i) op st(0); DE: y pop
+                # Intel: DC E0+i = FSUBR st(i),st(0) -> st(i) = st(0) - st(i); DC E8+i = FSUB -> st(i) - st(0)
+                ex = {"add": "a + b", "mul": "a * b", "subr": "a - b", "sub": "b - a", "divr": "a / b", "div": "b / a"}[name]
+                return f"{{ double a = ST(0), b = ST({i}); ST({i}) = {ex}; }}" + (" FPOP();" if b0 == 0xDE else "")
+            raise NotImplementedError(op)
+        if op == "fxch":
+            i = sti(A[0]) if A else 1
+            return f"{{ double t = ST(0); ST(0) = ST({i}); ST({i}) = t; }}"
+        if op == "fchs": return "ST(0) = -ST(0);"
+        if op == "fabs": return "ST(0) = __builtin_fabs(ST(0));"
+        if op == "fsqrt": return "ST(0) = __builtin_sqrt(ST(0));"
+        if op == "frndint": return "ST(0) = FRND(ST(0));"
+        if op == "fscale": return "ST(0) = __builtin_ldexp(ST(0), (int)__builtin_trunc(ST(1)));"
+        if op in ("fprem", "fprem1"):
+            f = "__builtin_fmod" if op == "fprem" else "__builtin_remainder"
+            return f"ST(0) = {f}(ST(0), ST(1)); g_fsw &= ~0x400u;"
+        if op == "f2xm1": return "ST(0) = __builtin_exp2(ST(0)) - 1.0;"
+        if op == "fyl2x": return "{ double v = ST(1) * __builtin_log2(ST(0)); FPOP(); ST(0) = v; }"
+        if op == "fyl2xp1": return "{ double v = ST(1) * __builtin_log2(ST(0) + 1.0); FPOP(); ST(0) = v; }"
+        if op == "fpatan": return "{ double v = __builtin_atan2(ST(1), ST(0)); FPOP(); ST(0) = v; }"
+        if op == "fsin": return "ST(0) = __builtin_sin(ST(0)); g_fsw &= ~0x400u;"
+        if op == "fcos": return "ST(0) = __builtin_cos(ST(0)); g_fsw &= ~0x400u;"
+        if op == "fptan": return "ST(0) = __builtin_tan(ST(0)); FPUSH(1.0); g_fsw &= ~0x400u;"
+        if op in ("fcom", "fcomp", "fcompp", "fucom", "fucomp", "fucompp", "ficom", "ficomp", "ftst"):
+            if op == "ftst": b = "0.0"
+            elif op.startswith("fi"):
+                w = self.width(A[0]); b = f"(double)(int{w}_t)LD{w}({self.ea(A[0], addr, nxt)})"
+            elif ismem: b = self.fmem(A[0], addr, nxt)
+            else: b = f"ST({sti(A[0]) if A else 1})"
+            pops = 2 if op.endswith("pp") else 1 if op.endswith("p") else 0
+            return f"FCOM(ST(0), {b});" + " FPOP();" * pops
+        if op in ("fcomi", "fcomip", "fucomi", "fucomip"):
+            i = sti(A[1]) if len(A) > 1 else 1
+            return (f"{{ double a = ST(0), b = ST({i}); int u = a != a || b != b; zf = u || a == b; pf = u; "
+                    f"cf = u || a < b; of = 0; sf = 0; }}" + (" FPOP();" if op.endswith("p") else ""))
+        if op == "fxam":  # C3 C2 C0 = clase, C1 = signo
+            return ("{ double v = ST(0); uint32_t c = v != v ? 0x0100u : __builtin_isinf(v) ? 0x0500u : v == 0 ? 0x4000u : "
+                    "__builtin_fabs(v) < 2.2250738585072014e-308 ? 0x4400u : 0x0400u; "
+                    "if (__builtin_signbit(v)) c |= 0x200u; g_fsw = (g_fsw & ~0x4700u) | c; }")
+        if op in ("fnstsw", "fstsw"):
+            sw = "((g_fsw & ~0x3800u) | (g_ftop << 11))"
+            if A and A[0] == "ax": return f"eax = (eax & 0xffff0000u) | {sw};"
+            return f"ST16({self.ea(A[0], addr, nxt)}, {sw});"
+        if op in ("ffree", "ffreep"): return ";"
+        if op == "fincstp": return "g_ftop = (g_ftop + 1u) & 7u;"
+        if op == "fdecstp": return "g_ftop = (g_ftop - 1u) & 7u;"
+        return None
+
     # --- una instruccion -----------------------------------------------------------
     def tr(self, addr, op, a, nxt):
         A = [s.strip() for s in re.split(r",(?![^\[]*\])", a)] if a else []
@@ -205,6 +311,9 @@ class Fn:
         if op == "ldmxcsr": return f"g_mxcsr = LD32({self.ea(A[0], addr, nxt)});"
         if op == "sahf":
             return "{ uint32_t h = (eax >> 8) & 0xffu; sf = (h >> 7) & 1; zf = (h >> 6) & 1; pf = (h >> 2) & 1; cf = h & 1; }"
+        if op == "bsf" and len(A) == 2 and A[0] in R32:
+            s_ = self.rd(A[1], 32, addr, nxt)
+            return f"{{ uint32_t s = {s_}; if (s) {{ {A[0]} = (uint32_t)__builtin_ctz(s); zf = 0; }} else {{ zf = 1; }} }}"
         if op == "bsr" and len(A) == 2 and A[0] in R32:
             s_ = self.rd(A[1], 32, addr, nxt)
             return f"{{ uint32_t s = {s_}; if (s) {{ {A[0]} = 31u - (uint32_t)__builtin_clz(s); zf = 0; }} else {{ zf = 1; }} }}"
@@ -391,28 +500,9 @@ class Fn:
                 fe += (f"{{ extern void h2_logret(uint32_t, uint32_t, uint32_t); "
                        f"h2_logret(0x{self.start:x}u, 0x{addr:x}u, eax); }} ")
             return f"{fe}esp += {4 + n}; g_esp = esp; return eax | ((uint64_t)edx << 32);"
-        # x87: solo st(0) devuelto por una llamada
-        if op == "fstp":
-            w = self.width(A[0])
-            if A[0].startswith("st"): return ";"
-            return (f"STD({self.ea(A[0], addr, nxt)}, g_st0);" if w == 64
-                    else f"STF({self.ea(A[0], addr, nxt)}, (float)g_st0);")
-        if op == "fld":
-            w = self.width(A[0])
-            return f"g_st0 = {'LDD' if w == 64 else '(double)LDF'}({self.ea(A[0], addr, nxt)});"
-        # x87 para int64 <-> double (MSVC: fnstcw / fldcw truncar / fistp / fldcw). Modelo: st0 en
-        # g_st0 (double, no 80 bits: con |v| > 2^53 puede diferir) y palabra de control en g_fpucw.
-        if op == "fild":
-            w = self.width(A[0]); e = self.ea(A[0], addr, nxt)
-            v = {16: f"(int16_t)LD16({e})", 32: f"(int32_t)LD32({e})", 64: f"(int64_t)LD64({e})"}[w]
-            return f"g_st0 = (double){v};"
-        if op in ("fistp", "fist", "fisttp"):
-            w = self.width(A[0]); e = self.ea(A[0], addr, nxt)
-            rnd = "FTRUNC" if op == "fisttp" else "FROUND"
-            st = {16: f"ST16({e}, (uint32_t)(int16_t)FIST(g_st0, 16, {rnd}))",
-                  32: f"ST32({e}, (uint32_t)FIST(g_st0, 32, {rnd}))",
-                  64: f"ST64({e}, (uint64_t)FIST(g_st0, 64, {rnd}))"}[w]
-            return st + ";"
+        # x87: pila de 8 registros (x86rt.h: g_fpr, g_ftop; ST(i); FPUSH/FPOP). double, no 80 bits.
+        r87 = self.x87(op, A, addr, nxt)
+        if r87 is not None: return r87
         if op in ("fnstcw", "fstcw"): return f"ST16({self.ea(A[0], addr, nxt)}, g_fpucw);"
         if op == "fldcw": return f"g_fpucw = LD16({self.ea(A[0], addr, nxt)});"
         if op in ("shld", "shrd") and A[0] in R32:

@@ -64,13 +64,13 @@ uint64_t rtn_401870_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
     }
 }
 
-/* 0x5557A60 double REAL_RValue(const RValue*) cdecl, resultado en st0 (g_st0). */
+/* 0x5557A60 double REAL_RValue(const RValue*) cdecl, resultado en st0: se mete en la pila x87 (FPUSH). */
 uint64_t rtn_5557a60_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
     uint32_t rv = LD32(esp);
     switch (RV_KIND(rv)) {
-    case K_REAL: case K_BOOL: g_st0 = LDD(rv); return (uint64_t)edx << 32;
-    case K_PTR: case K_INT32: g_st0 = (double)(int32_t)LD32(rv); return (uint64_t)edx << 32;
-    case K_INT64: g_st0 = (double)(int64_t)LD64(rv); return (uint64_t)edx << 32;
+    case K_REAL: case K_BOOL: FPUSH(LDD(rv)); return (uint64_t)edx << 32;
+    case K_PTR: case K_INT32: FPUSH((double)(int32_t)LD32(rv)); return (uint64_t)edx << 32;
+    case K_INT64: FPUSH((double)(int64_t)LD64(rv)); return (uint64_t)edx << 32;
     default: RTN_FALLBACK(rt_5557a60);
     }
 }

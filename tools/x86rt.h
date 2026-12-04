@@ -12,7 +12,16 @@ typedef uint64_t (*xfn)(uint32_t, uint32_t, uint32_t);
 #define X86_TLS
 #endif
 extern X86_TLS uint32_t g_esp;     /* esp tras volver de una funcion traducida */
-extern X86_TLS double g_st0;       /* st(0): valor double devuelto por una llamada */
+/* Pila x87 de 8 registros (double, no 80 bits: con |v| > 2^53 puede diferir del x86). g_st0 es
+   ST(0): una funcion que devuelve double lo deja en la cima (FPUSH) y quien llama lo saca con
+   fstp (FPOP). La pila es circular: un desequilibrio no se sale de la memoria.
+   g_fsw: palabra de estado (C0 0x100, C2 0x400, C3 0x4000; la cima se compone al leerla). */
+extern X86_TLS double g_fpr[8];
+extern X86_TLS uint32_t g_ftop, g_fsw;
+#define ST(i) g_fpr[(g_ftop + (uint32_t)(i)) & 7u]
+#define g_st0 ST(0)
+#define FPUSH(v) do { double v_ = (v); g_ftop = (g_ftop - 1u) & 7u; g_fpr[g_ftop] = v_; } while (0)
+#define FPOP() (g_ftop = (g_ftop + 1u) & 7u)
 extern uint32_t g_delta;           /* imagen cargada en (direccion original + g_delta); ver imgload.c */
 extern X86_TLS uint32_t g_fs[16];  /* bloque fs: [0] cadena SEH, [6] el propio bloque, [12] PEB */
 extern X86_TLS uint32_t g_fpucw;   /* palabra de control x87 (redondeo de fistp); MSVC la deja en 0x27F */
@@ -77,5 +86,34 @@ static inline void CPUID(uint32_t *a, uint32_t *b, uint32_t *c, uint32_t *d) {
     if (leaf == 0) { *a = 1; *b = 0x756e6547u; *d = 0x49656e69u; *c = 0x6c65746eu; }  /* "GenuineIntel" */
     else if (leaf == 1) { *a = 0x000006F6u; *b = 0; *c = 0; *d = 0x07808111u; }  /* FPU TSC CX8 CMOV MMX FXSR SSE SSE2 */
     else { *a = *b = *c = *d = 0; }
+}
+/* fcom/fucom/ftst: C3 C2 C0 = 000 (a > b), 001 (a < b), 100 (iguales), 111 (desordenados) */
+static inline void FCOM(double a, double b) {
+    uint32_t c = (a != a || b != b) ? 0x4500u : a < b ? 0x0100u : a == b ? 0x4000u : 0u;
+    g_fsw = (g_fsw & ~0x4500u) | c;
+}
+/* frndint: redondeo segun RC de la palabra de control */
+static inline double FRND(double v) {
+    int rc = (g_fpucw >> 10) & 3;
+    return rc == 0 ? __builtin_nearbyint(v) : rc == 1 ? __builtin_floor(v) : rc == 2 ? __builtin_ceil(v) : __builtin_trunc(v);
+}
+/* extendido de 80 bits (TBYTE) <-> double: mantisa de 64 bits con el 1 explicito, exponente con sesgo 16383 */
+static inline void ST80(uint32_t a, double v) {
+    uint64_t b; memcpy(&b, &v, 8);
+    uint32_t s = (uint32_t)(b >> 63), e = (uint32_t)(b >> 52) & 0x7ffu, ex;
+    uint64_t m = b & 0xfffffffffffffull, mant;
+    if (e == 0 && m == 0) { mant = 0; ex = 0; }
+    else if (e == 0x7ff) { mant = (1ull << 63) | (m << 11); ex = 0x7fff; }
+    else if (e == 0) { int p = 63 - __builtin_clzll(m); mant = m << (63 - p); ex = (uint32_t)(p - 1074 + 16383); }
+    else { mant = (1ull << 63) | (m << 11); ex = e - 1023 + 16383; }
+    memcpy(P(a), &mant, 8); uint16_t se = (uint16_t)(ex | (s << 15)); memcpy(P(a + 8), &se, 2);
+}
+static inline double LD80(uint32_t a) {
+    uint64_t mant; uint16_t se; memcpy(&mant, P(a), 8); memcpy(&se, P(a + 8), 2);
+    uint32_t ex = se & 0x7fffu; double v;
+    if (ex == 0 && mant == 0) v = 0.0;
+    else if (ex == 0x7fff) v = (mant << 1) == 0 ? __builtin_inf() : __builtin_nan("");
+    else v = __builtin_ldexp((double)mant, (int)ex - 16383 - 63);
+    return (se & 0x8000u) ? -v : v;
 }
 static inline uint32_t CVTR(double v) { return (v > -2147483649.0 && v < 2147483648.0) ? (uint32_t)(int32_t)__builtin_nearbyint(v) : 0x80000000u; }
