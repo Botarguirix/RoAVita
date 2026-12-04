@@ -183,12 +183,17 @@ def main():
         prev = (a, op, x)
     sys.stderr.write(f"inmediatos que son punteros a funcion: {added}\n")
     in_text = set()
+    nfalse = 0
     for tb, cnt in tables.items():
         if TEXT_LO <= tb < TEXT_HI and cnt:
+            # una "tabla" cuyos bytes contienen el destino de un call no es una tabla: es codigo
+            if any(a in calls for a in range(tb, tb + 4 * cnt)): nfalse += 1; continue
             for k in range(cnt):
                 in_text.update(range(tb + 4 * k, tb + 4 * k + 4))
                 v = pe.u32(tb + 4 * k)
                 if v is not None: in_text.add(v)
+    in_text -= calls  # un destino directo de call siempre es una funcion de verdad
+    sys.stderr.write(f"tablas dentro de .text descartadas por contener destinos de call: {nfalse}\n")
     gone = entries & in_text
     entries -= in_text
     sys.stderr.write(f"tablas de salto dentro de .text: {sum(1 for t in tables if TEXT_LO <= t < TEXT_HI)}; "
