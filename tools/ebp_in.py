@@ -21,9 +21,10 @@ FULL = {"eax", "ebx", "esi", "edi", "ebp"}
 SAVE = {"ebx", "esi", "edi", "ebp"}
 
 
-def regs_read(op, x):
-    """Registros del conjunto que lee la instruccion."""
-    if op == "push" and x in SAVE: return set()          # guardarlo no es usarlo
+def regs_read(op, x, saved=SAVE):
+    """Registros del conjunto que lee la instruccion. saved: los que la funcion guarda y restaura
+    (push al entrar y pop del mismo registro despues): ese push no es un uso."""
+    if op == "push" and x in saved: return set()          # guardarlo no es usarlo
     if op in ("xor", "sub") and "," in x:
         a, b = (t.strip() for t in x.split(",", 1))
         if a == b: return set()                          # xor reg,reg: solo escribe
@@ -73,13 +74,16 @@ def eax_thru(ins, lo):
 
 def check(ins, lo):
     idx = {a: i for i, (a, _, _) in enumerate(ins)}
+    # un push de ebx/esi/edi/ebp solo es "guardar" si la funcion lo restaura (pop del mismo
+    # registro, o leave para ebp); si no, es un argumento (push esi; call _unlock_file; pop ecx)
+    saved = {x for _, op, x in ins if op == "pop" and x in SAVE} | ({"ebp"} if any(op == "leave" for _, op, _ in ins) else set())
     seen = set(); stack = [(0, frozenset())] if ins and ins[0][0] == lo else []
     while stack:
         i, written = stack.pop()
         while i < len(ins) and (i, written) not in seen:
             seen.add((i, written))
             a, op, x = ins[i]
-            if regs_read(op, x) - written: return True
+            if regs_read(op, x, saved) - written: return True
             written = written | regs_written(op, x)
             if written >= FULL or op in ("ret", "int3", "hlt", "ud2"): break
             if op.startswith("j"):

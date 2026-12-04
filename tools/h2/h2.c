@@ -91,6 +91,15 @@ uint64_t h2_enter_c(uint32_t stub_ret, uint32_t emu_esp, uint32_t ecx, uint32_t 
 
 /* Puente a una importacion real: la resuelve la primera vez y la llama sobre la pila emulada. */
 static volatile LONG n_imp_calls;
+/* ultimas 16 importaciones de cada hilo, con sus 3 primeros argumentos (se vuelcan en cada excepcion) */
+static X86_TLS const char *imp_ring_n[16];
+static X86_TLS uint32_t imp_ring_a[16][3], imp_ring_k;
+static void dump_imports(void) {
+    h2_log("ultimas importaciones del hilo (la mas reciente al final):\n");
+    for (uint32_t k = imp_ring_k > 16 ? imp_ring_k - 16 : 0; k < imp_ring_k; k++)
+        h2_log("  %s(%x, %x, %x)\n", imp_ring_n[k & 15], (unsigned)imp_ring_a[k & 15][0],
+               (unsigned)imp_ring_a[k & 15][1], (unsigned)imp_ring_a[k & 15][2]);
+}
 uint64_t h2_real(uint32_t esp, uint32_t ecx, uint32_t edx, void **slot, const char *dll, const char *fn, int i) {
     if (!*slot) {
         HMODULE m = LoadLibraryA(dll);
@@ -100,6 +109,8 @@ uint64_t h2_real(uint32_t esp, uint32_t ecx, uint32_t edx, void **slot, const ch
         *slot = p;
     }
     if (InterlockedIncrement(&n_imp_calls) <= 2000) h2_log("  llamada %s!%s\n", dll, fn);
+    { uint32_t k = imp_ring_k++ & 15; imp_ring_n[k] = fn;
+      imp_ring_a[k][0] = LD32(esp + 4); imp_ring_a[k][1] = LD32(esp + 8); imp_ring_a[k][2] = LD32(esp + 12); }
     h2t *t = h2_self();
     uint64_t r = h2_call_real(t, esp, ecx, edx, *slot);
     g_esp = t->esp_out;
@@ -167,6 +178,7 @@ static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
            (unsigned long)e->ContextRecord->Eax, (unsigned long)e->ContextRecord->Ecx, (unsigned long)e->ContextRecord->Edx);
     if (c == EXCEPTION_ACCESS_VIOLATION) {
         dump_trace();
+        dump_imports();
         /* pila C (S2): valores que caen en el codigo de rivals_h2.exe = direcciones de vuelta de
            funciones traducidas (se resuelven con nm: rva = valor - base del exe) */
         HMODULE me = GetModuleHandleA(NULL);
@@ -175,9 +187,10 @@ static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
         uint32_t *sp = (uint32_t *)(uintptr_t)e->ContextRecord->Esp;
         h2_log("pila C (rva):");
         int n = 0;
-        for (int i = 0; i < 4096 && n < 40; i++) {
-            MEMORY_BASIC_INFORMATION mb;
-            if (i % 1024 == 0 && (!VirtualQuery(sp + i, &mb, sizeof mb) || mb.State != MEM_COMMIT)) break;
+        MEMORY_BASIC_INFORMATION mb;
+        uint32_t *end = sp;  /* fin de la zona reservada: no leer mas alla (antes se caia aqui mismo) */
+        if (VirtualQuery(sp, &mb, sizeof mb) && mb.State == MEM_COMMIT) end = (uint32_t *)((uint8_t *)mb.BaseAddress + mb.RegionSize);
+        for (int i = 0; i < 4096 && n < 40 && sp + i < end; i++) {
             uint32_t v = sp[i];
             if (v >= lo + 0x1000 && v < hi) { h2_log(" %x", v - lo); n++; }
         }
