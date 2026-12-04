@@ -182,8 +182,9 @@ class Fn:
     def tr(self, addr, op, a, nxt):
         A = [s.strip() for s in re.split(r",(?![^\[]*\])", a)] if a else []
         g = self.g
-        if op in ("nop", "data16", "fnop", "fwait") or op.startswith("nop"):
-            return ";"
+        if op in ("nop", "data16", "fnop", "fwait", "fnclex", "fclex") or op.startswith("nop"):
+            return ";"  # fnclex: las excepciones del x87 no se modelan
+        if op in ("fninit", "finit"): return "g_fpucw = 0x37Fu;"
         if op == "xchg":
             if len(A) != 2 or A[0] == A[1]: return ";"  # xchg ax,ax y similares: nop
             w = self.width(A[0], A[1])
@@ -381,6 +382,9 @@ class Fn:
         if op == "ret":
             n = int(A[0], 0) if A else 0
             fe = "g_ebp = ebp; " if self.start in FRAME_HELPERS else ""
+            if self.start in LOGRET:  # depuracion: eax al volver
+                fe += (f"{{ extern void h2_logret(uint32_t, uint32_t, uint32_t); "
+                       f"h2_logret(0x{self.start:x}u, 0x{addr:x}u, eax); }} ")
             return f"{fe}esp += {4 + n}; g_esp = esp; return eax | ((uint64_t)edx << 32);"
         # x87: solo st(0) devuelto por una llamada
         if op == "fstp":
@@ -560,9 +564,12 @@ class Fn:
             return self.emit_chunked(body, live)
         out = [f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{",
                "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = 0;",
-               "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;" + (" X86_GET_REGS();" if self.start in CONT or self.start in EBP_IN else ""),
+               "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;" + ((" X86_GET_REGS();" if self.start in CONT or self.start in EBP_IN else " eax = g_r[0];" if self.start in EAX_THRU else "")),
                "  X128 " + ", ".join(f"x{i} = {{{{0}}}}" for i in range(8)) + ";",
                f"  X86_TRACE(0x{self.start:x}u);"]
+        if self.start in LOGRET:  # depuracion: argumentos al entrar (h2.c)
+            out.append(f"  {{ extern void h2_logargs(uint32_t, uint32_t, uint32_t, uint32_t); "
+                       f"h2_logargs(0x{self.start:x}u, esp, ecx, edx); }}")
         for addr, c in body:
             if addr in self.labels: out.append(f"L{addr:x}:;")
             out.append("  " + c)
@@ -775,7 +782,8 @@ class Fn:
         out.append(f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{")
         out.append(f"  {S} s; memset(&s, 0, sizeof s); s.esp = esp; s.ecx = ecx; s.edx = edx;"
                    + (" s.eax = g_r[0]; s.ebx = g_r[1]; s.esi = g_r[2]; s.edi = g_r[3]; s.ebp = g_r[4];"
-                      " s.zf = g_r[5]; s.cf = g_r[6]; s.sf = g_r[7]; s.of = g_r[8]; s.pf = g_r[9];" if self.start in CONT or self.start in EBP_IN else ""))
+                      " s.zf = g_r[5]; s.cf = g_r[6]; s.sf = g_r[7]; s.of = g_r[8]; s.pf = g_r[9];" if self.start in CONT or self.start in EBP_IN
+                      else " s.eax = g_r[0];" if self.start in EAX_THRU else ""))
         out.append(f"  X86_TRACE(0x{self.start:x}u);")
         out.append(f"  uint32_t pc = {ID[chunks[0][0][0]]}u;")
         out.append("  while (pc) {")
@@ -807,9 +815,14 @@ SMART = True  # cortes elegidos por coste (cuts); False = cada CHUNK instruccion
 FRAME_HELPERS = {0x552d930, 0x57b0005, 0x57b0038}
 # Funciones que usan el ebp de quien las llama (bloques __finally de MSVC llamados con `call`):
 # lista de tools/ebp_in.py en X86C_EBP_IN. Quien llama deja su ebp en g_ebp; la funcion arranca con el.
+# Depuracion: funciones cuyos argumentos y eax de vuelta se registran (X86C_LOGRET="a,b,c" en hex)
+LOGRET = {int(x, 16) for x in os.environ.get("X86C_LOGRET", "").split(",") if x}
 CONT = set()
 if os.environ.get("X86C_CONT"):
     CONT = {int(l, 16) for l in open(os.environ["X86C_CONT"]) if l.strip()}
+EAX_THRU = set()
+if os.environ.get("X86C_EBP_IN") and os.path.exists(os.environ["X86C_EBP_IN"] + ".eax"):
+    EAX_THRU = {int(l, 16) for l in open(os.environ["X86C_EBP_IN"] + ".eax") if l.strip()}
 EBP_IN = set()
 if os.environ.get("X86C_EBP_IN"):
     EBP_IN = {int(l, 16) for l in open(os.environ["X86C_EBP_IN"]) if l.strip()}
@@ -838,7 +851,7 @@ class Gen:
                     f"edx = (uint32_t)(r >> 32); esp += RTN_POP_{tv:x}; }}")
         # la funcion lee registros de quien llama (ebp_in.py: ebp de un __finally, eax de _alloca...)
         # o es una continuacion: se le pasan todos en g_r
-        pe = "X86_PUT_REGS(); " if tv in EBP_IN or tv in CONT else ""
+        pe = "X86_PUT_REGS(); " if tv in EBP_IN or tv in CONT else "g_r[0] = eax; " if tv in EAX_THRU else ""
         if tail:
             return f"{pe}g_esp = esp; return {name}(esp, ecx, edx);"
         fe = " ebp = g_ebp;" if tv in FRAME_HELPERS else ""  # la auxiliar monta el marco de quien llama

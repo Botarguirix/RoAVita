@@ -47,6 +47,30 @@ def regs_written(op, x):
     return {d} if d in FULL else set()
 
 
+def eax_thru(ins, lo):
+    """Algun camino llega a `ret` sin escribir eax: la funcion devuelve el eax de quien la llamo
+    (__security_check_cookie, __SEH_epilog4...: MSVC deja el resultado en eax y las llama antes de
+    volver). En el C traducido cada funcion devuelve su propio eax: hay que pasarle el de fuera."""
+    idx = {a: i for i, (a, _, _) in enumerate(ins)}
+    seen = set(); stack = [(0, False)] if ins and ins[0][0] == lo else []
+    while stack:
+        i, w = stack.pop()
+        while i < len(ins) and (i, w) not in seen:
+            seen.add((i, w))
+            a, op, x = ins[i]
+            w = w or "eax" in regs_written(op, x) or (op in ("xor", "sub") and x.replace(" ", "") in ("eax,eax",))
+            if op == "ret":
+                if not w: return True
+                break
+            if op in ("int3", "hlt", "ud2"): break
+            if op.startswith("j"):
+                m = re.match(r"^0x([0-9a-f]+)$", x)
+                if m and int(m.group(1), 16) in idx: stack.append((idx[int(m.group(1), 16)], w))
+                if op == "jmp": break
+            i += 1
+    return False
+
+
 def check(ins, lo):
     idx = {a: i for i, (a, _, _) in enumerate(ins)}
     seen = set(); stack = [(0, frozenset())] if ins and ins[0][0] == lo else []
@@ -71,7 +95,7 @@ def main():
     fns = sorted((int(r[0], 16), int(r[1], 16)) for r in (l.rstrip("\n").split("\t") for l in open(tsv))
                  if r[0] != "inicio" and r[3] in ("gml", "rt"))
     los = [lo for lo, _ in fns]
-    res = []; cur = None; ins = []
+    res = []; thru = []; cur = None; ins = []
     for line in open(dis):
         m = re.match(r"^\s*([0-9a-f]+):\t(\S+)\s*(.*)$", line)
         if not m: continue
@@ -79,12 +103,17 @@ def main():
         k = bisect.bisect_right(los, a) - 1
         if k < 0 or a >= fns[k][1]: continue
         if fns[k][0] != cur:
-            if cur is not None and check(ins, cur): res.append(cur)
+            if cur is not None:
+                if check(ins, cur): res.append(cur)
+                elif eax_thru(ins, cur): thru.append(cur)
             cur, ins = fns[k][0], []
         ins.append((a, m.group(2), m.group(3).strip()))
-    if cur is not None and check(ins, cur): res.append(cur)
+    if cur is not None:
+        if check(ins, cur): res.append(cur)
+        elif eax_thru(ins, cur): thru.append(cur)
     open(out, "w").write("".join(f"{a:x}\n" for a in res))
-    print(f"funciones que reciben registros de quien las llama: {len(res)}")
+    open(out + ".eax", "w").write("".join(f"{a:x}\n" for a in thru))
+    print(f"funciones que reciben registros de quien las llama: {len(res)}; que devuelven su eax: {len(thru)}")
 
 
 if __name__ == "__main__":

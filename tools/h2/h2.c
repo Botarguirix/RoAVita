@@ -70,6 +70,15 @@ h2t *h2_self(void) {
     return t;
 }
 
+/* Depuracion (X86C_LOGRET de x86c.py): argumentos y valor de vuelta de funciones concretas */
+void h2_logargs(uint32_t f, uint32_t esp, uint32_t ecx, uint32_t edx) {
+    h2_log("  > %x(%x, %x, %x, %x) ecx=%x edx=%x\n", (unsigned)f, (unsigned)LD32(esp + 4), (unsigned)LD32(esp + 8),
+           (unsigned)LD32(esp + 12), (unsigned)LD32(esp + 16), (unsigned)ecx, (unsigned)edx);
+}
+void h2_logret(uint32_t f, uint32_t at, uint32_t eax) {
+    h2_log("  < %x devuelve %x (ret en %x)\n", (unsigned)f, (unsigned)eax, (unsigned)at);
+}
+
 /* Llamada de codigo real a una funcion del juego (salto de entrada en la copia de .text). */
 uint64_t h2_enter_c(uint32_t stub_ret, uint32_t emu_esp, uint32_t ecx, uint32_t edx) {
     h2t *t = TlsGetValue(tls_idx);
@@ -156,6 +165,24 @@ static LONG CALLBACK veh(EXCEPTION_POINTERS *e) {
            (unsigned long)(e->ContextRecord->Eip - (DWORD)(uintptr_t)m),
            (unsigned long)e->ContextRecord->Esp, (unsigned long)e->ContextRecord->Ebp,
            (unsigned long)e->ContextRecord->Eax, (unsigned long)e->ContextRecord->Ecx, (unsigned long)e->ContextRecord->Edx);
+    if (c == EXCEPTION_ACCESS_VIOLATION) {
+        dump_trace();
+        /* pila C (S2): valores que caen en el codigo de rivals_h2.exe = direcciones de vuelta de
+           funciones traducidas (se resuelven con nm: rva = valor - base del exe) */
+        HMODULE me = GetModuleHandleA(NULL);
+        IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)((uint8_t *)me + ((IMAGE_DOS_HEADER *)me)->e_lfanew);
+        uint32_t lo = (uint32_t)(uintptr_t)me, hi = lo + nt->OptionalHeader.SizeOfImage;
+        uint32_t *sp = (uint32_t *)(uintptr_t)e->ContextRecord->Esp;
+        h2_log("pila C (rva):");
+        int n = 0;
+        for (int i = 0; i < 4096 && n < 40; i++) {
+            MEMORY_BASIC_INFORMATION mb;
+            if (i % 1024 == 0 && (!VirtualQuery(sp + i, &mb, sizeof mb) || mb.State != MEM_COMMIT)) break;
+            uint32_t v = sp[i];
+            if (v >= lo + 0x1000 && v < hi) { h2_log(" %x", v - lo); n++; }
+        }
+        h2_log("\n");
+    }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
