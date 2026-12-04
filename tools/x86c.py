@@ -821,11 +821,22 @@ class Fn:
                        f"h2_logargs(0x{self.start:x}u, esp, ecx, edx); }}")
         for addr, c in body:
             if addr in self.labels: out.append(f"L{addr:x}:;")
-            out.append("  " + c)
+            out.append("  " + self.rout_tail(c))
         ft = self.fallthrough()
-        out.append(f"  {ft}" if ft else "  g_esp = esp; return eax | ((uint64_t)edx << 32);")
+        out.append(f"  {self.rout_tail(ft)}" if ft else "  g_esp = esp; return eax | ((uint64_t)edx << 32);")
         out.append("}")
         return "\n".join(out)
+
+    def rout_tail(self, c):
+        """Funcion de REGS_OUT que sale por llamada de cola (thunk `jmp`, dispatch, caida): tambien
+        por ese camino devuelve sus registros; si no, quien la llama lee en g_r los que dejo
+        cualquier llamada interior. Si el destino ya es de REGS_OUT, los deja el."""
+        if self.start not in REGS_OUT or "return " not in c: return c
+        def rep(m):
+            t = re.match(r"f_([0-9a-f]+)\(", m.group(1))
+            if t and int(t.group(1), 16) in REGS_OUT: return m.group(0)
+            return ("{ uint64_t r_ = " + m.group(1) + "; X86_PUT_REGS(); g_r[10] = ecx; return r_; }")
+        return re.sub(r"(?<=g_esp = esp; )return ((?:f_|rt_|dispatch)[^;]*\));", rep, c)
 
     def fallthrough(self):
         """Si la funcion termina sin ret/jmp y cae en la funcion siguiente (cola compartida o
