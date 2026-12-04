@@ -99,6 +99,7 @@ class Fn:
             _, op, a = self.ins[j]
             m = re.match(rf"^{reg},(0x[0-9a-f]+|\d+)$", a.replace(" ", ""))
             if op == "cmp" and m: return int(m.group(1), 0) + 1
+            if op == "and" and m: return int(m.group(1), 0) + 1   # and reg, mascara (memcpy de la CRT)
         return None
 
     # --- constantes y direcciones -------------------------------------------------
@@ -193,6 +194,12 @@ class Fn:
         if op == "lock":  # lock <instr>: la instruccion de dentro, bajo el cerrojo global
             iop, _, iargs = a.partition(" ")
             return f"{{ X86_ATOMIC_BEGIN(); {self.tr(addr, iop, iargs.strip(), nxt)} X86_ATOMIC_END(); }}"
+        if op == "xadd" and len(A) == 2 and A[1] in R32 and self.width(A[0], A[1]) == 32:
+            # xadd dst, src: t = dst; dst = dst + src; src = t (flags como add)
+            a_ = self.rd(A[0], 32, addr, nxt)
+            return (f"{{ uint32_t a = {a_}, b = {A[1]}, r; uint64_t t = (uint64_t)a + b; r = (uint32_t)t; "
+                    f"cf = (t >> 32) & 1; of = (((a^r)&(b^r)) >> 31) & 1; zf = r == 0; sf = r >> 31; pf = PF(r); "
+                    f"{self.wr(A[0], 'r', 32, addr, nxt)} {A[1]} = a; }}")
         if op == "stmxcsr": return f"ST32({self.ea(A[0], addr, nxt)}, g_mxcsr);"
         if op == "ldmxcsr": return f"g_mxcsr = LD32({self.ea(A[0], addr, nxt)});"
         if op == "sahf":
@@ -350,11 +357,18 @@ class Fn:
                 n = self.swcount(addr, m.group(1))
                 while n is None or len(cases) < n:
                     v = g.pe.u32(tbl + 4 * len(cases))
-                    if v is None or not (self.lo <= v < self.hi) or len(cases) > 4096: break
+                    if v is None or len(cases) > 4096: break
+                    if not (self.lo <= v < self.hi):
+                        # con limite conocido, un caso puede ir a otra funcion traducida (los finales
+                        # del memcpy de la CRT quedan detras de su tabla): llamada de cola
+                        if n is not None and v in g.entries: cases.append(v); continue
+                        break
                     cases.append(v)
                     self.labels.add(v)
-                self.swtargets[addr] = cases
-                sw = " ".join(f"case {i}: goto L{v:x};" for i, v in enumerate(cases))
+                self.swtargets[addr] = [v for v in cases if self.lo <= v < self.hi]
+                sw = " ".join(f"case {i}: goto L{v:x};" if self.lo <= v < self.hi else
+                              f"case {i}: {{ X86_PUT_REGS(); {g.callexpr(v, tail=True)} }}"
+                              for i, v in enumerate(cases))
                 return f"switch ({m.group(1)}) {{ {sw} default: TRAP(0x{addr:x}); }}"
             tgt = self.rd(t, 32, addr, nxt)
             return f"{{ uint32_t t = {tgt}; esp += 0; g_esp = esp; return dispatch(t)(esp, ecx, edx); }}"
@@ -545,8 +559,8 @@ class Fn:
         if len(body) > CHUNK:
             return self.emit_chunked(body, live)
         out = [f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{",
-               "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = %s;" % ("g_ebp" if self.start in EBP_IN else "0"),
-               "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;" + (" X86_GET_REGS();" if self.start in CONT else ""),
+               "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = 0;",
+               "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;" + (" X86_GET_REGS();" if self.start in CONT or self.start in EBP_IN else ""),
                "  X128 " + ", ".join(f"x{i} = {{{{0}}}}" for i in range(8)) + ";",
                f"  X86_TRACE(0x{self.start:x}u);"]
         for addr, c in body:
@@ -760,9 +774,8 @@ class Fn:
             out.append("}")
         out.append(f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{")
         out.append(f"  {S} s; memset(&s, 0, sizeof s); s.esp = esp; s.ecx = ecx; s.edx = edx;"
-                   + (" s.ebp = g_ebp;" if self.start in EBP_IN else "")
                    + (" s.eax = g_r[0]; s.ebx = g_r[1]; s.esi = g_r[2]; s.edi = g_r[3]; s.ebp = g_r[4];"
-                      " s.zf = g_r[5]; s.cf = g_r[6]; s.sf = g_r[7]; s.of = g_r[8]; s.pf = g_r[9];" if self.start in CONT else ""))
+                      " s.zf = g_r[5]; s.cf = g_r[6]; s.sf = g_r[7]; s.of = g_r[8]; s.pf = g_r[9];" if self.start in CONT or self.start in EBP_IN else ""))
         out.append(f"  X86_TRACE(0x{self.start:x}u);")
         out.append(f"  uint32_t pc = {ID[chunks[0][0][0]]}u;")
         out.append("  while (pc) {")
@@ -823,8 +836,9 @@ class Gen:
             self.nnative += 1
             return (f"{{ uint64_t r = rtn_{tv:x}(esp, ecx, edx); eax = (uint32_t)r; "
                     f"edx = (uint32_t)(r >> 32); esp += RTN_POP_{tv:x}; }}")
-        pe = "g_ebp = ebp; " if tv in EBP_IN else ""  # la llamada usa el ebp de quien llama (ebp_in.py)
-        if tv in CONT: pe += "X86_PUT_REGS(); "         # continuacion: todos los registros
+        # la funcion lee registros de quien llama (ebp_in.py: ebp de un __finally, eax de _alloca...)
+        # o es una continuacion: se le pasan todos en g_r
+        pe = "X86_PUT_REGS(); " if tv in EBP_IN or tv in CONT else ""
         if tail:
             return f"{pe}g_esp = esp; return {name}(esp, ecx, edx);"
         fe = " ebp = g_ebp;" if tv in FRAME_HELPERS else ""  # la auxiliar monta el marco de quien llama

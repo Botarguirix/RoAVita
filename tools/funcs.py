@@ -94,7 +94,7 @@ def reach(ins, lo, pe, st=None):
                     cnt = None
                     for j in range(i - 1, max(i - 5, -1), -1):
                         mm = re.match(rf"^{reg},(0x[0-9a-f]+|\d+)$", ins[j][2].replace(" ", ""))
-                        if ins[j][1] == "cmp" and mm: cnt = int(mm.group(1), 0) + 1; break
+                        if ins[j][1] in ("cmp", "and") and mm: cnt = int(mm.group(1), 0) + 1; break
                     c = 0
                     while cnt is None or c < cnt:
                         v = pe.u32(tb + 4 * c)
@@ -133,7 +133,7 @@ def main():
                 cnt = None
                 for _, hop, hx in reversed(hist):
                     mm = re.match(rf"^{m.group(1)},(0x[0-9a-f]+|\d+)$", hx.replace(" ", ""))
-                    if hop == "cmp" and mm: cnt = int(mm.group(1), 0) + 1; break
+                    if hop in ("cmp", "and") and mm: cnt = int(mm.group(1), 0) + 1; break
                 tables[int(m.group(2), 16)] = cnt
         hist.append((a, op, x))
         if len(hist) > 5: hist.pop(0)
@@ -182,6 +182,17 @@ def main():
             k += 1
         prev = (a, op, x)
     sys.stderr.write(f"inmediatos que son punteros a funcion: {added}\n")
+    in_text = set()
+    for tb, cnt in tables.items():
+        if TEXT_LO <= tb < TEXT_HI and cnt:
+            for k in range(cnt):
+                in_text.update(range(tb + 4 * k, tb + 4 * k + 4))
+                v = pe.u32(tb + 4 * k)
+                if v is not None: in_text.add(v)
+    gone = entries & in_text
+    entries -= in_text
+    sys.stderr.write(f"tablas de salto dentro de .text: {sum(1 for t in tables if TEXT_LO <= t < TEXT_HI)}; "
+                     f"entradas quitadas (bytes de tabla o sus destinos): {len(gone)}\n")
     # pasada 3: por funcion, alcanzabilidad desde la entrada. Se repite si aparecen entradas nuevas:
     # destinos de saltos que salen de su funcion y caen en una instruccion a la que no se llega
     # cayendo (detras de ret/jmp/int3): son funciones que solo se alcanzan por llamada de cola
@@ -192,7 +203,7 @@ def main():
         ents = sorted(entries)
         sys.stderr.write(f"funciones {len(ents)}\n")
         outt = delimit(ents, dis, out, pe, names)
-        new = {t for t in outt if TEXT_LO <= t < TEXT_HI and start[t - TEXT_LO] and after_term[t - TEXT_LO]} - entries
+        new = {t for t in outt if TEXT_LO <= t < TEXT_HI and start[t - TEXT_LO] and after_term[t - TEXT_LO]} - entries - in_text
         if not new: break
         sys.stderr.write(f"vuelta {vuelta + 1}: {len(new)} entradas nuevas por llamada de cola\n")
         entries |= new

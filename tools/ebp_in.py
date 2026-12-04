@@ -1,43 +1,66 @@
-"""Funciones que usan el ebp DE QUIEN LAS LLAMA (lo leen antes de escribirlo): bloques __finally y
-similares de MSVC que se llaman con `call` desde su funcion madre y comparten su marco.
+"""Funciones que reciben registros DE QUIEN LAS LLAMA (los leen antes de escribirlos), fuera del
+convenio normal (pila + ecx/edx):
+  - bloques __finally de MSVC llamados con `call` desde su funcion madre: usan su ebp;
+  - _alloca / __chkstk: reciben el tamano en eax;
+  - otras auxiliares de la CRT con convenio propio.
 Uso: python3 ebp_in.py zdis_all.txt funciones.tsv salida.txt
 Recorre cada funcion (gml, rt) siguiendo el flujo desde la entrada y anota si alguna instruccion
-alcanzable lee ebp antes de que se escriba en ese camino. `push ebp` no cuenta (solo lo guarda).
-x86c.py lee la lista (X86C_EBP_IN): quien llama pasa su ebp en g_ebp y la funcion arranca con el.
+alcanzable lee eax, ebx, esi, edi o ebp (o una parte: al, bx, si...) antes de que se escriba
+en ese camino. `push` de ebx/esi/edi/ebp no cuenta (solo los guarda); `call` escribe eax.
+x86c.py lee la lista (X86C_EBP_IN): quien llama deja todos sus registros en g_r y la funcion
+arranca con ellos (el nombre del archivo viene de cuando solo se pasaba ebp).
 """
 import bisect
 import re
 import sys
 
-REG_EBP = re.compile(r"\bebp\b")
+PARTS = {"eax": "eax", "ax": "eax", "al": "eax", "ah": "eax", "ebx": "ebx", "bx": "ebx", "bl": "ebx", "bh": "ebx",
+         "esi": "esi", "si": "esi", "edi": "edi", "di": "edi", "ebp": "ebp", "bp": "ebp"}
+TOK = re.compile(r"\b(eax|ax|al|ah|ebx|bx|bl|bh|esi|si|edi|di|ebp|bp)\b")
+FULL = {"eax", "ebx", "esi", "edi", "ebp"}
+SAVE = {"ebx", "esi", "edi", "ebp"}
 
 
-def reads_ebp(op, x):
-    if op == "push" and x == "ebp": return False          # guardarlo no es usarlo
-    if op in ("mov", "lea", "pop") and x.split(",")[0].strip() == "ebp":
-        return bool(REG_EBP.search(x.split(",", 1)[1])) if "," in x else False
-    return bool(REG_EBP.search(x))
+def regs_read(op, x):
+    """Registros del conjunto que lee la instruccion."""
+    if op == "push" and x in SAVE: return set()          # guardarlo no es usarlo
+    if op in ("xor", "sub") and "," in x:
+        a, b = (t.strip() for t in x.split(",", 1))
+        if a == b: return set()                          # xor reg,reg: solo escribe
+    if "," in x and op in ("mov", "lea", "movzx", "movsx", "pop", "setne", "sete"):
+        dst, src = x.split(",", 1)
+        r = {PARTS[t] for t in TOK.findall(src)}
+        d = dst.strip()
+        if "[" in d: r |= {PARTS[t] for t in TOK.findall(d)}   # direccion de destino
+        elif d not in FULL and d in PARTS: r.add(PARTS[d])     # escritura parcial: conserva el resto
+        return r
+    if op in ("pop",) and x in PARTS: return set()
+    return {PARTS[t] for t in TOK.findall(x)}
 
 
-def writes_ebp(op, x):
-    dst = x.split(",")[0].strip()
-    return (dst == "ebp" and op not in ("cmp", "test", "push")) or (op == "pop" and x == "ebp") or op == "leave"
+def regs_written(op, x):
+    if op == "call": return {"eax"}
+    if op == "leave": return {"ebp"}
+    if op == "pop" and x in FULL: return {x}
+    if op in ("cmp", "test", "push") or "," not in x: return set()
+    d = x.split(",")[0].strip()
+    return {d} if d in FULL else set()
 
 
 def check(ins, lo):
     idx = {a: i for i, (a, _, _) in enumerate(ins)}
-    seen = set(); stack = [0] if ins and ins[0][0] == lo else []
+    seen = set(); stack = [(0, frozenset())] if ins and ins[0][0] == lo else []
     while stack:
-        i = stack.pop()
-        while i < len(ins) and i not in seen:
-            seen.add(i)
+        i, written = stack.pop()
+        while i < len(ins) and (i, written) not in seen:
+            seen.add((i, written))
             a, op, x = ins[i]
-            if reads_ebp(op, x): return True
-            if writes_ebp(op, x): break           # desde aqui ebp es suyo en este camino
-            if op in ("ret", "int3", "hlt", "ud2"): break
+            if regs_read(op, x) - written: return True
+            written = written | regs_written(op, x)
+            if written >= FULL or op in ("ret", "int3", "hlt", "ud2"): break
             if op.startswith("j"):
                 m = re.match(r"^0x([0-9a-f]+)$", x)
-                if m and int(m.group(1), 16) in idx: stack.append(idx[int(m.group(1), 16)])
+                if m and int(m.group(1), 16) in idx: stack.append((idx[int(m.group(1), 16)], written))
                 if op == "jmp": break
             i += 1
     return False
@@ -61,7 +84,7 @@ def main():
         ins.append((a, m.group(2), m.group(3).strip()))
     if cur is not None and check(ins, cur): res.append(cur)
     open(out, "w").write("".join(f"{a:x}\n" for a in res))
-    print(f"funciones que usan el ebp de quien las llama: {len(res)}")
+    print(f"funciones que reciben registros de quien las llama: {len(res)}")
 
 
 if __name__ == "__main__":
