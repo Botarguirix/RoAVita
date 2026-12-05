@@ -64,6 +64,13 @@ IMP(KERNEL32, CreateFileW) {
     UNUSED_REGS; FIRST("CreateFileW");
     char wn[512], vp[512]; vr_w2a(ARG(0), wn, sizeof wn);
     if (!wn[0]) { vr_last_error = 3; RET(7, 0xFFFFFFFFu); }
+    /* SACRIFICIO de memoria (roadmap 3.6/3.10): los grupos de audio 2-4 (128 MB que GameMaker carga
+       enteros) "no existen"; el juego sigue sin musica ni efectos hasta tener audio en streaming */
+    { const char *b = strrchr(wn, '\\'); b = b ? b + 1 : wn;
+      if (!strncasecmp(b, "audiogroup", 10) && b[10] >= '2' && b[10] <= '9') {
+          static int once; if (!once++) vr_log("  audio desactivado (memoria): %s y siguientes no se cargan\n", b);
+          vr_last_error = 2; RET(7, 0xFFFFFFFFu);
+      } }
     vr_path(wn, vp, sizeof vp);
     uint32_t acc = ARG(1), disp = ARG(4);
     int fl = (acc & 0x40000000u) ? ((acc & 0x80000000u) ? SCE_O_RDWR : SCE_O_WRONLY) : SCE_O_RDONLY;

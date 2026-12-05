@@ -2,6 +2,7 @@
    para tolower/toupper, strcoll, setlocale y localtime. Version minima: latin-1, una sola region
    (es-ES), zona horaria UTC. Mismo convenio que imports_kernel32.c. */
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "x86rt.h"
@@ -61,22 +62,47 @@ static void put_w(uint32_t dst, int32_t cch, const char *v, int32_t *out) {
 uint64_t imp_KERNEL32_GetLocaleInfoW(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx; FIRST("GetLocaleInfoW");
     uint32_t t = ARG(1) & 0xFFFF;  /* sin LOCALE_NOUSEROVERRIDE ni RETURN_NUMBER */
-    const char *v;
-    switch (t) {
-    case 0x01: v = "0c0a"; break;          /* LOCALE_ILANGUAGE */
-    case 0x59: v = "es"; break;            /* LOCALE_SISO639LANGNAME */
-    case 0x5A: v = "ES"; break;            /* LOCALE_SISO3166CTRYNAME */
-    case 0x0E: v = ","; break;             /* LOCALE_SDECIMAL */
-    case 0x0F: v = "."; break;             /* LOCALE_STHOUSAND */
-    case 0x0B: v = "850"; break;           /* LOCALE_IDEFAULTCODEPAGE */
-    case 0x1004: v = "1252"; break;        /* LOCALE_IDEFAULTANSICODEPAGE */
-    case 0x0003: v = "ESN"; break;         /* LOCALE_SABBREVLANGNAME */
-    case 0x1001: v = "Spanish"; break;     /* LOCALE_SENGLANGUAGE */
-    case 0x1002: v = "Spain"; break;       /* LOCALE_SENGCOUNTRY */
-    default: v = ""; vr_log("  GetLocaleInfoW: campo %x sin valor\n", (unsigned)t);
+    /* es-ES; nombres de dias y meses en ASCII (la CRT los pide todos en setlocale: si alguno sale
+       vacio, la inicializacion falla y el juego la repite sin fin) */
+    static const char *const day[7] = {"lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"};
+    static const char *const sday[7] = {"lun.", "mar.", "mie.", "jue.", "vie.", "sab.", "dom."};
+    static const char *const mon[12] = {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+                                        "septiembre", "octubre", "noviembre", "diciembre"};
+    static const char *const smon[12] = {"ene.", "feb.", "mar.", "abr.", "may.", "jun.", "jul.", "ago.", "sep.", "oct.", "nov.", "dic."};
+    const char *v = NULL;
+    if (t >= 0x2A && t <= 0x30) v = day[t - 0x2A];
+    else if (t >= 0x31 && t <= 0x37) v = sday[t - 0x31];
+    else if (t >= 0x38 && t <= 0x43) v = mon[t - 0x38];
+    else if (t >= 0x44 && t <= 0x4F) v = smon[t - 0x44];
+    else switch (t) {
+    case 0x01: v = "0c0a"; break;  case 0x02: v = "Spanish"; break;  case 0x03: v = "ESN"; break;
+    case 0x05: v = "34"; break;    case 0x06: v = "Spain"; break;    case 0x07: v = "ESP"; break;
+    case 0x0B: v = "850"; break;   case 0x0C: v = ";"; break;        case 0x0D: v = "0"; break;
+    case 0x0E: v = ","; break;     case 0x0F: v = "."; break;        case 0x10: v = "3;0"; break;
+    case 0x11: v = "2"; break;     case 0x12: v = "1"; break;        case 0x13: v = "0123456789"; break;
+    case 0x14: v = "EUR"; break;   case 0x15: v = "EUR"; break;      case 0x16: v = ","; break;
+    case 0x17: v = "."; break;     case 0x18: v = "3;0"; break;      case 0x19: v = "2"; break;
+    case 0x1A: v = "2"; break;     case 0x1B: v = "3"; break;        case 0x1C: v = "8"; break;
+    case 0x1D: v = "/"; break;     case 0x1E: v = ":"; break;        case 0x1F: v = "dd/MM/yyyy"; break;
+    case 0x20: v = "dddd, d' de 'MMMM' de 'yyyy"; break;             case 0x21: v = "1"; break;
+    case 0x22: v = "1"; break;     case 0x23: v = "1"; break;        case 0x24: v = "1"; break;
+    case 0x25: v = "1"; break;     case 0x26: v = "1"; break;        case 0x27: v = "1"; break;
+    case 0x28: v = ""; break;      case 0x29: v = ""; break;         /* S1159 / S2359: sin AM/PM */
+    case 0x50: v = ""; break;      case 0x51: v = "-"; break;        case 0x52: v = "1"; break;
+    case 0x53: v = "1"; break;     case 0x54: v = "0"; break;        case 0x55: v = "1"; break;
+    case 0x56: v = "0"; break;     case 0x57: v = "1"; break;
+    case 0x59: v = "es"; break;    case 0x5A: v = "ES"; break;
+    case 0x1001: v = "Spanish"; break;  case 0x1002: v = "Spain"; break;  case 0x1003: v = "H:mm:ss"; break;
+    case 0x1004: v = "1252"; break;     case 0x100C: v = "0"; break;      case 0x100D: v = "2"; break;
+    case 0x1009: v = "1"; break;        case 0x1014: v = "Euro"; break;   case 0x1015: v = "euro"; break;
+    }
+    if (!v) {
+        static uint8_t seen[0x1100];
+        if (t < sizeof seen && !seen[t]++) vr_log("  GetLocaleInfoW: campo %x sin valor\n", (unsigned)t);
+        v = "";
     }
     if (ARG(1) & 0x20000000u) {  /* LOCALE_RETURN_NUMBER: un DWORD */
-        uint32_t num = t == 0x1004 ? 1252 : t == 0x0B ? 850 : t == 0x01 ? 0x0C0A : 0;
+        uint32_t num = t == 0x1004 ? 1252 : t == 0x0B ? 850 : t == 0x01 ? 0x0C0A : (uint32_t)atoi(v);
         if (ARG(3) >= 2) ST32(ARG(2), num);
         RET(4, 2);
     }
