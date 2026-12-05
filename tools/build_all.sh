@@ -15,7 +15,7 @@ echo "== inicio $(date '+%F %T'), $NP procesos, $(free -m | awk '/Mem/{print $7}
 # Traduccion con los mismos analisis que el arnes de PC (H2): registros que reciben/devuelven las
 # funciones (ebp_in.py) y continuaciones (funcs.py). Sin ellos el C es el de antes de H2 y falla.
 [ -s "$RV/ebp_in.txt" ] || python3 "$REPO/tools/ebp_in.py" "$RV/zdis_all.txt" "$RV/funciones.tsv" "$RV/ebp_in.txt"
-export X86C_EBP_IN=$RV/ebp_in.txt X86C_CONT=$RV/funciones.tsv.cont X86C_LOGRET=
+export X86C_EBP_IN=$RV/ebp_in.txt X86C_CONT=$RV/funciones.tsv.cont X86C_LOGRET=${X86C_LOGRET:-}
 t0=$(date +%s)
 NEW=$RV/all_c_nuevo; rm -rf "$NEW"
 python3 "$REPO/tools/x86all.py" "$RV/roa.exe" "$RV/zdis_all.txt" "$RV/funciones.tsv" "$NEW" gml,rt 8 2>&1 | grep -v "^  sin traducir" | tee -a "$LOG"

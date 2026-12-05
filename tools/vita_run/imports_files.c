@@ -50,6 +50,8 @@ void vr_path(const char *win, char *out, int max) {
     }
     while (p[0] == '.' && p[1] == '/') p += 2;
     snprintf(out, max, "ux0:data/rivals/%s", p);
+    /* Windows acepta "carpeta\" con barra final; sceIo no: se quita */
+    for (size_t n = strlen(out); n > 16 && out[n - 1] == '/'; n--) out[n - 1] = 0;
 }
 
 static void mkdirs(const char *path) {  /* crea las carpetas de una ruta (para home/) */
@@ -60,7 +62,9 @@ static void mkdirs(const char *path) {  /* crea las carpetas de una ruta (para h
 /* CreateFileW(nombre, acceso, compartir, seguridad, disposicion, flags, plantilla) */
 IMP(KERNEL32, CreateFileW) {
     UNUSED_REGS; FIRST("CreateFileW");
-    char wn[512], vp[512]; vr_w2a(ARG(0), wn, sizeof wn); vr_path(wn, vp, sizeof vp);
+    char wn[512], vp[512]; vr_w2a(ARG(0), wn, sizeof wn);
+    if (!wn[0]) { vr_last_error = 3; RET(7, 0xFFFFFFFFu); }
+    vr_path(wn, vp, sizeof vp);
     uint32_t acc = ARG(1), disp = ARG(4);
     int fl = (acc & 0x40000000u) ? ((acc & 0x80000000u) ? SCE_O_RDWR : SCE_O_WRONLY) : SCE_O_RDONLY;
     switch (disp) {
@@ -141,7 +145,9 @@ static uint32_t attrs_of(const char *vp, SceIoStat *st) {
 }
 IMP(KERNEL32, GetFileAttributesW) {
     UNUSED_REGS; FIRST("GetFileAttributesW");
-    char wn[512], vp[512]; vr_w2a(ARG(0), wn, sizeof wn); vr_path(wn, vp, sizeof vp);
+    char wn[512], vp[512]; vr_w2a(ARG(0), wn, sizeof wn);
+    if (!wn[0]) { vr_last_error = 3; RET(1, 0xFFFFFFFFu); }  /* ruta vacia: en Windows falla */
+    vr_path(wn, vp, sizeof vp);
     SceIoStat st; uint32_t a = attrs_of(vp, &st);
     if (a == 0xFFFFFFFFu) vr_last_error = 2;
     vr_log("  GetFileAttributesW(%s) = %x\n", wn, (unsigned)a);
@@ -149,8 +155,11 @@ IMP(KERNEL32, GetFileAttributesW) {
 }
 IMP(KERNEL32, GetFileAttributesExW) {
     UNUSED_REGS; FIRST("GetFileAttributesExW");
-    char wn[512], vp[512]; vr_w2a(ARG(0), wn, sizeof wn); vr_path(wn, vp, sizeof vp);
+    char wn[512], vp[512]; vr_w2a(ARG(0), wn, sizeof wn);
+    if (!wn[0]) { vr_last_error = 3; RET(3, 0); }
+    vr_path(wn, vp, sizeof vp);
     SceIoStat st; uint32_t a = attrs_of(vp, &st);
+    vr_log("  GetFileAttributesExW(%s) = %x\n", wn, (unsigned)a);
     if (a == 0xFFFFFFFFu) { vr_last_error = 2; RET(3, 0); }
     memset(P(ARG(2)), 0, 36);  /* WIN32_FILE_ATTRIBUTE_DATA */
     ST32(ARG(2), a); ST32(ARG(2) + 28, (uint32_t)((uint64_t)st.st_size >> 32)); ST32(ARG(2) + 32, (uint32_t)st.st_size);
@@ -246,7 +255,9 @@ static int find_next(vr_handle *v, uint32_t out) {  /* WIN32_FIND_DATAW */
     return 0;
 }
 static uint32_t find_first(uint32_t name, uint32_t out) {
-    char wn[512], vp[512]; vr_w2a(name, wn, sizeof wn); vr_path(wn, vp, sizeof vp);
+    char wn[512], vp[512]; vr_w2a(name, wn, sizeof wn);
+    if (!wn[0]) { vr_last_error = 2; return 0xFFFFFFFFu; }  /* mascara vacia: en Windows falla */
+    vr_path(wn, vp, sizeof vp);
     char *sl = strrchr(vp, '/');
     finder *f = calloc(1, sizeof *f);
     snprintf(f->pat, sizeof f->pat, "%s", sl ? sl + 1 : vp);

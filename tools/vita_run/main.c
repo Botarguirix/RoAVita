@@ -54,6 +54,7 @@ static void fin(int code) {
 const char *imp_name(uint32_t a);
 void imp_init(void);
 void TRAP(uint32_t a) {
+    { extern void vr_dump_calls(void); vr_dump_calls(); }
     const char *n = imp_name(a);
     if (n) vr_log("TRAP: falta la importacion %s (%08x) -> escribirla en la capa nativa\n", n, (unsigned)a);
     else vr_log("TRAP en %08x (sin reubicar: %08x)\n", (unsigned)a, (unsigned)(a - g_delta));

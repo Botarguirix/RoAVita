@@ -83,18 +83,48 @@ uint64_t imp_KERNEL32_SetLastError(uint32_t esp, uint32_t ecx, uint32_t edx) {
 void *vr_pool_alloc(uint32_t n);
 void vr_pool_free(void *p);
 #define BIG (8u << 20)
+static uint32_t heap_live;  /* bytes vivos pedidos al heap (registro de reservas grandes) */
+/* anade al heap un bloque del sistema de 16 MiB (o lo que haga falta), o el mayor que quepa */
+static int pool_grow(uint32_t need) {
+    extern int vr_pool_add(uint8_t *a, uint8_t *b);
+    /* por orden: RAM normal, memoria de juego (la que amplia DMR), fisica contigua y, por ultimo, la
+       VRAM vista con cache por la CPU (CDRAM L1WBWA: 112 MB libres mientras no haya texturas) */
+    static const struct { int type; const char *name; } T[] = {
+        {SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, "RAM"}, {SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_GAME_RW, "juego"},
+        {SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, "phycont"}, {SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_L1WBWA_RW, "CDRAM"}};
+    for (unsigned t = 0; t < sizeof T / sizeof T[0]; t++) {
+        uint32_t sz = need + (1u << 20) > (16u << 20) ? ((need + (1u << 20)) + 0xFFFFFu) & ~0xFFFFFu : (16u << 20);
+        for (; sz >= (2u << 20) && sz >= need + 64; sz -= (1u << 20)) {
+            SceUID uid = sceKernelAllocMemBlock("rivals_heap", T[t].type, sz, NULL);
+            void *b = NULL;
+            if (uid >= 0 && sceKernelGetMemBlockBase(uid, &b) >= 0 && vr_pool_add(b, (uint8_t *)b + sz)) {
+                vr_log("  heap del juego: +%u KiB de %s\n", (unsigned)(sz >> 10), T[t].name);
+                return 1;
+            }
+            if (uid >= 0) sceKernelFreeMemBlock(uid);
+        }
+    }
+    return 0;
+}
 static uint32_t heap_alloc(uint32_t n, int zero) {
     uint8_t *p;
     if (n >= BIG) {
-        SceUID uid = sceKernelAllocMemBlock("rivals_big", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (n + 16 + 0xFFFFFu) & ~0xFFFFFu, NULL);
-        void *b = NULL;
+        /* RAM normal, memoria de juego, phycont y CDRAM con cache, por ese orden (como pool_grow) */
+        static const int T[] = {SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_GAME_RW,
+                                SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_L1WBWA_RW};
+        SceUID uid = -1; void *b = NULL;
+        for (unsigned t = 0; t < 4 && uid < 0; t++) {
+            uid = sceKernelAllocMemBlock("rivals_big", T[t], (n + 16 + 0xFFFFFu) & ~0xFFFFFu, NULL);
+            if (uid >= 0 && t) vr_log("  HeapAlloc grande en memoria de tipo %u\n", t);
+        }
         if (uid < 0 || sceKernelGetMemBlockBase(uid, &b) < 0) {
             vr_log("HeapAlloc: sin bloque del sistema para %u bytes (%08x)\n", (unsigned)n, (unsigned)uid); return 0;
         }
         p = b; if (zero) memset(p, 0, n + 16);
         uint32_t t = 1, u = (uint32_t)uid; memcpy(p, &t, 4); memcpy(p + 4, &u, 4);
         vr_log("  HeapAlloc grande: %u KiB en un bloque del sistema\n", (unsigned)(n >> 10));
-    } else if ((p = vr_pool_alloc(n + 16)) != NULL) {  /* hueco de .text (pool.c): heap principal */
+    } else if ((p = vr_pool_alloc(n + 16)) != NULL || (pool_grow(n + 16) && (p = vr_pool_alloc(n + 16)) != NULL)) {
+        /* hueco de .text (pool.c) y, si se agota, bloques del sistema anadidos como zonas nuevas */
         if (zero) memset(p, 0, n + 16);
         uint32_t t = 2; memcpy(p, &t, 4);
     } else {
@@ -103,11 +133,17 @@ static uint32_t heap_alloc(uint32_t n, int zero) {
         uint32_t t = 0; memcpy(p, &t, 4);
     }
     memcpy(p + 8, &n, 4);
+    heap_live += n;
+    { static int dumped; extern void vr_dump_calls(void);
+      if (!dumped && heap_live > (150u << 20)) { dumped = 1; vr_log("heap vivo > 150 MB:\n"); vr_dump_calls(); } }
+    if (n >= (1u << 20)) vr_log("  heap: +%u KiB en %p (vivo %u KiB)\n", (unsigned)(n >> 10), (void *)(p + 16), (unsigned)(heap_live >> 10));
     return W32(p + 16);
 }
 static uint32_t heap_size(uint32_t a) { uint32_t n; memcpy(&n, (uint8_t *)P(a) - 8, 4); return n; }
 static void heap_free(uint32_t a) {
     uint8_t *p = (uint8_t *)P(a) - 16; uint32_t t, u; memcpy(&t, p, 4); memcpy(&u, p + 4, 4);
+    { uint32_t n; memcpy(&n, p + 8, 4); heap_live -= n;
+      if (n >= (1u << 20)) vr_log("  heap: -%u KiB en %p (vivo %u KiB)\n", (unsigned)(n >> 10), (void *)(p + 16), (unsigned)(heap_live >> 10)); }
     if (t == 1) sceKernelFreeMemBlock((SceUID)u); else if (t == 2) vr_pool_free(p); else free(p);
 }
 uint64_t imp_KERNEL32_GetProcessHeap(uint32_t esp, uint32_t ecx, uint32_t edx) {

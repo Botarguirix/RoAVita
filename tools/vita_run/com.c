@@ -131,7 +131,12 @@ static uint64_t com_call(uint32_t slot, uint32_t esp) {
         ST32(out, W32(res->map)); ST32(out + 4, row); ST32(out + 8, size);
         break;
     }
-    case SP_UNMAP: break;
+    case SP_UNMAP: {  /* el D3D nulo no guarda el contenido: el bufer de Map se suelta aqui (antes se
+                         quedaba uno por textura y 92 paginas de hasta 16 MB agotaban la memoria) */
+        comobj *res = OBJ(ARG(1));
+        free(res->map); res->map = NULL; res->map_size = 0;
+        break;
+    }
     case SP_GETDATA: if (ARG(2) && ARG(3) >= 4) { memset(P(ARG(2)), 0, ARG(3)); ST32(ARG(2), 1); } break;
     case SP_ENUM:
         if (ARG(1) > 0) { ST32(ARG(2), 0); r = 0x887A0002u; break; }  /* DXGI_ERROR_NOT_FOUND */

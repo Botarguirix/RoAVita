@@ -8,12 +8,15 @@
      llamar a funciones del juego (procedimiento de ventana, hilos...).
    - El juego corre en un hilo con pila grande: esa pila es la pila emulada (ver h2_asm.S). */
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include <windows.h>
 #include <intrin.h>
 #include "../x86rt.h"
 #include "../imgload.h"
+static int high_on;  /* H2_HIGHMEM (definicion mas abajo) */
 
 X86_TLS uint32_t g_esp, g_fs[16], g_fpucw = 0x27F;
 X86_TLS double g_fpr[8];
@@ -115,6 +118,9 @@ void h2_logargs(uint32_t f, uint32_t esp, uint32_t ecx, uint32_t edx) {
             n += snprintf(o + n, 200 - n, "%s%s", k ? ", " : "", t);
         }
         snprintf(o + n, 200 - n, ")");
+        if (getenv("H2_CALLS")) h2_log("  llamada %s\n", o);  /* todas, para comparar con la Vita */
+        { const char *at = getenv("H2_TRACE_AT");  /* rastro de funciones traducidas en esa llamada */
+          static int done; if (at && !done && strstr(o, at)) { done = 1; h2_log("H2_TRACE_AT %s:\n", o); dump_trace(); } }
     }
     if (f == 0x5578810u) {  /* funcion integrada (result, self, other, argc, args): vuelca los RValue */
         uint32_t argc = LD32(esp + 16), args = LD32(esp + 20);
@@ -233,10 +239,35 @@ uint64_t imp_KERNEL32_WriteFile(uint32_t esp, uint32_t ecx, uint32_t edx) {
     for (DWORD i = 0; i < k; i++) txt[i] = (buf[i] >= 32 && buf[i] < 127) ? buf[i] : '.';
     txt[k] = 0;
     h2_log("  WriteFile(%p, %lu bytes): %s\n", (void *)h, (unsigned long)n, txt);
+    { extern uint32_t vr_pool_used(void);  /* H2_HIGHMEM: heap vivo del juego en cada mensaje */
+      if (high_on > 0) h2_log("    heap vivo: %u KiB\n", (unsigned)(vr_pool_used() >> 10)); }
     BOOL r = WriteFile(h, buf, n, &done, (LPOVERLAPPED)(uintptr_t)LD32(esp + 20));
     if (LD32(esp + 16)) ST32(LD32(esp + 16), done);
     g_esp = esp + 4 + 20;
     return (uint32_t)r;
+}
+
+/* CreateFileW: con H2_CALLS se anota cada apertura y su resultado (para comparar con la Vita) */
+uint64_t imp_KERNEL32_CreateFileW(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    const wchar_t *n = (const wchar_t *)P(LD32(esp + 4));
+    HANDLE h = CreateFileW(n, LD32(esp + 8), LD32(esp + 12), (LPSECURITY_ATTRIBUTES)(uintptr_t)LD32(esp + 16),
+                           LD32(esp + 20), LD32(esp + 24), (HANDLE)(uintptr_t)LD32(esp + 28));
+    if (getenv("H2_CALLS")) h2_log("  CreateFileW(%ls) -> %s\n", n, h == INVALID_HANDLE_VALUE ? "no existe" : "ok");
+    g_esp = esp + 4 + 28;
+    return (uint32_t)(uintptr_t)h;
+}
+
+/* LoadLibraryW: con H2_NOSTEAM=1 steam_api.dll "no existe", como en la Vita (el juego sigue sin Steam
+   gracias a rtn_56ac1a0); sirve para reproducir en PC los caminos del GML sin Steam. */
+uint64_t imp_KERNEL32_LoadLibraryW(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    const wchar_t *n = (const wchar_t *)P(LD32(esp + 4));
+    HMODULE m;
+    if (getenv("H2_NOSTEAM") && n && wcsstr(n, L"steam_api")) { m = NULL; SetLastError(126); h2_log("  LoadLibraryW(steam_api) -> NULL (H2_NOSTEAM)\n"); }
+    else m = LoadLibraryW(n);
+    g_esp = esp + 4 + 4;
+    return (uint32_t)(uintptr_t)m;
 }
 
 /* Teclado: el juego consulta el estado de las teclas directamente (moverse en menus y en combate),
@@ -404,7 +435,80 @@ static void write_stubs(void) {
     }
 }
 
-static uint8_t *alloc_img(uint32_t n) { return VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
+static uint8_t *alloc_img(uint32_t n) {
+    /* H2_HIGHMEM=1: imagen por encima de 0x80000000, como en la Vita (punteros "negativos") */
+    DWORD f = MEM_RESERVE | MEM_COMMIT | (getenv("H2_HIGHMEM") ? MEM_TOP_DOWN : 0);
+    return VirtualAlloc(NULL, n, f, PAGE_READWRITE);
+}
+
+/* H2_HIGHMEM=1: el heap del proceso (HeapAlloc y con el la CRT y GameMaker) sale de una zona alta
+   con el asignador de la Vita (tools/vita_run/pool.c), cabecera de 16 bytes con el tamano pedido. */
+void vr_log(const char *fmt, ...) { va_list a; va_start(a, fmt); char b[512]; vsnprintf(b, sizeof b, fmt, a); va_end(a); h2_log("%s", b); }
+void vr_pool_init(uint8_t *a, uint8_t *b);
+void *vr_pool_alloc(uint32_t n);
+void vr_pool_free(void *p);
+int vr_pool_owns(const void *p);
+static int high_on = -1;
+static CRITICAL_SECTION high_cs;
+static int high(void) {
+    if (high_on < 0) {
+        high_on = getenv("H2_HIGHMEM") != NULL;
+        if (high_on) {
+            InitializeCriticalSection(&high_cs);
+            uint32_t sz = 1200u << 20;
+            uint8_t *p = VirtualAlloc(NULL, sz, MEM_RESERVE | MEM_COMMIT | MEM_TOP_DOWN, PAGE_READWRITE);
+            if (!p) { h2_log("H2_HIGHMEM: sin zona alta\n"); high_on = 0; }
+            else { vr_pool_init(p, p + sz); h2_log("H2_HIGHMEM: heap en %p\n", p); }
+        }
+    }
+    return high_on;
+}
+static uint32_t high_alloc(uint32_t n, int zero) {
+    EnterCriticalSection(&high_cs);
+    uint8_t *p = vr_pool_alloc(n + 16);
+    LeaveCriticalSection(&high_cs);
+    if (!p) return 0;
+    if (zero) memset(p, 0, n + 16);
+    memcpy(p + 8, &n, 4);
+    return (uint32_t)(uintptr_t)(p + 16);
+}
+uint64_t imp_KERNEL32_HeapAlloc(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    uint32_t r;
+    if (high()) r = high_alloc(LD32(esp + 12), (LD32(esp + 8) & 8u) != 0);
+    else r = (uint32_t)(uintptr_t)HeapAlloc((HANDLE)(uintptr_t)LD32(esp + 4), LD32(esp + 8), LD32(esp + 12));
+    g_esp = esp + 4 + 12;
+    return r;
+}
+uint64_t imp_KERNEL32_HeapFree(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    void *a = P(LD32(esp + 12)); BOOL r = TRUE;
+    if (high() && a && vr_pool_owns(a)) { EnterCriticalSection(&high_cs); vr_pool_free((uint8_t *)a - 16); LeaveCriticalSection(&high_cs); }
+    else if (a) r = HeapFree((HANDLE)(uintptr_t)LD32(esp + 4), LD32(esp + 8), a);
+    g_esp = esp + 4 + 12;
+    return (uint32_t)r;
+}
+uint64_t imp_KERNEL32_HeapSize(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    void *a = P(LD32(esp + 12)); uint32_t r;
+    if (high() && a && vr_pool_owns(a)) memcpy(&r, (uint8_t *)a - 8, 4);
+    else r = (uint32_t)HeapSize((HANDLE)(uintptr_t)LD32(esp + 4), LD32(esp + 8), a);
+    g_esp = esp + 4 + 12;
+    return r;
+}
+uint64_t imp_KERNEL32_HeapReAlloc(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    uint32_t flags = LD32(esp + 8), n = LD32(esp + 16); void *a = P(LD32(esp + 12)); uint32_t r;
+    if (high() && a && vr_pool_owns(a)) {
+        uint32_t old; memcpy(&old, (uint8_t *)a - 8, 4);
+        r = high_alloc(n, 0);
+        if (r) { memcpy(P(r), a, old < n ? old : n); if ((flags & 8u) && n > old) memset((uint8_t *)P(r) + old, 0, n - old);
+                 EnterCriticalSection(&high_cs); vr_pool_free((uint8_t *)a - 16); LeaveCriticalSection(&high_cs); }
+    } else if (high() && !a) r = high_alloc(n, (flags & 8u) != 0);
+    else r = (uint32_t)(uintptr_t)HeapReAlloc((HANDLE)(uintptr_t)LD32(esp + 4), flags, a, n);
+    g_esp = esp + 4 + 16;
+    return r;
+}
 
 static DWORD WINAPI game_thread(LPVOID arg) {
     (void)arg;
