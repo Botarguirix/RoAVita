@@ -80,6 +80,8 @@ uint64_t imp_KERNEL32_SetLastError(uint32_t esp, uint32_t ecx, uint32_t edx) {
    ~128 MB libres aparte. */
 #include <psp2/kernel/sysmem.h>
 #define HEAP_HANDLE 0x00050000u
+void *vr_pool_alloc(uint32_t n);
+void vr_pool_free(void *p);
 #define BIG (8u << 20)
 static uint32_t heap_alloc(uint32_t n, int zero) {
     uint8_t *p;
@@ -92,6 +94,9 @@ static uint32_t heap_alloc(uint32_t n, int zero) {
         p = b; if (zero) memset(p, 0, n + 16);
         uint32_t t = 1, u = (uint32_t)uid; memcpy(p, &t, 4); memcpy(p + 4, &u, 4);
         vr_log("  HeapAlloc grande: %u KiB en un bloque del sistema\n", (unsigned)(n >> 10));
+    } else if ((p = vr_pool_alloc(n + 16)) != NULL) {  /* hueco de .text (pool.c): heap principal */
+        if (zero) memset(p, 0, n + 16);
+        uint32_t t = 2; memcpy(p, &t, 4);
     } else {
         p = zero ? calloc(1, n + 16) : malloc(n + 16);
         if (!p) { vr_log("HeapAlloc: sin memoria para %u bytes\n", (unsigned)n); return 0; }
@@ -103,7 +108,7 @@ static uint32_t heap_alloc(uint32_t n, int zero) {
 static uint32_t heap_size(uint32_t a) { uint32_t n; memcpy(&n, (uint8_t *)P(a) - 8, 4); return n; }
 static void heap_free(uint32_t a) {
     uint8_t *p = (uint8_t *)P(a) - 16; uint32_t t, u; memcpy(&t, p, 4); memcpy(&u, p + 4, 4);
-    if (t == 1) sceKernelFreeMemBlock((SceUID)u); else free(p);
+    if (t == 1) sceKernelFreeMemBlock((SceUID)u); else if (t == 2) vr_pool_free(p); else free(p);
 }
 uint64_t imp_KERNEL32_GetProcessHeap(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx; FIRST("GetProcessHeap");

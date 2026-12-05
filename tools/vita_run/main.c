@@ -111,6 +111,8 @@ static int game_thread(SceSize args, void *argp) {
            (unsigned)g_delta, (unsigned)img.nrelocs, (unsigned)img.text_lo, (unsigned)img.text_hi);
     mem_report("con la imagen cargada");
     vr_img_base = (uint32_t)(uintptr_t)img.base;
+    { extern void vr_pool_init(uint8_t *, uint8_t *);
+      vr_pool_init(img.base + (img.text_lo - img.base0), img.base + (img.text_hi - img.base0)); }
     /* hueco de .text: memoria ya reservada que el juego no usa; la capa nativa la dara como heap
        (HeapAlloc/malloc del juego) */
     vr_pool_lo = img.base + (img.text_lo - img.base0);
