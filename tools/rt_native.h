@@ -124,3 +124,10 @@ static inline uint64_t rtn_5556250(uint32_t esp, uint32_t ecx, uint32_t edx) {
 #define rtn_441ea0 rtn_441ea0_slow
 #define rtn_441d70 rtn_441d70_slow
 #define rtn_554a750 rtn_554a750_slow
+
+/* 0x56ac1a0: el runner pregunta si debe reiniciar el juego a traves del cliente de Steam (si
+   SteamAPI_InitSafe fallo y el juego exige Steam: "Steam must be running to play this game"). En el
+   port nunca: en la Vita no hay Steam (roadmap 3.8) y el juego sigue con Steam desactivado. En el
+   arnes de PC no cambia nada (alli Steam arranca y la original ya devuelve 0). */
+static inline uint64_t rtn_56ac1a0(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)esp; (void)ecx; (void)edx; return 0; }
+#define RTN_POP_56ac1a0 0

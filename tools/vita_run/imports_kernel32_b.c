@@ -66,20 +66,8 @@ uint64_t imp_KERNEL32_GetModuleHandleExW(uint32_t esp, uint32_t ecx, uint32_t ed
     if (out) ST32(out, h);
     RET(3, h != 0);
 }
-uint64_t imp_KERNEL32_GetProcAddress(uint32_t esp, uint32_t ecx, uint32_t edx) {
-    (void)ecx; (void)edx; FIRST("GetProcAddress");
-    uint32_t n = ARG(1);
-    if (n >> 16) vr_log("  GetProcAddress(%08x, %s) = 0\n", (unsigned)ARG(0), (const char *)P(n));
-    else vr_log("  GetProcAddress(%08x, #%u) = 0\n", (unsigned)ARG(0), (unsigned)n);
-    RET(2, 0);
-}
 uint64_t imp_KERNEL32_FreeLibrary(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx; FIRST("FreeLibrary"); RET(1, 1);
-}
-uint64_t imp_KERNEL32_LoadLibraryW(uint32_t esp, uint32_t ecx, uint32_t edx) {
-    (void)ecx; (void)edx; FIRST("LoadLibraryW");
-    logw("LoadLibraryW", ARG(0));
-    RET(1, 0);
 }
 /* El juego cree estar en C:\Rivals\ (las rutas se traduciran a ux0:data/rivals/ en CreateFileW) */
 static const char exe_path[] = "C:\\Rivals\\RivalsofAether.exe";

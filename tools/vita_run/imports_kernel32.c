@@ -74,15 +74,37 @@ uint64_t imp_KERNEL32_SetLastError(uint32_t esp, uint32_t ecx, uint32_t edx) {
     RET(1, 0);
 }
 
-/* Heap del proceso. Cabecera de 8 bytes con el tamano pedido (HeapSize lo devuelve exacto). */
+/* Heap del proceso. Cabecera de 16 bytes: [-16] tipo (0 newlib, 1 bloque del sistema), [-12] uid del
+   bloque, [-8] tamano pedido (HeapSize lo devuelve exacto). Las reservas grandes (>= 8 MiB, p. ej.
+   data.win entero: 99 MB) no caben en el heap de newlib: van a sceKernelAllocMemBlock, que tiene
+   ~128 MB libres aparte. */
+#include <psp2/kernel/sysmem.h>
 #define HEAP_HANDLE 0x00050000u
+#define BIG (8u << 20)
 static uint32_t heap_alloc(uint32_t n, int zero) {
-    uint8_t *p = zero ? calloc(1, n + 8) : malloc(n + 8);
-    if (!p) { vr_log("HeapAlloc: sin memoria para %u bytes\n", (unsigned)n); return 0; }
-    memcpy(p, &n, 4);
-    return W32(p + 8);
+    uint8_t *p;
+    if (n >= BIG) {
+        SceUID uid = sceKernelAllocMemBlock("rivals_big", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, (n + 16 + 0xFFFFFu) & ~0xFFFFFu, NULL);
+        void *b = NULL;
+        if (uid < 0 || sceKernelGetMemBlockBase(uid, &b) < 0) {
+            vr_log("HeapAlloc: sin bloque del sistema para %u bytes (%08x)\n", (unsigned)n, (unsigned)uid); return 0;
+        }
+        p = b; if (zero) memset(p, 0, n + 16);
+        uint32_t t = 1, u = (uint32_t)uid; memcpy(p, &t, 4); memcpy(p + 4, &u, 4);
+        vr_log("  HeapAlloc grande: %u KiB en un bloque del sistema\n", (unsigned)(n >> 10));
+    } else {
+        p = zero ? calloc(1, n + 16) : malloc(n + 16);
+        if (!p) { vr_log("HeapAlloc: sin memoria para %u bytes\n", (unsigned)n); return 0; }
+        uint32_t t = 0; memcpy(p, &t, 4);
+    }
+    memcpy(p + 8, &n, 4);
+    return W32(p + 16);
 }
 static uint32_t heap_size(uint32_t a) { uint32_t n; memcpy(&n, (uint8_t *)P(a) - 8, 4); return n; }
+static void heap_free(uint32_t a) {
+    uint8_t *p = (uint8_t *)P(a) - 16; uint32_t t, u; memcpy(&t, p, 4); memcpy(&u, p + 4, 4);
+    if (t == 1) sceKernelFreeMemBlock((SceUID)u); else free(p);
+}
 uint64_t imp_KERNEL32_GetProcessHeap(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx; FIRST("GetProcessHeap");
     RET(0, HEAP_HANDLE);
@@ -93,8 +115,7 @@ uint64_t imp_KERNEL32_HeapAlloc(uint32_t esp, uint32_t ecx, uint32_t edx) {
 }
 uint64_t imp_KERNEL32_HeapFree(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx; FIRST("HeapFree");
-    uint32_t a = ARG(2);
-    if (a) free((uint8_t *)P(a) - 8);
+    if (ARG(2)) heap_free(ARG(2));
     RET(3, 1);
 }
 uint64_t imp_KERNEL32_HeapSize(uint32_t esp, uint32_t ecx, uint32_t edx) {
@@ -106,11 +127,12 @@ uint64_t imp_KERNEL32_HeapReAlloc(uint32_t esp, uint32_t ecx, uint32_t edx) {
     uint32_t flags = ARG(1), a = ARG(2), n = ARG(3);
     if (!a) RET(4, heap_alloc(n, (flags & 8u) != 0));
     uint32_t old = heap_size(a);
-    uint8_t *p = realloc((uint8_t *)P(a) - 8, n + 8);
-    if (!p) { last_error = 8; RET(4, 0); }
-    memcpy(p, &n, 4);
-    if ((flags & 8u) && n > old) memset(p + 8 + old, 0, n - old);
-    RET(4, W32(p + 8));
+    uint32_t b = heap_alloc(n, 0);
+    if (!b) { last_error = 8; RET(4, 0); }
+    memcpy(P(b), P(a), old < n ? old : n);
+    if ((flags & 8u) && n > old) memset((uint8_t *)P(b) + old, 0, n - old);
+    heap_free(a);
+    RET(4, b);
 }
 
 /* Secciones criticas: un solo hilo por ahora. */

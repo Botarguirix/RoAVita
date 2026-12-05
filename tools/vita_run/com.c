@@ -192,6 +192,9 @@ uint64_t dispatch_miss(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx;
     uint32_t a = g_dispatch_miss;
     if (a >= COM_BASE && a < COM_BASE + 16u * (uint32_t)com_nslot && !(a & 15u) && vtbls) return com_call((a - COM_BASE) >> 4, esp);
+    extern int vr_ext_call(uint32_t a, uint32_t esp, uint64_t *r);  /* imports_ext.c: DLL cargadas */
+    uint64_t r;
+    if (vr_ext_call(a, esp, &r)) return r;
     TRAP(a);
     return 0;
 }
