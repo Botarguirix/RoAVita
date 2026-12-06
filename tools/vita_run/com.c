@@ -142,7 +142,7 @@ static void draw(uint32_t n, uint32_t start) {
         }
         if (p) { uint32_t a; memcpy(&a, p + 16, 4); d.atest = a != 0; memcpy(&d.aref, p + 20, 4); }
     }
-    vr_gfx_draw(&d);
+    vr_where = 1; vr_gfx_draw(&d); vr_where = 4;
 }
 static void set_desc(uint32_t obj, uint32_t src, uint32_t n) {
     comobj *o = OBJ(obj); if (n > sizeof o->desc) n = sizeof o->desc;
@@ -153,7 +153,9 @@ static uint32_t bpp_of(uint32_t fmt) {
     case 49: case 50: case 51: case 52: case 53: case 54: case 55: case 56: case 57: case 58: case 59: return 2; default: return 4; }
 }
 
-static uint64_t com_call(uint32_t slot, uint32_t esp) {
+static uint64_t com_call2(uint32_t slot, uint32_t esp);
+static uint64_t com_call(uint32_t slot, uint32_t esp) { int w = vr_where; vr_where = 4; uint64_t r = com_call2(slot, esp); vr_where = w; return r; }
+static uint64_t com_call2(uint32_t slot, uint32_t esp) {
     const com_method *m = &com_methods[slot];
     int fi = slot_iface[slot];
     uint32_t self = ARG(0), r = 0;
@@ -304,8 +306,9 @@ static uint64_t com_call(uint32_t slot, uint32_t esp) {
     case SP_SCISSOR: if (ARG(1)) vr_gfx_scissor(P(ARG(2))); break;
     case SP_DRAW: draw(ARG(1), ARG(2)); break;
     case SP_PRESENT:
-        vr_gfx_present();
+        vr_where = 2; vr_gfx_present(); vr_where = 4;
         frames++;
+        { extern void vr_prof_dump(uint32_t); vr_prof_dump((uint32_t)frames); }
         if (frames == 1 || frames % 600 == 0) vr_log("Present: %u fotogramas\n", (unsigned)frames);
         break;
     case SP_FULLSCREEN: if (ARG(1)) ST32(ARG(1), 0); if (ARG(2)) ST32(ARG(2), 0); break;

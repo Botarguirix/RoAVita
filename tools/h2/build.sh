@@ -30,5 +30,5 @@ for o in $O/*.o; do [ -e "$W/c/$(basename "$o" .o).c" ] || rm -f "$o"; done
 ls $W/c/*.c | sed "s#^$W/c/#$O/#; s#\.c\$#.o#" > $W/objs.txt
 t0=$(date +%s)
 gcc -o $W/rivals_h2.exe -Wl,-Map=$W/rivals_h2.map -Wl,--large-address-aware $W/h2.o $W/h2_present.o $W/pool.o $W/h2_d3dlog.o $W/h2_asm.o $W/imgload.o $W/rt_native.o \
-    $W/dispatch.o $W/h2_imports.o $W/h2_entries.o @$W/objs.txt -ld3d11 -ldxguid 2>&1 | head -30
+    $W/dispatch.o $W/h2_imports.o $W/h2_entries.o @$W/objs.txt -ld3d11 -ldxguid -lwinmm 2>&1 | head -30
 echo "== enlace $(( $(date +%s) - t0 )) s: $(ls -la $W/rivals_h2.exe 2>/dev/null | awk '{print $5}') bytes" | tee -a "$LOG"

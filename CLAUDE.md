@@ -17,7 +17,7 @@ Hablar en español. Estado y tareas: `docs/ROADMAP.md` (leerlo primero). Cifras:
 ## Reglas del encargo
 - Solo la copia legal de Steam (App 383980). Nada del juego (ni el C traducido) en el repositorio ni en un VPK público: todo eso va en `work/`.
 - 60 fps fijos; RAM < 381 MiB (DMR), VRAM < 112 MiB, informadas en cada build; audio < 1 ms por frame.
-- Relojes 500/222 MHz: los sube el usuario con PSVshell (avisar de calor y desgaste).
+- Relojes 500/222 MHz: los sube el usuario con PSVshell (avisar de calor y desgaste). El juego sí pide él solo el máximo oficial, 444/222 (decisión del usuario, 06-12).
 - Logs de rendimiento con [CPU-bound]/[GPU-bound]/[VMEM-bound]/[RAM-bound]/[bandwidth-bound] y la causa.
 - Nunca decir "funciona" sin haberlo visto en la Vita; mantener la lista ✅/🖥️/⬜ del roadmap.
 - Ruta elegida (30-11): **runtime nativo** (sección 9 del roadmap). El aviso de CPU ya se dio: no repetirlo.

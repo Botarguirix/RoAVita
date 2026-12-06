@@ -7,6 +7,7 @@
 #include "x86rt.h"
 
 void vr_log(const char *fmt, ...);
+extern volatile int vr_where;  /* capa en marcha, para el medidor (prof.c) */
 extern uint32_t vr_img_base;
 extern uint32_t vr_last_error;
 

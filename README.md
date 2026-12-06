@@ -1,1 +1,148 @@
-test
+# Rivals of Aether PSVITA
+
+**ULTRA IA VIBECODED!** · 100 % hecho con IA / 100 % AI-made
+
+[Español](#español) · [English](#english)
+
+---
+
+## Español
+
+Port experimental de **Rivals of Aether** para PlayStation Vita. El código del juego (x86 de 32 bits, compilado con GameMaker YYC) se traduce en el PC a C y se compila para la Vita, junto a una capa propia que sustituye a Windows y a Direct3D 11. No es un emulador ni usa YoYo Loader. Todo se genera a partir de **tu propia copia de Steam**.
+
+**Estado: en desarrollo, todavía no es jugable. No hay descargas.** Title ID `RIVRUN001`. Ver [estado y roadmap](docs/ROADMAP.md).
+
+### Estado (06-12-2026, visto en una PS Vita PCH-1101)
+
+| Parte | Estado |
+|---|---|
+| Arranque | ✅ Unos 2 minutos hasta el título |
+| Pantalla de título | ✅ 36–37 fps |
+| Menús y selección de personaje | 🔶 Se ven y responden a los botones; 8–11 fps |
+| Combate de demostración de 4 personajes | 🔶 Escenario, marcadores y efectos a 10–14 fps; **los luchadores salen invisibles o en blanco** (faltan los shaders del juego) |
+| Combate iniciado por el jugador | ⬜ Sin probar |
+| Sonido y música | ⬜ |
+| Juego en línea y Workshop de Steam | Fuera del proyecto |
+| Juego entre Vitas (ad hoc, LAN, Internet) | ⬜ Al final del proyecto |
+
+Los fps son con la CPU a 333 MHz. El cuello de botella es la CPU; el objetivo son 60 fps.
+
+### 🤖 Proyecto 100 % "vibecoded"
+
+**Todo el código, las herramientas, las pruebas y la documentación de este repositorio los escribió una IA.** El usuario dirige el proyecto y prueba en una PS Vita real.
+
+| Modelo de IA | Uso |
+|---|---|
+| **Claude Opus 5.5** (Anthropic) | Traductor, capa nativa, depuración en la Vita, optimización y documentación |
+
+Herramienta: **Claude Code** (app de escritorio). El código generado por IA puede tener errores que nadie ha revisado línea a línea.
+
+### ⚠️ Aviso legal
+
+- **Este proyecto NO apoya, promueve ni facilita la piratería.** Necesitas tu **propia copia legal de Rivals of Aether comprada en Steam**. Aquí no hay enlaces a copias no autorizadas; no pidas ni compartas archivos del juego en este repositorio.
+- El repositorio **no incluye el juego**: ni código original o traducido, ni gráficos, ni música, ni textos, ni el `.exe`. Solo hay herramientas y documentos.
+- El VPK que generan estas herramientas lleva código traducido de tu copia: **es solo para uso personal y no se puede compartir**.
+- Rivals of Aether es propiedad de **Dan Fornace** y sus respectivos titulares. Este es un proyecto de fans sin ánimo de lucro, sin relación con ellos, con Valve ni con Sony.
+
+### Versión de Steam necesaria
+
+| | |
+|---|---|
+| Juego | **Rivals of Aether** (Steam, App ID **383980**), versión 2.1.9.1 |
+| Build probada | **18481652** |
+| `RivalsofAether.exe` | 100 625 408 bytes · SHA-256 `920e149d3bb6acc0c2148e8814af0de2653952e95b4f03bd6b576adfff8d37d8` |
+| `data.win` | 99 038 514 bytes · SHA-256 `2d01e1db5d273aebe77d5067399c2b452a0bfab76d2099d92361c3cac3552751` |
+
+Las direcciones del código están fijadas para ese `.exe`: con otra build no funcionará.
+
+### Cómo funciona
+
+1. **Traductor** (`tools/x86c.py`, `funcs.py`, `x86all.py`): convierte el `.exe` entero en C; unos 101 MiB de código ARM.
+2. **Runtime nativo** (`tools/rt_native.c`): las funciones de GameMaker más usadas, reescritas a mano en C.
+3. **Arnés de PC** (`tools/h2/`): ejecuta el juego traducido en Windows para comprobar cada cambio antes de llevarlo a la consola.
+4. **Capa de la Vita** (`tools/vita_run/`): archivos, memoria, hilos, ventana y mando de Windows, y Direct3D 11 sobre vitaGL.
+5. **Datos**: `texconv.py` pasa las texturas a 8 bits con paleta, `datacut.py` recorta `data.win` y `fontcut.py` la fuente japonesa, para que todo quepa en la memoria de la Vita.
+
+### Requisitos
+
+- PS Vita con **HENkaku / h-encore / Enso** y **VitaShell**. Solo se ha probado en una PCH-1101 con firmware 3.65.
+- **`ur0:data/libshacccg.suprx`** (compilador de shaders de vitaGL), extraído con **ShaRKBR33D** en la propia consola.
+- Para compilar: Windows con WSL, [VitaSDK](https://vitasdk.org) con vitaGL, MSYS2 y Python 3 con NumPy y Pillow.
+- El juego pide los relojes 444/222 MHz al arrancar. Subirlos más con un plugin es decisión y riesgo tuyos: más calor y más desgaste de la batería.
+
+### Compilar
+
+Aún no hay un proceso de un solo comando. Los pasos del traductor están en [docs/TRADUCTOR.md](docs/TRADUCTOR.md); después, en WSL:
+
+```bash
+bash tools/build_all.sh 4        # traduce y compila el juego (la primera vez, unas 2 horas)
+bash tools/vita_run/build.sh     # enlaza y crea el VPK personal
+```
+
+### Controles
+
+La Vita se presenta al juego como un mando de Xbox; se pueden reasignar en el menú del propio juego.
+
+| Vita | Mando de Xbox |
+|---|---|
+| ✕ ○ □ △ | A B X Y |
+| L / R | LB / RT |
+| START / SELECT | Start / Back |
+| Cruceta y sticks | Igual |
+
+Comprobados en la consola: START, ✕ y abajo. El resto, sin probar.
+
+### Documentación
+
+- [Roadmap, estado y medidas](docs/ROADMAP.md)
+- [Traductor x86 → C](docs/TRADUCTOR.md) · [Runtime nativo](docs/RUNTIME_NATIVO.md)
+- [Viabilidad inicial](docs/VIABILIDAD.md) · [Recursos](docs/RECURSOS.md)
+
+### Créditos
+
+- Juego original: **Dan Fornace** y su equipo.
+- [VitaSDK](https://vitasdk.org) y [vitaGL](https://github.com/Rinnegatamante/vitaGL) (Rinnegatamante).
+- Análisis local del juego con [UndertaleModTool](https://github.com/UnderminersTeam/UndertaleModTool) (no se incluye nada de lo extraído).
+- ShaRKBR33D y VitaShell, de sus respectivos autores.
+
+---
+
+## English
+
+**ULTRA AI VIBECODED!** Experimental port of **Rivals of Aether** to PlayStation Vita. The game's code (32-bit x86, built with GameMaker YYC) is statically translated to C on a PC and compiled for the Vita, together with a custom layer that replaces Windows and Direct3D 11. It is not an emulator and does not use YoYo Loader. Everything is generated from **your own Steam copy**.
+
+**Status: in development, not playable yet. There are no downloads.** See the [roadmap](docs/ROADMAP.md) (Spanish).
+
+### Status (2026-12-06, seen on a real PCH-1101)
+
+| Part | Status |
+|---|---|
+| Boot | ✅ About 2 minutes to the title screen |
+| Title screen | ✅ 36–37 fps |
+| Menus and character select | 🔶 Drawn and responding to the buttons; 8–11 fps |
+| 4-character demo fight | 🔶 Stage, HUD and effects at 10–14 fps; **fighters are invisible or plain white** (game shaders missing) |
+| Player-started match | ⬜ Untested |
+| Sound and music | ⬜ |
+| Steam online play and Workshop | Out of scope |
+| Vita-to-Vita play (ad hoc, LAN, Internet) | ⬜ At the end of the project |
+
+Measured with the CPU at 333 MHz. The CPU is the bottleneck; the goal is 60 fps.
+
+### 🤖 100 % vibecoded
+
+**All the code, tools, tests and documentation in this repository were written by AI** (**Claude Opus 5.5**, through Claude Code). The user directs the project and tests on a real PS Vita. AI-generated code may contain bugs nobody reviewed line by line.
+
+### ⚠️ Legal notice
+
+- **This project does NOT condone, promote or facilitate piracy.** You need your **own legal Steam copy of Rivals of Aether**. Do not request or share game files here.
+- The repository **does not include the game** (no original or translated code, graphics, music, text or `.exe`), only tools and documents.
+- The VPK these tools produce contains code translated from your copy: **personal use only, never share it**.
+- Rivals of Aether belongs to **Dan Fornace** and its respective rights holders. Non-profit fan project, not affiliated with them, Valve or Sony.
+
+### Required Steam version
+
+Steam App ID **383980**, version 2.1.9.1, build **18481652**; hashes in the Spanish table above. Code addresses are tied to that `.exe`: other builds will not work.
+
+### Building and controls
+
+There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RT, START/SELECT = Start/Back. Only START, ✕ and D-pad down have been checked on the console so far.

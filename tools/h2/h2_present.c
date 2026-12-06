@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi.h>
+#include <mmsystem.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -99,10 +100,55 @@ static void keys_frame(IDXGISwapChain *sc, LONG n) {
     }
 }
 
+/* H2_PROF="desde:hasta" (fotogramas): cada ms se para el hilo del juego y se guardan EIP y las direcciones de
+   codigo que hay en su pila (las primeras son quien llama). Sale en prof.bin: 16 uint32 por muestra, relativos
+   al exe. tools/h2/prof.py los junta por funcion con rivals_h2.map. */
+static volatile LONG prof_on; static HANDLE prof_thr; static uint32_t (*prof_s)[16]; static volatile LONG prof_n;
+static DWORD WINAPI prof_run(LPVOID x) {
+    uint8_t *base = (uint8_t *)GetModuleHandleA(NULL); (void)x;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt); uint32_t lo = s->VirtualAddress, hi = lo + s->Misc.VirtualSize;
+    timeBeginPeriod(1);
+    while (prof_on) {
+        Sleep(1);
+        if (prof_n >= 60000) break;
+        SuspendThread(prof_thr);
+        CONTEXT c; c.ContextFlags = CONTEXT_CONTROL;
+        if (GetThreadContext(prof_thr, &c)) {
+            uint32_t *o = prof_s[prof_n]; int k = 1; MEMORY_BASIC_INFORMATION m; memset(o, 0, 64);
+            o[0] = c.Eip - (uint32_t)base;
+            if (VirtualQuery((void *)c.Esp, &m, sizeof m) && m.State == MEM_COMMIT) {
+                uint32_t *e = (uint32_t *)((uint8_t *)m.BaseAddress + m.RegionSize);
+                for (uint32_t *q = (uint32_t *)c.Esp; q < e && q < (uint32_t *)c.Esp + 1500 && k < 16; q++) {
+                    uint32_t r = *q - (uint32_t)base;
+                    if (r > lo + 8 && r < hi && (base[r - 5] == 0xE8 || (base[r - 2] == 0xFF && (base[r - 1] & 0x38) == 0x10))) o[k++] = r;
+                }
+            }
+            prof_n++;
+        }
+        ResumeThread(prof_thr);
+    }
+    return 0;
+}
+static void prof_frame(LONG n) {
+    static int from = -1, to; const char *e = getenv("H2_PROF");
+    if (from < 0) { from = 0; if (e) sscanf(e, "%d:%d", &from, &to); }
+    if (!from) return;
+    if (n == from) {
+        prof_s = calloc(60000, 64);
+        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &prof_thr, 0, FALSE, DUPLICATE_SAME_ACCESS);
+        prof_on = 1; CloseHandle(CreateThread(NULL, 0, prof_run, NULL, 0, NULL));
+    } else if (n == to) {
+        prof_on = 0; Sleep(20); char p[MAX_PATH + 16]; snprintf(p, sizeof p, "%s/../prof.bin", frames_dir);
+        FILE *f = fopen(p, "wb"); if (f) { fwrite(prof_s, 64, prof_n, f); fclose(f); }
+        h2_log("prof: %ld muestras en %d fotogramas\n", prof_n, to - from);
+    }
+}
+
 static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UINT flags) {
     LONG n = InterlockedIncrement(&nframes);
     if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas\n", n);
-    keys_frame(sc, n);
+    keys_frame(sc, n); prof_frame(n);
     if (dump_every ? n % dump_every == 0 :
         (n == 30 || n == 120 || n == 300 || n == 600 || (n % 900 == 0 && n <= 9000))) dump(sc, n);
     { extern void h2_d3d_frame(int); HRESULT r = real_present(sc, sync, flags); h2_d3d_frame((int)n); return r; }

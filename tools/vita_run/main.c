@@ -30,10 +30,12 @@ static FILE *logf;
 uint8_t *vr_pool_lo, *vr_pool_hi;  
 uint32_t vr_img_base;             /* GetModuleHandle(NULL) */  /* hueco de .text de la imagen: heap del juego (capa nativa) */
 void vr_log(const char *fmt, ...) {
+    extern volatile int vr_where; int w = vr_where; vr_where = 3;
     va_list a; va_start(a, fmt);
     vfprintf(logf, fmt, a);
     va_end(a);
     fflush(logf);
+    vr_where = w;
 }
 
 static void mem_report(const char *when) {
@@ -120,6 +122,7 @@ static int game_thread(SceSize args, void *argp) {
     vr_pool_hi = img.base + (img.text_hi - img.base0);
     vr_log("hueco de .text para el heap del juego: %u KiB en %p\n", (unsigned)((vr_pool_hi - vr_pool_lo) >> 10), (void *)vr_pool_lo);
     imp_init();
+    { extern void vr_prof_init(void); vr_prof_init(); }
     { extern void vr_gfx_init(void); vr_gfx_init(); }  /* vitaGL antes de que el heap tome la CDRAM */
     /* pila emulada: la CRT la usa como la pila de un hilo de Windows; fs:[4]/[8] = sus limites */
     uint8_t *stk = malloc(EMU_STACK);

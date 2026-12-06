@@ -184,7 +184,8 @@ uint64_t imp_KERNEL32_WriteFile(uint32_t esp, uint32_t ecx, uint32_t edx) {
         char t[256]; uint32_t k = n < 255 ? n : 255;
         for (uint32_t i = 0; i < k; i++) { char c = ((const char *)P(buf))[i]; t[i] = (c >= 32 || c == '\n') ? c : '.'; }
         t[k] = 0;
-        vr_log("  consola: %s%s", t, (k && t[k - 1] == '\n') ? "" : "\n");
+        static int quiet;  /* sin los audiogroup, el juego se queja varias veces por fotograma */
+        if (!strstr(t, "is not loaded") || quiet++ < 4) vr_log("  consola: %s%s", t, (k && t[k - 1] == '\n') ? "" : "\n");
         if (done) ST32(done, n);
         RET(5, 1);
     }
