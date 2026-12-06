@@ -371,3 +371,32 @@ uint64_t rtn_554a750_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
 }
 
 int g_no_devmode = 1;  /* rt_native.h: sin la copia de ataques del modo desarrollador */
+
+/* ver rt_native.h. YYRValue &f(self, other, result, argc, args). Se recuerdan numeros y cadenas; de una cadena
+   (cuenta de referencias en +4) la tabla guarda una referencia propia. */
+uint64_t f_ce5390(uint32_t, uint32_t, uint32_t);
+uint32_t g_memo_n[3];  /* aciertos, calculos, sin recordar */
+uint64_t rtn_ce5390(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    static struct { uint32_t age, kind; uint64_t val; } memo[17];
+    uint32_t res = LD32(esp + 8), arg = LD32(esp + 12) == 1 ? LD32(LD32(esp + 16)) : 0, k = 17;
+    if (arg) {
+        uint32_t t = RV_KIND(arg); double d = t == K_REAL || t == K_BOOL ? LDD(arg) : t == K_INT32 ? (double)(int32_t)LD32(arg) : -1;
+        if (d >= 0 && d < 17 && d == (int)d) k = (uint32_t)d;
+    }
+    if (k < 17 && memo[k].age && memo[k].age++ < 128) {
+        if (!((RV_KIND(res) - 1) & 0xFFFFFCu)) { ST32(esp - 4, res); rtn_401680_slow(esp - 4, ecx, edx); }  /* soltar lo que hubiera */
+        if (memo[k].kind == K_STRING) { uint32_t s = (uint32_t)memo[k].val; if (s) ST32(s + 4, LD32(s + 4) + 1); }
+        ST64(res, memo[k].val); ST32(res + 0xC, memo[k].kind); g_memo_n[0]++;
+        return res;
+    }
+    uint64_t r = f_ce5390(esp - 4, ecx, edx); g_memo_n[1]++;
+    uint32_t t = RV_KIND(res);
+    if (k < 17 && (t == K_REAL || t == K_BOOL || t == K_STRING)) {
+        if (t == K_STRING && LD32(res)) ST32(LD32(res) + 4, LD32(LD32(res) + 4) + 1);
+        if (memo[k].kind == K_STRING && (uint32_t)memo[k].val) {  /* soltar la anterior */
+            ST32(esp - 4, esp - 20); ST64(esp - 20, memo[k].val); ST32(esp - 8, K_STRING); rtn_401680_slow(esp - 4, ecx, edx);
+        }
+        memo[k].age = 1; memo[k].kind = t; memo[k].val = LD64(res);
+    } else g_memo_n[2]++;
+    return r;
+}

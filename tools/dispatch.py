@@ -121,7 +121,21 @@ def main():
     w(f"static const uint32_t K[{len(ents)}] = {{" + ",".join(f"0x{a:x}" for a in ents) + "};")
     w(f"static const xfn F[{len(ents)}] = {{" + ",".join(f"f_{a:x}" for a in ents) + "};")
     w(f"static const uint{16 if len(ents) < 65536 else 32}_t PG[NPG + 1] = {{" + ",".join(map(str, pg)) + "};")
-    w("""xfn dispatch(uint32_t a) {
+    w("""/* cache directa de las llamadas indirectas (solo en la Vita: un hilo) */
+#ifdef __vita__
+static struct { uint32_t a; xfn f; } DC[4096];
+static xfn dispatch2(uint32_t a);
+xfn dispatch(uint32_t a) {
+    uint32_t h = (a >> 4) & 4095u;
+    if (DC[h].a == a && a) return DC[h].f;
+    xfn f = dispatch2(a);
+    if (f != dispatch_miss) { DC[h].a = a; DC[h].f = f; }
+    return f;
+}
+static xfn dispatch2(uint32_t a) {
+#else
+xfn dispatch(uint32_t a) {
+#endif
     uint32_t p = (a - g_delta - TEXT_LO) >> %d;  /* punteros reubicados (imagen en otra direccion) */
     if (p < NPG) a -= g_delta;
     else p = (a - TEXT_LO) >> %d;                /* por si llega una direccion sin reubicar */

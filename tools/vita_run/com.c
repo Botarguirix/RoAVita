@@ -200,11 +200,7 @@ static uint64_t com_call2(uint32_t slot, uint32_t esp) {
         ST32(out, W32(res->map)); ST32(out + 4, row); ST32(out + 8, size);
         break;
     }
-    case SP_UNMAP: {  /* los buferes (vertices) guardan su contenido; el de una textura se suelta */
-        comobj *res = OBJ(ARG(1));
-        if (strstr(com_ifaces[res->iface].name, "Buffer")) break;
-        if (res->map) vr_heap_free(W32(res->map));
-        res->map = NULL; res->map_size = 0;
+    case SP_UNMAP: {  /* la memoria se queda hasta destruir el objeto: pedirla y ponerla a 0 en cada Map costaba 16-20 ms en combate */
         break;
     }
     case SP_GETDATA: if (ARG(2) && ARG(3) >= 4) { memset(P(ARG(2)), 0, ARG(3)); ST32(ARG(2), 1); } break;

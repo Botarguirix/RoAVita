@@ -132,6 +132,23 @@ static inline uint64_t rtn_5556250(uint32_t esp, uint32_t ecx, uint32_t edx) {
 static inline uint64_t rtn_56ac1a0(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)esp; (void)ecx; (void)edx; return 0; }
 #define RTN_POP_56ac1a0 0
 
+/* Mutex::Lock (0x5628550, devuelve al = 1) y Unlock (0x5628560), thiscall sin argumentos. En la Vita el juego
+   corre en un solo hilo (imports_threads.c no arranca los demas): no hacen nada. En el PC, las originales. */
+uint64_t f_5628550(uint32_t, uint32_t, uint32_t); uint64_t f_5628560(uint32_t, uint32_t, uint32_t);
+#ifdef __vita__
+static inline uint64_t rtn_5628550(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)esp; (void)ecx; return 1u | ((uint64_t)edx << 32); }
+static inline uint64_t rtn_5628560(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)esp; (void)ecx; return (uint64_t)edx << 32; }
+#else
+static inline uint64_t rtn_5628550(uint32_t esp, uint32_t ecx, uint32_t edx) { return f_5628550(esp - 4, ecx, edx); }
+static inline uint64_t rtn_5628560(uint32_t esp, uint32_t ecx, uint32_t edx) { return f_5628560(esp - 4, ecx, edx); }
+#endif
+#define RTN_POP_5628550 0
+#define RTN_POP_5628560 0
+/* gml_Script_get_controller_type_direct(mando): pasa a minusculas y busca palabras en la descripcion del
+   mando, varias veces por fotograma. Se recuerda el resultado y se recalcula una de cada 128 veces. */
+uint64_t rtn_ce5390(uint32_t esp, uint32_t ecx, uint32_t edx);
+#define RTN_POP_ce5390 0
+
 /* gml_Script_read_<personaje>_values: init_dev_mode copia con ellos los ataques de cada personaje para
    el modo desarrollador (~92 MB de heap medidos en H2). En el port no se ejecutan (g_no_devmode = 1);
    con 0 se llama a la traduccion original (arnes de PC, H2_DEVMODE=1, para comparar).

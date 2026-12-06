@@ -1145,9 +1145,13 @@ NATIVE = {0x401680, 0x401870, 0x5557a60, 0x55575c0, 0x5556250,  # fase 1
           0x4084b0, 0x408d20, 0x441fd0, 0x408070, 0x408610, 0x441c20, 0x441ea0, 0x441d70,  # fase 4: operadores
           0x554a750,  # fase 4: YYCreateString
           0x56ac1a0,  # port: nunca reiniciar a traves de Steam (rt_native.h)
+          0x5628550, 0x5628560,  # candados (Mutex::Lock/Unlock): nada en la Vita, un solo hilo
+          0xce5390,  # gml_Script_get_controller_type_direct: resultado recordado (10 ms por fotograma)
           # port: gml_Script_read_*_values (copia de ataques del modo desarrollador, ~92 MB)
           0x2e7c500, 0x2e7d490, 0x2e7f4e0, 0x2e809a0, 0x2e82590, 0x2e83db0, 0x2e85690, 0x2e86d20, 0x2e89790,
           0x2e8aad0, 0x2e8bf50, 0x2e8d0b0, 0x2e8e050, 0x2e8f120, 0x2e90270, 0x2e92630, 0x2eef830, 0x2ef1bf0}
+NATIVE_TAIL = {0x5628550, 0x5628560, 0xce5390}  # tambien al saltar a ellas (jmp final)
+COOKIE = 0x552db58  # __security_check_cookie de MSVC: solo compara; no cambia ningun registro
 SMART = True  # cortes elegidos por coste (cuts); False = cada CHUNK instrucciones
 # Auxiliares de MSVC que montan el marco DE QUIEN LAS LLAMA (fijan su ebp): __SEH_prolog4 y dos
 # variantes de __EH_prolog3. Su ebp final se devuelve en g_ebp y quien llama lo toma. (Las de
@@ -1189,12 +1193,16 @@ class Gen:
         self.nnative = 0
 
     def callexpr(self, tv, tail=False):
+        if tv == COOKIE:
+            return "esp += 4; g_esp = esp; return eax | ((uint64_t)edx << 32);" if tail else "{ }"
         name = f"f_{tv:x}" if tv in self.entries else f"rt_{tv:x}"
         if tv not in self.entries: self.externs.add(name)
         if tv in NATIVE and not tail:  # runtime nativo (rt_native.h): sin hueco de vuelta ni g_esp
             self.nnative += 1
             return (f"{{ uint64_t r = rtn_{tv:x}(esp, ecx, edx); eax = (uint32_t)r; "
                     f"edx = (uint32_t)(r >> 32); esp += RTN_POP_{tv:x}; }}")
+        if tv in NATIVE_TAIL:  # esp apunta a la direccion de vuelta; los argumentos van detras
+            return f"uint64_t r = rtn_{tv:x}(esp + 4, ecx, edx); g_esp = esp + 4 + RTN_POP_{tv:x}; return r;"
         # la funcion lee registros de quien llama (ebp_in.py: ebp de un __finally, eax de _alloca...)
         # o es una continuacion: se le pasan todos en g_r
         pe = "X86_PUT_REGS(); " if tv in EBP_IN or tv in CONT or tv in REGS_OUT else "g_r[0] = eax; " if tv in EAX_THRU else ""
