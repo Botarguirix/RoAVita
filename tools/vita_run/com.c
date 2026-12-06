@@ -19,6 +19,7 @@ typedef struct {
     uint32_t desc_size;
     uint8_t desc[300];
     uint8_t *map; uint32_t map_size;
+    int backbuf;          /* textura del backbuffer (GetBuffer de la cadena de intercambio) */
 } comobj;
 
 static uint32_t **vtbls;
@@ -28,7 +29,7 @@ static uint32_t g_device, g_context;
 static uint32_t frames;
 enum { SP_NONE, SP_QI, SP_ADDREF, SP_RELEASE, SP_GETDEVICE, SP_GETCONTEXT, SP_GETRESOURCE, SP_CHECKFMT, SP_MSAA,
        SP_FEATLEVEL, SP_MAP, SP_UNMAP, SP_GETDATA, SP_ENUM, SP_MODELIST, SP_CLOSEST, SP_GETBUFFER, SP_PRESENT,
-       SP_FULLSCREEN, SP_CTXGET };
+       SP_FULLSCREEN, SP_CTXGET, SP_CLEARRTV };
 static uint8_t *slot_special;
 
 static int iface_by_name(const char *n) { for (int i = 0; i < com_niface; i++) if (!strcmp(com_ifaces[i].name, n)) return i; return -1; }
@@ -55,6 +56,7 @@ static int special_of(const char *ifn, const char *m) {
     if (!strcmp(m, "GetBuffer") && strstr(ifn, "SwapChain")) return SP_GETBUFFER;
     if (!strncmp(m, "Present", 7) && strstr(ifn, "SwapChain")) return SP_PRESENT;
     if (!strcmp(m, "GetFullscreenState")) return SP_FULLSCREEN;
+    if (!strcmp(m, "ClearRenderTargetView")) return SP_CLEARRTV;
     if (strstr(ifn, "Context") && !strncmp(m, "Get", 3) && strcmp(m, "GetType") && strcmp(m, "GetContextFlags")) return SP_CTXGET;
     return SP_NONE;
 }
@@ -108,7 +110,7 @@ static uint64_t com_call(uint32_t slot, uint32_t esp) {
             ST32(ppv, 0); r = 0x80004002u; break;
         }
         uint32_t n = obj_new(t, o->parent ? o->parent : self);
-        memcpy(OBJ(n)->desc, o->desc, sizeof o->desc); OBJ(n)->desc_size = o->desc_size;
+        memcpy(OBJ(n)->desc, o->desc, sizeof o->desc); OBJ(n)->desc_size = o->desc_size; OBJ(n)->backbuf = o->backbuf;
         ST32(ppv, n); r = 0; break;
     }
     case SP_ADDREF: r = ++o->refs; break;
@@ -127,14 +129,20 @@ static uint64_t com_call(uint32_t slot, uint32_t esp) {
         else { uint32_t w = LD32(W32(res->desc)), h = LD32(W32(res->desc) + 4), f = LD32(W32(res->desc) + (strstr(rn, "2D") ? 16 : 12));
                row = (w ? w : 1) * bpp_of(f); size = row * (h ? h : 1); }
         if (!size) size = row = 4096;
-        if (res->map_size < size) { free(res->map); res->map = calloc(1, size); res->map_size = size; }
+        if (res->map_size < size) {  /* del heap ampliable del juego, no de newlib (lo comparte vitaGL) */
+            if (res->map) vr_heap_free(W32(res->map));
+            uint32_t a = vr_heap_alloc(size, 1);
+            res->map = a ? P(a) : NULL; res->map_size = a ? size : 0;
+            if (!a) { vr_log("Map(%s): sin memoria para %u bytes\n", rn, (unsigned)size); r = 0x8007000Eu; }  /* E_OUTOFMEMORY */
+        }
         ST32(out, W32(res->map)); ST32(out + 4, row); ST32(out + 8, size);
         break;
     }
     case SP_UNMAP: {  /* el D3D nulo no guarda el contenido: el bufer de Map se suelta aqui (antes se
                          quedaba uno por textura y 92 paginas de hasta 16 MB agotaban la memoria) */
         comobj *res = OBJ(ARG(1));
-        free(res->map); res->map = NULL; res->map_size = 0;
+        if (res->map) vr_heap_free(W32(res->map));
+        res->map = NULL; res->map_size = 0;
         break;
     }
     case SP_GETDATA: if (ARG(2) && ARG(3) >= 4) { memset(P(ARG(2)), 0, ARG(3)); ST32(ARG(2), 1); } break;
@@ -160,10 +168,21 @@ static uint64_t com_call(uint32_t slot, uint32_t esp) {
         ST32(d, LD32(s)); ST32(d + 4, LD32(s + 4)); ST32(d + 8, 1); ST32(d + 12, 1); ST32(d + 16, LD32(s + 16));
         ST32(d + 20, 1); ST32(d + 32, 0x20);  /* SampleDesc.Count = 1, BindFlags = RENDER_TARGET */
         OBJ(n)->desc_size = 44;
+        OBJ(n)->backbuf = 1;
         ST32(ARG(3), n);
         break;
     }
+    case SP_CLEARRTV: {  /* (vista, const FLOAT color[4]): si es la del backbuffer, glClear */
+        extern void vr_gfx_clear(const float *rgba);
+        uint32_t v = ARG(1);
+        { static int k; uint32_t pa = v ? OBJ(v)->parent : 0;
+          if (k++ < 6) vr_log("  ClearRTV: vista %08x de %s %08x (%ux%u, backbuffer %d)\n", (unsigned)v, pa ? com_ifaces[OBJ(pa)->iface].name : "-",
+                              (unsigned)pa, pa ? (unsigned)LD32(W32(OBJ(pa)->desc)) : 0, pa ? (unsigned)LD32(W32(OBJ(pa)->desc) + 4) : 0, pa ? OBJ(pa)->backbuf : 0); }
+        if (v && OBJ(v)->parent && OBJ(OBJ(v)->parent)->backbuf) { float c[4]; memcpy(c, P(ARG(2)), 16); vr_gfx_clear(c); }
+        break;
+    }
     case SP_PRESENT:
+        { extern void vr_gfx_present(void); vr_gfx_present(); }
         frames++;
         if (frames == 1 || frames % 600 == 0) vr_log("Present: %u fotogramas\n", (unsigned)frames);
         break;

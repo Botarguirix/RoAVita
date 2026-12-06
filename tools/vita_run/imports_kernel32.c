@@ -146,6 +146,8 @@ static void heap_free(uint32_t a) {
       if (n >= (1u << 20)) vr_log("  heap: -%u KiB en %p (vivo %u KiB)\n", (unsigned)(n >> 10), (void *)(p + 16), (unsigned)(heap_live >> 10)); }
     if (t == 1) sceKernelFreeMemBlock((SceUID)u); else if (t == 2) vr_pool_free(p); else free(p);
 }
+uint32_t vr_heap_alloc(uint32_t n, int zero) { return heap_alloc(n, zero); }
+void vr_heap_free(uint32_t a) { heap_free(a); }
 uint64_t imp_KERNEL32_GetProcessHeap(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx; FIRST("GetProcessHeap");
     RET(0, HEAP_HANDLE);

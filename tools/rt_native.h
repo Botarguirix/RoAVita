@@ -131,3 +131,46 @@ static inline uint64_t rtn_5556250(uint32_t esp, uint32_t ecx, uint32_t edx) {
    arnes de PC no cambia nada (alli Steam arranca y la original ya devuelve 0). */
 static inline uint64_t rtn_56ac1a0(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)esp; (void)ecx; (void)edx; return 0; }
 #define RTN_POP_56ac1a0 0
+
+/* gml_Script_read_<personaje>_values: init_dev_mode copia con ellos los ataques de cada personaje para
+   el modo desarrollador (~92 MB de heap medidos en H2). En el port no se ejecutan (g_no_devmode = 1);
+   con 0 se llama a la traduccion original (arnes de PC, H2_DEVMODE=1, para comparar).
+   YYRValue &f(self, other, result, argc, args): devuelve result con el real 0. */
+extern int g_no_devmode;
+#define RTN_DEVMODE(a)     uint64_t f_##a(uint32_t, uint32_t, uint32_t);     static inline uint64_t rtn_##a(uint32_t esp, uint32_t ecx, uint32_t edx) {         if (!g_no_devmode) return f_##a(esp - 4, ecx, edx);         uint32_t r = LD32(esp + 8); STD(r, 0.0); ST32(r + 0xC, K_REAL); return r;     }
+RTN_DEVMODE(2e7c500)
+RTN_DEVMODE(2e7d490)
+RTN_DEVMODE(2e7f4e0)
+RTN_DEVMODE(2e809a0)
+RTN_DEVMODE(2e82590)
+RTN_DEVMODE(2e83db0)
+RTN_DEVMODE(2e85690)
+RTN_DEVMODE(2e86d20)
+RTN_DEVMODE(2e89790)
+RTN_DEVMODE(2e8aad0)
+RTN_DEVMODE(2e8bf50)
+RTN_DEVMODE(2e8d0b0)
+RTN_DEVMODE(2e8e050)
+RTN_DEVMODE(2e8f120)
+RTN_DEVMODE(2e90270)
+RTN_DEVMODE(2e92630)
+RTN_DEVMODE(2eef830)
+RTN_DEVMODE(2ef1bf0)
+#define RTN_POP_2e7c500 0
+#define RTN_POP_2e7d490 0
+#define RTN_POP_2e7f4e0 0
+#define RTN_POP_2e809a0 0
+#define RTN_POP_2e82590 0
+#define RTN_POP_2e83db0 0
+#define RTN_POP_2e85690 0
+#define RTN_POP_2e86d20 0
+#define RTN_POP_2e89790 0
+#define RTN_POP_2e8aad0 0
+#define RTN_POP_2e8bf50 0
+#define RTN_POP_2e8d0b0 0
+#define RTN_POP_2e8e050 0
+#define RTN_POP_2e8f120 0
+#define RTN_POP_2e90270 0
+#define RTN_POP_2e92630 0
+#define RTN_POP_2eef830 0
+#define RTN_POP_2ef1bf0 0

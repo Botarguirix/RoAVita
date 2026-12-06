@@ -369,3 +369,5 @@ uint64_t rtn_554a750_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
     ST32(out + 0xC, K_STRING);
     return out | ((uint64_t)edx << 32);
 }
+
+int g_no_devmode = 1;  /* rt_native.h: sin la copia de ataques del modo desarrollador */

@@ -24,6 +24,10 @@ uint32_t vr_handle_new(int type);
 vr_handle *vr_handle_get(uint32_t h, int type);  /* NULL si no es de ese tipo */
 void vr_handle_free(uint32_t h);
 
+/* heap del juego (imports_kernel32.c): hueco de .text y bloques del sistema */
+uint32_t vr_heap_alloc(uint32_t n, int zero);
+void vr_heap_free(uint32_t a);
+
 /* Texto de Windows (UTF-16 en la pila emulada) a char (latin-1 truncado), y al reves */
 void vr_w2a(uint32_t w, char *out, int max);
 void vr_a2w(const char *a, uint32_t w, int max);

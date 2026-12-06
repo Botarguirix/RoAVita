@@ -1144,7 +1144,10 @@ NATIVE = {0x401680, 0x401870, 0x5557a60, 0x55575c0, 0x5556250,  # fase 1
           0x408290, 0x5555f00,  # fase 3: arrays
           0x4084b0, 0x408d20, 0x441fd0, 0x408070, 0x408610, 0x441c20, 0x441ea0, 0x441d70,  # fase 4: operadores
           0x554a750,  # fase 4: YYCreateString
-          0x56ac1a0}  # port: nunca reiniciar a traves de Steam (rt_native.h)
+          0x56ac1a0,  # port: nunca reiniciar a traves de Steam (rt_native.h)
+          # port: gml_Script_read_*_values (copia de ataques del modo desarrollador, ~92 MB)
+          0x2e7c500, 0x2e7d490, 0x2e7f4e0, 0x2e809a0, 0x2e82590, 0x2e83db0, 0x2e85690, 0x2e86d20, 0x2e89790,
+          0x2e8aad0, 0x2e8bf50, 0x2e8d0b0, 0x2e8e050, 0x2e8f120, 0x2e90270, 0x2e92630, 0x2eef830, 0x2ef1bf0}
 SMART = True  # cortes elegidos por coste (cuts); False = cada CHUNK instrucciones
 # Auxiliares de MSVC que montan el marco DE QUIEN LAS LLAMA (fijan su ebp): __SEH_prolog4 y dos
 # variantes de __EH_prolog3. Su ebp final se devuelve en g_ebp y quien llama lo toma. (Las de

@@ -120,6 +120,7 @@ static int game_thread(SceSize args, void *argp) {
     vr_pool_hi = img.base + (img.text_hi - img.base0);
     vr_log("hueco de .text para el heap del juego: %u KiB en %p\n", (unsigned)((vr_pool_hi - vr_pool_lo) >> 10), (void *)vr_pool_lo);
     imp_init();
+    { extern void vr_gfx_init(void); vr_gfx_init(); }  /* vitaGL antes de que el heap tome la CDRAM */
     /* pila emulada: la CRT la usa como la pila de un hilo de Windows; fs:[4]/[8] = sus limites */
     uint8_t *stk = malloc(EMU_STACK);
     if (!stk) { vr_log("sin memoria para la pila emulada\n"); fin(3); }
