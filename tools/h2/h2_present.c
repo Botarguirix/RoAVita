@@ -105,7 +105,7 @@ static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UIN
     keys_frame(sc, n);
     if (dump_every ? n % dump_every == 0 :
         (n == 30 || n == 120 || n == 300 || n == 600 || (n % 900 == 0 && n <= 9000))) dump(sc, n);
-    return real_present(sc, sync, flags);
+    { extern void h2_d3d_frame(int); HRESULT r = real_present(sc, sync, flags); h2_d3d_frame((int)n); return r; }
 }
 
 void h2_present_init(void) {

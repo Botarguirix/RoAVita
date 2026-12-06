@@ -85,6 +85,17 @@ void vr_pool_free(void *p);
 #define BIG (8u << 20)
 static uint32_t heap_live;  /* bytes vivos pedidos al heap (registro de reservas grandes) */
 /* anade al heap un bloque del sistema de 16 MiB (o lo que haga falta), o el mayor que quepa */
+/* La GPU pide RAM normal al sistema por cada destino de dibujo (sceGxmCreateRenderTarget): el heap le deja
+   siempre GPU_RESERVE. Reserva un bloque y lo devuelve si no queda eso libre (solo en la RAM normal). */
+#define GPU_RESERVE (6u << 20)
+static SceUID sys_block(const char *name, int type, uint32_t sz) {
+    SceUID uid = sceKernelAllocMemBlock(name, type, sz, NULL);
+    if (uid >= 0 && (type == SCE_KERNEL_MEMBLOCK_TYPE_USER_RW || type == SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_GAME_RW)) {
+        SceKernelFreeMemorySizeInfo fm; memset(&fm, 0, sizeof fm); fm.size = sizeof fm;
+        if (sceKernelGetFreeMemorySize(&fm) == 0 && (int)fm.size_user < (int)GPU_RESERVE) { sceKernelFreeMemBlock(uid); return -1; }
+    }
+    return uid;
+}
 static int pool_grow(uint32_t need) {
     extern int vr_pool_add(uint8_t *a, uint8_t *b);
     /* por orden: RAM normal, memoria de juego (la que amplia DMR), fisica contigua y, por ultimo, la
@@ -95,7 +106,7 @@ static int pool_grow(uint32_t need) {
     for (unsigned t = 0; t < sizeof T / sizeof T[0]; t++) {
         uint32_t sz = need + (1u << 20) > (16u << 20) ? ((need + (1u << 20)) + 0xFFFFFu) & ~0xFFFFFu : (16u << 20);
         for (; sz >= (2u << 20) && sz >= need + 64; sz -= (1u << 20)) {
-            SceUID uid = sceKernelAllocMemBlock("rivals_heap", T[t].type, sz, NULL);
+            SceUID uid = sys_block("rivals_heap", T[t].type, sz);
             void *b = NULL;
             if (uid >= 0 && sceKernelGetMemBlockBase(uid, &b) >= 0 && vr_pool_add(b, (uint8_t *)b + sz)) {
                 vr_log("  heap del juego: +%u KiB de %s\n", (unsigned)(sz >> 10), T[t].name);
@@ -114,7 +125,7 @@ static uint32_t heap_alloc(uint32_t n, int zero) {
                                 SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_L1WBWA_RW};
         SceUID uid = -1; void *b = NULL;
         for (unsigned t = 0; t < 4 && uid < 0; t++) {
-            uid = sceKernelAllocMemBlock("rivals_big", T[t], (n + 16 + 0xFFFFFu) & ~0xFFFFFu, NULL);
+            uid = sys_block("rivals_big", T[t], (n + 16 + 0xFFFFFu) & ~0xFFFFFu);
             if (uid >= 0 && t) vr_log("  HeapAlloc grande en memoria de tipo %u\n", t);
         }
         if (uid < 0 || sceKernelGetMemBlockBase(uid, &b) < 0) {

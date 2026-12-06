@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include "vr.h"
 #include "com.h"
+#include "gfx.h"
 
 typedef struct {
     uint32_t vtbl, refs;
@@ -19,7 +20,9 @@ typedef struct {
     uint32_t desc_size;
     uint8_t desc[300];
     uint8_t *map; uint32_t map_size;
-    int backbuf;          /* textura del backbuffer (GetBuffer de la cadena de intercambio) */
+    gtex *tx;             /* texturas: su lado de vitaGL (gfx.c) */
+    int o_pos, o_col, o_tex;             /* InputLayout: desplazamientos en el vertice (-1: no lo lleva) */
+    int game, textured;                  /* shaders: del juego (GLSL) o de GameMaker; si muestrea textura */
 } comobj;
 
 static uint32_t **vtbls;
@@ -29,7 +32,18 @@ static uint32_t g_device, g_context;
 static uint32_t frames;
 enum { SP_NONE, SP_QI, SP_ADDREF, SP_RELEASE, SP_GETDEVICE, SP_GETCONTEXT, SP_GETRESOURCE, SP_CHECKFMT, SP_MSAA,
        SP_FEATLEVEL, SP_MAP, SP_UNMAP, SP_GETDATA, SP_ENUM, SP_MODELIST, SP_CLOSEST, SP_GETBUFFER, SP_PRESENT,
-       SP_FULLSCREEN, SP_CTXGET, SP_CLEARRTV };
+       SP_FULLSCREEN, SP_CTXGET, SP_CLEARRTV,
+       SP_TEX2D, SP_VS, SP_PS, SP_LAYOUT, SP_VIEW, SP_UPDATE, SP_SETVB, SP_SETLAYOUT, SP_TOPO, SP_SETVS, SP_SETPS, SP_VSCB, SP_PSCB,
+       SP_SRV, SP_SAMPLER, SP_TARGET, SP_BLEND, SP_RASTER, SP_VIEWPORT, SP_SCISSOR, SP_DRAW, SP_RESIZE };
+static const struct { const char *m; int sp; } BYNAME[] = {  /* metodos que dibujan (gfx.c) */
+    {"ClearRenderTargetView", SP_CLEARRTV}, {"CreateTexture2D", SP_TEX2D}, {"CreateVertexShader", SP_VS}, {"CreatePixelShader", SP_PS},
+    {"CreateInputLayout", SP_LAYOUT}, {"CreateShaderResourceView", SP_VIEW}, {"CreateRenderTargetView", SP_VIEW}, {"CreateDepthStencilView", SP_VIEW},
+    {"UpdateSubresource", SP_UPDATE}, {"IASetVertexBuffers", SP_SETVB}, {"IASetInputLayout", SP_SETLAYOUT}, {"IASetPrimitiveTopology", SP_TOPO},
+    {"VSSetShader", SP_SETVS}, {"PSSetShader", SP_SETPS}, {"VSSetConstantBuffers", SP_VSCB}, {"PSSetConstantBuffers", SP_PSCB},
+    {"PSSetShaderResources", SP_SRV}, {"PSSetSamplers", SP_SAMPLER}, {"OMSetRenderTargets", SP_TARGET}, {"OMSetBlendState", SP_BLEND},
+    {"RSSetState", SP_RASTER}, {"RSSetViewports", SP_VIEWPORT}, {"RSSetScissorRects", SP_SCISSOR}, {"Draw", SP_DRAW}, {"ResizeBuffers", SP_RESIZE}};
+/* lo que hay puesto en el contexto */
+static struct { uint32_t vb, stride, off, layout, vs, ps, vcb[2], pcb; } cx;
 static uint8_t *slot_special;
 
 static int iface_by_name(const char *n) { for (int i = 0; i < com_niface; i++) if (!strcmp(com_ifaces[i].name, n)) return i; return -1; }
@@ -56,7 +70,7 @@ static int special_of(const char *ifn, const char *m) {
     if (!strcmp(m, "GetBuffer") && strstr(ifn, "SwapChain")) return SP_GETBUFFER;
     if (!strncmp(m, "Present", 7) && strstr(ifn, "SwapChain")) return SP_PRESENT;
     if (!strcmp(m, "GetFullscreenState")) return SP_FULLSCREEN;
-    if (!strcmp(m, "ClearRenderTargetView")) return SP_CLEARRTV;
+    for (unsigned i = 0; i < sizeof BYNAME / sizeof BYNAME[0]; i++) if (!strcmp(m, BYNAME[i].m)) return BYNAME[i].sp;
     if (strstr(ifn, "Context") && !strncmp(m, "Get", 3) && strcmp(m, "GetType") && strcmp(m, "GetContextFlags")) return SP_CTXGET;
     return SP_NONE;
 }
@@ -84,6 +98,52 @@ static uint32_t obj_new(int iface, uint32_t parent) {
     return W32(o);
 }
 static comobj *OBJ(uint32_t a) { return (comobj *)P(a); }
+/* objetos que el juego crea y suelta sin parar (estados, vistas, superficies): se liberan al llegar a 0.
+   Una vista cuenta como referencia a su recurso. */
+static void obj_release(uint32_t a);
+static int freeable(const comobj *o) {
+    const char *n = com_ifaces[o->iface].name;
+    return strstr(n, "State") || strstr(n, "View") || !strcmp(n, "ID3D11Texture2D") || !strcmp(n, "ID3D11Buffer");
+}
+static void obj_destroy(uint32_t a) {
+    comobj *o = OBJ(a); uint32_t res = strstr(com_ifaces[o->iface].name, "View") ? o->parent : 0;
+    if (o->tx) vr_gfx_tex_free(o->tx);
+    if (o->map) vr_heap_free(W32(o->map));
+    if (cx.vb == a) cx.vb = 0;
+    for (int i = 0; i < 2; i++) if (cx.vcb[i] == a) cx.vcb[i] = 0;
+    if (cx.pcb == a) cx.pcb = 0;
+    free(o);
+    if (res) obj_release(res);
+}
+static void obj_release(uint32_t a) { comobj *o = OBJ(a); if (o->refs && !--o->refs && freeable(o)) obj_destroy(a); }
+static gtex *tex_of(uint32_t v) { return v && OBJ(v)->parent ? OBJ(OBJ(v)->parent)->tx : NULL; }  /* de una vista */
+static int has(uint32_t p, uint32_t n, const char *s) {  /* texto dentro de un shader compilado */
+    size_t k = strlen(s); const char *b = P(p);
+    for (uint32_t i = 0; i + k <= n; i++) if (b[i] == s[0] && !memcmp(b + i, s, k)) return 1;
+    return 0;
+}
+static const uint8_t *cbuf(uint32_t b, uint32_t need) { return b && OBJ(b)->map && OBJ(b)->map_size >= need ? OBJ(b)->map : NULL; }
+static void draw(uint32_t n, uint32_t start) {
+    gdraw d; memset(&d, 0, sizeof d);
+    comobj *vb = cx.vb ? OBJ(cx.vb) : NULL;
+    if (!cx.layout || !cx.vs || !cx.ps) return;
+    comobj *l = OBJ(cx.layout), *vs = OBJ(cx.vs), *ps = OBJ(cx.ps);
+    d.o_pos = l->o_pos; d.o_col = l->o_col; d.o_tex = l->o_tex; d.stride = cx.stride; d.count = n; d.textured = ps->textured;
+    uint32_t at = cx.off + start * cx.stride;
+    if (vb && vb->map && l->o_pos >= 0 && at + n * cx.stride <= vb->map_size) d.verts = vb->map + at;
+    if (vs->game) {  /* $Globals de los shaders del juego: gm_Matrices en 432 (vista-mundo 3, completa 4) */
+        const uint8_t *c = cbuf(cx.vcb[0], 752); if (c) { d.wv = (const float *)(c + 624); d.mvp = (const float *)(c + 688); }
+    } else {
+        const uint8_t *c = cbuf(cx.vcb[0], 192), *f = cbuf(cx.vcb[1], 16), *p = ps->game ? NULL : cbuf(cx.pcb, 32);
+        if (c) { d.wv = (const float *)(c + 64); d.mvp = (const float *)(c + 128); }
+        if (f && p) {
+            uint32_t a, b; memcpy(&a, f + 4, 4); memcpy(&b, p, 4); d.fog = a && b;
+            memcpy(&d.fog_start, f + 8, 4); memcpy(&d.fog_rcp, f + 12, 4); memcpy(d.fog_col, p + 4, 12);
+        }
+        if (p) { uint32_t a; memcpy(&a, p + 16, 4); d.atest = a != 0; memcpy(&d.aref, p + 20, 4); }
+    }
+    vr_gfx_draw(&d);
+}
 static void set_desc(uint32_t obj, uint32_t src, uint32_t n) {
     comobj *o = OBJ(obj); if (n > sizeof o->desc) n = sizeof o->desc;
     memcpy(o->desc, P(src), n); o->desc_size = n;
@@ -110,14 +170,14 @@ static uint64_t com_call(uint32_t slot, uint32_t esp) {
             ST32(ppv, 0); r = 0x80004002u; break;
         }
         uint32_t n = obj_new(t, o->parent ? o->parent : self);
-        memcpy(OBJ(n)->desc, o->desc, sizeof o->desc); OBJ(n)->desc_size = o->desc_size; OBJ(n)->backbuf = o->backbuf;
+        memcpy(OBJ(n)->desc, o->desc, sizeof o->desc); OBJ(n)->desc_size = o->desc_size;
         ST32(ppv, n); r = 0; break;
     }
     case SP_ADDREF: r = ++o->refs; break;
-    case SP_RELEASE: r = o->refs ? --o->refs : 0; break;
+    case SP_RELEASE: r = o->refs ? o->refs - 1 : 0; obj_release(self); break;
     case SP_GETDEVICE: if (ARG(1)) ST32(ARG(1), g_device); break;
     case SP_GETCONTEXT: if (ARG(1)) ST32(ARG(1), g_context); break;
-    case SP_GETRESOURCE: if (ARG(1)) ST32(ARG(1), o->parent); break;
+    case SP_GETRESOURCE: if (ARG(1)) { ST32(ARG(1), o->parent); if (o->parent) OBJ(o->parent)->refs++; } break;
     case SP_CHECKFMT: if (ARG(2)) ST32(ARG(2), 0x0FFFFFFFu); break;
     case SP_MSAA: if (ARG(3)) ST32(ARG(3), ARG(2) == 1 ? 1u : 0u); break;
     case SP_FEATLEVEL: r = 0xB000u; break;
@@ -138,9 +198,9 @@ static uint64_t com_call(uint32_t slot, uint32_t esp) {
         ST32(out, W32(res->map)); ST32(out + 4, row); ST32(out + 8, size);
         break;
     }
-    case SP_UNMAP: {  /* el D3D nulo no guarda el contenido: el bufer de Map se suelta aqui (antes se
-                         quedaba uno por textura y 92 paginas de hasta 16 MB agotaban la memoria) */
+    case SP_UNMAP: {  /* los buferes (vertices) guardan su contenido; el de una textura se suelta */
         comobj *res = OBJ(ARG(1));
+        if (strstr(com_ifaces[res->iface].name, "Buffer")) break;
         if (res->map) vr_heap_free(W32(res->map));
         res->map = NULL; res->map_size = 0;
         break;
@@ -165,24 +225,86 @@ static uint64_t com_call(uint32_t slot, uint32_t esp) {
     case SP_GETBUFFER: {  /* GetBuffer(indice, riid, void **): la textura del backbuffer */
         int t = iface_by_iid(ARG(2)); if (t < 0) t = iface_by_name("ID3D11Texture2D");
         uint32_t n = obj_new(t, self); uint32_t d = W32(OBJ(n)->desc), s = W32(o->desc);
+        if (!LD32(s) || !LD32(s + 4)) { ST32(s, 960); ST32(s + 4, 540); }  /* 0x0: el tamano de la ventana (WIN_W, WIN_H) */
         ST32(d, LD32(s)); ST32(d + 4, LD32(s + 4)); ST32(d + 8, 1); ST32(d + 12, 1); ST32(d + 16, LD32(s + 16));
         ST32(d + 20, 1); ST32(d + 32, 0x20);  /* SampleDesc.Count = 1, BindFlags = RENDER_TARGET */
         OBJ(n)->desc_size = 44;
-        OBJ(n)->backbuf = 1;
+        OBJ(n)->tx = vr_gfx_tex_new(LD32(s), LD32(s + 4), LD32(s + 16), 0x20, 1);
+        vr_log("  GetBuffer: %ux%u = %08x en %08x\n", (unsigned)LD32(s), (unsigned)LD32(s + 4), (unsigned)n, (unsigned)ARG(3));
         ST32(ARG(3), n);
         break;
     }
-    case SP_CLEARRTV: {  /* (vista, const FLOAT color[4]): si es la del backbuffer, glClear */
-        extern void vr_gfx_clear(const float *rgba);
-        uint32_t v = ARG(1);
-        { static int k; uint32_t pa = v ? OBJ(v)->parent : 0;
-          if (k++ < 6) vr_log("  ClearRTV: vista %08x de %s %08x (%ux%u, backbuffer %d)\n", (unsigned)v, pa ? com_ifaces[OBJ(pa)->iface].name : "-",
-                              (unsigned)pa, pa ? (unsigned)LD32(W32(OBJ(pa)->desc)) : 0, pa ? (unsigned)LD32(W32(OBJ(pa)->desc) + 4) : 0, pa ? OBJ(pa)->backbuf : 0); }
-        if (v && OBJ(v)->parent && OBJ(OBJ(v)->parent)->backbuf) { float c[4]; memcpy(c, P(ARG(2)), 16); vr_gfx_clear(c); }
+    case SP_CLEARRTV: { float c[4]; memcpy(c, P(ARG(2)), 16); vr_gfx_clear(tex_of(ARG(1)), c); break; }
+    case SP_RESIZE: {  /* ResizeBuffers(n, ancho, alto, formato, flags) */
+        uint32_t s = W32(o->desc);
+        vr_log("  ResizeBuffers %ux%u\n", (unsigned)ARG(2), (unsigned)ARG(3));
+        if (ARG(2)) ST32(s, ARG(2));
+        if (ARG(3)) ST32(s + 4, ARG(3));
         break;
     }
+    case SP_TEX2D: {  /* CreateTexture2D(desc, inicial, pp) */
+        if (!ARG(3)) break;
+        uint32_t n = obj_new(m->out_if, self), d = ARG(1); set_desc(n, d, 44);
+        if (LD32(d + 32) & 0x28u) OBJ(n)->tx = vr_gfx_tex_new(LD32(d), LD32(d + 4), LD32(d + 16), LD32(d + 32), 0);  /* textura o destino */
+        if (ARG(2) && OBJ(n)->tx) vr_gfx_tex_upload(OBJ(n)->tx, 0, 0, LD32(d), LD32(d + 4), P(LD32(ARG(2))), LD32(ARG(2) + 4));
+        ST32(ARG(3), n);
+        break;
+    }
+    case SP_VIEW: {  /* Create*View(recurso, desc, pp) */
+        if (!ARG(3)) break;
+        uint32_t n = obj_new(m->out_if, ARG(1)); if (ARG(1)) OBJ(ARG(1))->refs++;
+        else vr_log("  %s sin recurso\n", m->name);
+        ST32(ARG(3), n);
+        break;
+    }
+    case SP_VS: case SP_PS: {  /* Create*Shader(codigo, bytes, enlace, pp) */
+        if (!ARG(4)) break;
+        uint32_t n = obj_new(m->out_if, self); comobj *q = OBJ(n);
+        if (slot_special[slot] == SP_VS) q->game = !has(ARG(1), ARG(2), "ModelViewProjection");
+        else { q->game = !has(ARG(1), ARG(2), "MaterialConstantBuffer"); q->textured = has(ARG(1), ARG(2), "simpleTexture") || has(ARG(1), ARG(2), "gm_BaseTexture"); }
+        ST32(ARG(4), n);
+        break;
+    }
+    case SP_LAYOUT: {  /* CreateInputLayout(elementos, n, codigo, bytes, pp): elemento de 28 bytes */
+        if (!ARG(5)) break;
+        uint32_t n = obj_new(m->out_if, self); comobj *q = OBJ(n); q->o_pos = q->o_col = q->o_tex = -1;
+        for (uint32_t i = 0; i < ARG(2); i++) {
+            uint32_t e = ARG(1) + 28 * i; const char *s = P(LD32(e)); int of = (int)LD32(e + 16);
+            if (!strcmp(s, "POSITION")) q->o_pos = of; else if (!strcmp(s, "COLOR")) q->o_col = of;
+            else if (!strcmp(s, "TEXCOORD") && !LD32(e + 4)) q->o_tex = of;
+        }
+        ST32(ARG(5), n);
+        break;
+    }
+    case SP_UPDATE: {  /* UpdateSubresource(recurso, sub, caja, datos, paso, _) */
+        comobj *q = OBJ(ARG(1)); uint32_t b = ARG(3), d = W32(q->desc);
+        if (q->tx) {
+            if (b) vr_gfx_tex_upload(q->tx, LD32(b), LD32(b + 4), LD32(b + 12) - LD32(b), LD32(b + 16) - LD32(b + 4), P(ARG(4)), ARG(5));
+            else vr_gfx_tex_upload(q->tx, 0, 0, LD32(d), LD32(d + 4), P(ARG(4)), ARG(5));
+        } else if (strstr(com_ifaces[q->iface].name, "Buffer")) {
+            uint32_t n = LD32(d);
+            if (!q->map) { uint32_t a = vr_heap_alloc(n, 1); if (a) { q->map = P(a); q->map_size = n; } }
+            if (q->map) memcpy(q->map, P(ARG(4)), n);
+        }
+        break;
+    }
+    case SP_SETVB: if (!ARG(1) && ARG(2)) { cx.vb = LD32(ARG(3)); cx.stride = LD32(ARG(4)); cx.off = LD32(ARG(5)); } break;
+    case SP_SETLAYOUT: cx.layout = ARG(1); break;
+    case SP_TOPO: vr_gfx_topology(ARG(1)); break;
+    case SP_SETVS: cx.vs = ARG(1); break;
+    case SP_SETPS: cx.ps = ARG(1); break;
+    case SP_VSCB: for (uint32_t i = 0; i < ARG(2); i++) if (ARG(1) + i < 2) cx.vcb[ARG(1) + i] = LD32(ARG(3) + 4 * i); break;
+    case SP_PSCB: if (!ARG(1) && ARG(2)) cx.pcb = LD32(ARG(3)); break;
+    case SP_SRV: if (!ARG(1) && ARG(2)) vr_gfx_texture(tex_of(LD32(ARG(3)))); break;
+    case SP_SAMPLER: if (!ARG(1) && ARG(2) && LD32(ARG(3))) vr_gfx_sampler((const uint32_t *)(void *)OBJ(LD32(ARG(3)))->desc); break;
+    case SP_TARGET: vr_gfx_target(ARG(1) && ARG(2) ? tex_of(LD32(ARG(2))) : NULL); break;
+    case SP_BLEND: if (ARG(1)) vr_gfx_blend((const uint32_t *)(void *)OBJ(ARG(1))->desc); break;
+    case SP_RASTER: if (ARG(1)) vr_gfx_raster((const uint32_t *)(void *)OBJ(ARG(1))->desc); break;
+    case SP_VIEWPORT: if (ARG(1)) vr_gfx_viewport(P(ARG(2))); break;
+    case SP_SCISSOR: if (ARG(1)) vr_gfx_scissor(P(ARG(2))); break;
+    case SP_DRAW: draw(ARG(1), ARG(2)); break;
     case SP_PRESENT:
-        { extern void vr_gfx_present(void); vr_gfx_present(); }
+        vr_gfx_present();
         frames++;
         if (frames == 1 || frames % 600 == 0) vr_log("Present: %u fotogramas\n", (unsigned)frames);
         break;

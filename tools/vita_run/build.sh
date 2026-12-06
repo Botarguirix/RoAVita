@@ -26,7 +26,7 @@ done
 ls "$C"/*.c | sed "s#^$C/#$O/#; s#\.c\$#.o#" > "$W/objs.txt"
 n=$(wc -l < "$W/objs.txt"); m=$(xargs ls 2>/dev/null < "$W/objs.txt" | wc -l)
 [ "$n" = "$m" ] || { echo "faltan .o: $m de $n (tools/build_all.sh sin terminar?)"; exit 1; }
-arm-vita-eabi-gcc -Wl,-q -o "$W/rivals.elf" "$W/main.o" $IMPS "$W/imgload.o" "$W/rt_native.o" "$W/dispatch.o" @"$W/objs.txt" \
+arm-vita-eabi-gcc -Wl,-q,--wrap=sceGxmBeginScene,--wrap=sceGxmCreateRenderTarget -o "$W/rivals.elf" "$W/main.o" $IMPS "$W/imgload.o" "$W/rt_native.o" "$W/dispatch.o" @"$W/objs.txt" \
     -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShaccCg_stub -lSceKernelDmacMgr_stub \
     -lSceGxm_stub -lSceDisplay_stub -lSceCommonDialog_stub -lSceAppMgr_stub -lSceSysmodule_stub -lSceCtrl_stub \
     -lSceLibKernel_stub -lSceKernelThreadMgr_stub -lSceSysmem_stub -lSceIofilemgr_stub -lstdc++ -lm 2>&1 | grep -v "^$" | head -20

@@ -13,7 +13,8 @@ from dispatch import pe_imports  # noqa: E402
 
 OVERRIDE = {"KERNEL32_GetModuleFileNameW", "KERNEL32_GetModuleFileNameA", "KERNEL32_GetProcAddress", "KERNEL32_WriteFile",
             "USER32_GetKeyState", "USER32_GetAsyncKeyState", "KERNEL32_LoadLibraryW", "KERNEL32_CreateFileW",
-            "KERNEL32_HeapAlloc", "KERNEL32_HeapFree", "KERNEL32_HeapSize", "KERNEL32_HeapReAlloc"}  # en h2.c
+            "KERNEL32_HeapAlloc", "KERNEL32_HeapFree", "KERNEL32_HeapSize", "KERNEL32_HeapReAlloc",
+            "d3d11_D3D11CreateDevice"}  # en h2.c
 
 
 def main():

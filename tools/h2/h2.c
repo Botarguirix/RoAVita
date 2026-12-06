@@ -258,6 +258,20 @@ uint64_t imp_KERNEL32_CreateFileW(uint32_t esp, uint32_t ecx, uint32_t edx) {
     return (uint32_t)(uintptr_t)h;
 }
 
+/* D3D11CreateDevice: la real y, con H2_D3D, ganchos para registrar lo que manda el juego (h2_d3dlog.c) */
+char h2_start_dir[MAX_PATH];
+uint64_t imp_d3d11_D3D11CreateDevice(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx;
+    typedef HRESULT (WINAPI *fn)(void *, int, HMODULE, UINT, const void *, UINT, UINT, void **, void *, void **);
+    fn f = (fn)(void *)GetProcAddress(LoadLibraryA("d3d11.dll"), "D3D11CreateDevice");
+    uint32_t a[10]; for (int i = 0; i < 10; i++) a[i] = LD32(esp + 4 + 4 * i);
+    HRESULT r = f(P(a[0]), (int)a[1], (HMODULE)P(a[2]), a[3], P(a[4]), a[5], a[6], (void **)P(a[7]), P(a[8]), (void **)P(a[9]));
+    extern void h2_d3d_hook(void *, void *);
+    if (SUCCEEDED(r) && a[7] && a[9]) h2_d3d_hook(P(LD32(a[7])), P(LD32(a[9])));
+    g_esp = esp + 4 + 40;
+    return (uint32_t)r;
+}
+
 /* LoadLibraryW: con H2_NOSTEAM=1 steam_api.dll "no existe", como en la Vita (el juego sigue sin Steam
    gracias a rtn_56ac1a0); sirve para reproducir en PC los caminos del GML sin Steam. */
 uint64_t imp_KERNEL32_LoadLibraryW(uint32_t esp, uint32_t ecx, uint32_t edx) {
@@ -538,6 +552,7 @@ int main(int argc, char **argv) {
     imp_init();
     write_stubs();
     { extern int g_no_devmode; if (getenv("H2_DEVMODE")) g_no_devmode = 0; }  /* para comparar */
+    GetCurrentDirectoryA(MAX_PATH, h2_start_dir);
     { extern void h2_present_init(void); h2_present_init(); }  /* fotogramas a work/h2/frames */
     tls_idx = TlsAlloc();
     AddVectoredExceptionHandler(1, veh);

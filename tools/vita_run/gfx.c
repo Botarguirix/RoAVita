@@ -1,39 +1,297 @@
-/* Etapa 2 (roadmap 3.3): Direct3D 11 -> vitaGL. Primer paso: la pantalla.
-   - vr_gfx_init: arranca vitaGL en el hilo del juego antes del punto de entrada, con un pool de CDRAM
-     moderado (el resto de la CDRAM la sigue usando el heap del juego, pool.c), y pinta un azul oscuro
-     ("arrancando") para saber que la pantalla responde.
-   - vr_gfx_clear: ClearRenderTargetView sobre el backbuffer -> glClear con el color del juego.
-   - vr_gfx_present: Present -> vglSwapBuffers.
-   Despues vendran texturas, shaders, buffers y llamadas de dibujo. */
+/* Etapa 2 (roadmap 3.3): Direct3D 11 -> vitaGL. com.c reconoce los metodos que importan y llama aqui.
+   Lo que usa el juego (medido en el PC con tools/h2/h2_d3dlog.c): un bufer de vertices dinamico, Draw sin
+   indices, tres formatos de vertice, el shader basico de GameMaker (con y sin textura) y 14 shaders del
+   juego. Primera version: todo se dibuja con el shader basico (transformacion, color, textura, niebla y
+   prueba de alfa); los del juego de momento solo aportan su matriz.
+   Texturas: las paginas de data.win no se suben al crearse (1,1 GB): se reconocen por su huella y, cuando
+   se usan, se leen ya convertidas a 8 bits con paleta de ux0:data/rivals/tex (texconv.py), con un tope de
+   memoria (se suelta la que lleva mas tiempo sin usarse). Las pequenas y las superficies van en RGBA.
+   Orientacion: en D3D la fila 0 de una textura es la de arriba (y = +1). Al dibujar en una superficie se
+   invierte la y para que quede igual y se pueda muestrear con las mismas coordenadas. */
 #include <vitaGL.h>
 #include <malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
+#include <psp2/gxm.h>
 #include "vr.h"
+#include "gfx.h"
+
+#define SCREEN_H 544
+#define VRAM_POOL (76u << 20)     /* CDRAM para vitaGL; el resto, para el heap del juego */
+#define PAGE_BUDGET (36u << 20)   /* tope de paginas de textura en memoria */
 
 static int ready;
+static uint32_t frame;
+static uint64_t t_last;
 
-void vr_gfx_init(void) {
-    /* legacy pool 1 MB, 960x544, RAM 8 MB, CDRAM 32 MB, sin phycont ni dialogos, sin MSAA */
-    /* ojo: devuelve GL_TRUE si ha tenido que cambiar la resolucion, no si ha ido bien */
-    GLboolean fb = vglInitWithCustomSizes(0x100000, 960, 544, 8u << 20, 32u << 20, 0, 0, SCE_GXM_MULTISAMPLE_NONE);
-    ready = 1;
-    glViewport(0, 0, 960, 544);
-    glClearColor(0.05f, 0.05f, 0.25f, 1.0f);
-    for (int i = 0; i < 3; i++) { glClear(GL_COLOR_BUFFER_BIT); vglSwapBuffers(GL_FALSE); }  /* llena la cola de pantalla */
-    struct mallinfo mi = mallinfo();
-    vr_log("vitaGL: pantalla lista (cambio de resolucion %d); libre en sus pools: CDRAM %u KiB, RAM %u KiB; newlib: usado %u KiB, hueco %u KiB\n",
-           fb, (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10), (unsigned)(vglMemFree(VGL_MEM_RAM) >> 10),
-           (unsigned)(mi.uordblks >> 10), (unsigned)(mi.fordblks >> 10));
+/* vitaGL no mira los errores de la GPU y se cae despues: aqui quedan en el registro (build.sh: --wrap) */
+static int user_free(void) {
+    SceKernelFreeMemorySizeInfo fm; memset(&fm, 0, sizeof fm); fm.size = sizeof fm;
+    return sceKernelGetFreeMemorySize(&fm) == 0 ? (int)fm.size_user / 1024 : 0;
+}
+int __real_sceGxmCreateRenderTarget(const SceGxmRenderTargetParams *p, SceGxmRenderTarget **rt);
+int __wrap_sceGxmCreateRenderTarget(const SceGxmRenderTargetParams *p, SceGxmRenderTarget **rt) {
+    int a = user_free(), r = __real_sceGxmCreateRenderTarget(p, rt);
+    vr_log("  destino de GPU %ux%u: %08x, RAM libre %d -> %d KiB\n", (unsigned)p->width, (unsigned)p->height, (unsigned)r, a, user_free());
+    return r;
+}
+int __real_sceGxmBeginScene(SceGxmContext *c, unsigned int f, const SceGxmRenderTarget *rt, const SceGxmValidRegion *v, SceGxmSyncObject *vs,
+                            SceGxmSyncObject *fs, const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds);
+int __wrap_sceGxmBeginScene(SceGxmContext *c, unsigned int f, const SceGxmRenderTarget *rt, const SceGxmValidRegion *v, SceGxmSyncObject *vs,
+                            SceGxmSyncObject *fs, const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds) {
+    static int n; int r = __real_sceGxmBeginScene(c, f, rt, v, vs, fs, cs, ds);
+    if (r && n++ < 20) vr_log("sceGxmBeginScene: error %08x (destino %p, color %p, profundidad %p)\n", (unsigned)r, (const void *)rt, (const void *)cs, (const void *)ds);
+    return r;
 }
 
-void vr_gfx_clear(const float *rgba) {
+/* --- shader basico --- */
+static const char VS[] =
+    "attribute vec3 p; attribute vec4 c; attribute vec2 t;\n"
+    "uniform mat4 m; uniform vec4 wz; uniform vec2 fg; uniform float fy;\n"
+    "varying vec4 vc; varying vec2 vt; varying float vf;\n"
+    "void main() { vec4 o = m * vec4(p, 1.0); o.y = o.y * fy; gl_Position = o; vc = c; vt = t;\n"
+    "  vf = (dot(wz, vec4(p, 1.0)) - fg.x) * fg.y; }\n";
+#define FRAG(test) \
+    "precision mediump float;\n" \
+    "uniform sampler2D s; uniform vec4 fc; uniform float ar;\n" \
+    "varying vec4 vc; varying vec2 vt; varying float vf;\n" \
+    "void main() { vec4 k = texture2D(s, vt) * vc;\n" test \
+    "  k.rgb = mix(k.rgb, fc.rgb, clamp(vf, 0.0, 1.0) * fc.a); gl_FragColor = k; }\n"
+typedef struct { GLuint id; GLint m, wz, fg, fy, s, fc, ar; } prog;
+static prog P_plain, P_test;  /* sin y con prueba de alfa (discard es caro en esta GPU) */
+static GLuint white;
+
+static GLuint shader(GLenum k, const char *src) {
+    GLuint s = glCreateShader(k); GLint ok = 0;
+    glShaderSource(s, 1, &src, NULL); glCompileShader(s); glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) { char b[400] = ""; glGetShaderInfoLog(s, sizeof b, NULL, b); vr_log("shader: no compila: %s\n", b); }
+    return s;
+}
+static void program(prog *q, const char *fs) {
+    q->id = glCreateProgram();
+    glAttachShader(q->id, shader(GL_VERTEX_SHADER, VS)); glAttachShader(q->id, shader(GL_FRAGMENT_SHADER, fs));
+    glBindAttribLocation(q->id, 0, "p"); glBindAttribLocation(q->id, 1, "c"); glBindAttribLocation(q->id, 2, "t");
+    glLinkProgram(q->id);
+    GLint ok = 0; glGetProgramiv(q->id, GL_LINK_STATUS, &ok);
+    q->m = glGetUniformLocation(q->id, "m"); q->wz = glGetUniformLocation(q->id, "wz"); q->fg = glGetUniformLocation(q->id, "fg");
+    q->fy = glGetUniformLocation(q->id, "fy"); q->s = glGetUniformLocation(q->id, "s"); q->fc = glGetUniformLocation(q->id, "fc");
+    q->ar = glGetUniformLocation(q->id, "ar");
+    vr_log("programa %u: enlace %d, uniformes m%d wz%d fg%d fy%d s%d fc%d ar%d\n", (unsigned)q->id, ok, q->m, q->wz, q->fg, q->fy, q->s, q->fc, q->ar);
+}
+
+static void mem_log(const char *w) {
+    struct mallinfo mi = mallinfo(); unsigned k = 64;
+    for (; k; k--) { void *volatile p = malloc(k << 20); if (p) { free(p); break; } }
+    vr_log("memoria %s: vitaGL CDRAM %u KiB, RAM %u KiB libres; newlib usado %u KiB, mayor bloque %u MiB\n", w,
+           ready ? (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10) : 0, ready ? (unsigned)(vglMemFree(VGL_MEM_RAM) >> 10) : 0, (unsigned)(mi.uordblks >> 10), k);
+}
+
+void vr_gfx_init(void) {
+    mem_log("antes de vitaGL");
+    vglSetCircularPoolSize(12u << 20);  /* vertices sueltos, entre 3 fotogramas */
+    vglSetParamBufferSize(6u << 20);  /* escenas pequenas: el juego dibuja pocos miles de vertices */
+    /* devuelve GL_TRUE si ha tenido que cambiar la resolucion, no si ha ido bien */
+    vglInitWithCustomSizes(0, 960, SCREEN_H, 8u << 20, VRAM_POOL, 0, 0, SCE_GXM_MULTISAMPLE_NONE);
+    ready = 1;
+    mem_log("con vitaGL");
+    program(&P_plain, FRAG("")); program(&P_test, FRAG("  if (k.a <= ar) discard;\n"));
+    const uint32_t w = 0xFFFFFFFFu;
+    glGenTextures(1, &white); glBindTexture(GL_TEXTURE_2D, white);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &w);
+    glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE);
+    glClearColor(0.05f, 0.05f, 0.25f, 1.0f);
+    for (int i = 0; i < 3; i++) { glClear(GL_COLOR_BUFFER_BIT); vglSwapBuffers(GL_FALSE); }
+    mem_log("con shaders");
+}
+
+/* --- texturas --- */
+static gtex *pages[128]; static int npages; static uint32_t page_bytes;
+
+static uint32_t fingerprint(const uint8_t *px, uint32_t w, uint32_t h) {  /* igual que texconv.py */
+    uint32_t x = (2166136261u ^ w) * 16777619u; x = (x ^ h) * 16777619u;
+    for (uint32_t i = 0, n = w * h; i < n; i += 61) { uint32_t v; memcpy(&v, px + 4 * i, 4); x = (x ^ v) * 16777619u; }
+    return x;
+}
+gtex *vr_gfx_tex_new(uint32_t w, uint32_t h, uint32_t fmt, uint32_t bind, int backbuf) {
+    gtex *t = calloc(1, sizeof *t);
+    if (!t) { vr_log("gfx: sin memoria para una textura\n"); return NULL; }
+    t->w = w; t->h = h; t->fmt = fmt; t->bind = bind; t->backbuf = backbuf;
+    return t;
+}
+static void drop(gtex *t) {
+    if (t->id) { glDeleteTextures(1, &t->id); t->id = 0; }
+    for (int i = 0; i < npages; i++) if (pages[i] == t) { pages[i] = pages[--npages]; page_bytes -= t->w * t->h; break; }
+}
+static void params(gtex *t) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    t->linear = 0; t->wrap = 0;
+}
+void vr_gfx_tex_upload(gtex *t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *src, uint32_t pitch) {
+    if (!ready || !t || !src || (t->fmt != 28 && t->fmt != 87)) return;
+    static int n; int lg = n++ < 130;
+    if (w == t->w && h == t->h && pitch == w * 4 && w >= 256 && h >= 128) {
+        uint32_t f = fingerprint(src, w, h); char p[64];
+        snprintf(p, sizeof p, "ux0:data/rivals/tex/%08x.rvt", (unsigned)f);
+        FILE *o = fopen(p, "rb");
+        if (o) { fclose(o); drop(t); t->page = f; return; }
+        if (lg) vr_log("  textura %ux%u huella %08x: no es una pagina convertida\n", (unsigned)w, (unsigned)h, (unsigned)f);
+    }
+    if (w * h > 1024u * 1024u) { vr_log("  textura %ux%u demasiado grande: no se sube\n", (unsigned)w, (unsigned)h); return; }
+    GLenum ext = t->fmt == 87 ? GL_BGRA : GL_RGBA;
+    if (!t->id) {
+        glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->w, t->h, 0, ext, GL_UNSIGNED_BYTE, (w == t->w && h == t->h && pitch == w * 4) ? src : NULL);
+        params(t);
+        if (w == t->w && h == t->h && pitch == w * 4) return;
+    } else glBindTexture(GL_TEXTURE_2D, t->id);
+    if (pitch == w * 4) glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, ext, GL_UNSIGNED_BYTE, src);
+    else for (uint32_t i = 0; i < h; i++) glTexSubImage2D(GL_TEXTURE_2D, 0, x, y + i, w, 1, ext, GL_UNSIGNED_BYTE, (const uint8_t *)src + i * pitch);
+}
+static void page_load(gtex *t) {
+    uint32_t sz = t->w * t->h;
+    while (npages && (page_bytes + sz > PAGE_BUDGET || npages >= 127)) {
+        int k = 0; for (int i = 1; i < npages; i++) if (pages[i]->used < pages[k]->used) k = i;
+        if (pages[k]->used + 1 >= frame) break;  /* todas en uso: se pasa del tope antes que parpadear */
+        drop(pages[k]);
+    }
+    uint64_t t0 = sceKernelGetProcessTimeWide();
+    char p[64]; snprintf(p, sizeof p, "ux0:data/rivals/tex/%08x.rvt", (unsigned)t->page);
+    FILE *o = npages < 127 ? fopen(p, "rb") : NULL; uint32_t a = o ? vr_heap_alloc(1024 + sz, 0) : 0; uint32_t hd[3];
+    if (a && fread(hd, 1, 12, o) == 12 && hd[1] == t->w && hd[2] == t->h && fread(P(a), 1, 1024 + sz, o) == 1024 + sz) {
+        glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
+        glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_PALETTE8_RGBA8_OES, t->w, t->h, 0, 1024 + sz, P(a));
+        params(t); pages[npages++] = t; page_bytes += sz;
+        GLenum e = glGetError();
+        vr_log("  pagina %08x %ux%u cargada en %u ms (en uso %d, %u KiB; CDRAM libre %u KiB; error %x)\n", (unsigned)t->page, (unsigned)t->w, (unsigned)t->h,
+               (unsigned)((sceKernelGetProcessTimeWide() - t0) / 1000), npages, (unsigned)(page_bytes >> 10), (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10), (unsigned)e);
+    } else { vr_log("  pagina %08x: no se puede leer\n", (unsigned)t->page); t->page = 0; }
+    if (a) vr_heap_free(a);
+    if (o) fclose(o);
+}
+
+/* --- estado --- */
+static gtex *cur_rt, *cur_tex;
+static int vp[4], sc[4], scissor_on, cur_linear, cur_wrap;
+static uint32_t blend[8] = {0, 5, 6, 1, 5, 6, 1, 15};
+static uint32_t topo = 4;
+
+/* superficies soltadas: el juego las tira y las vuelve a crear iguales; se reutilizan enteras (textura,
+   framebuffer y destino de la GPU) en vez de pedir otra vez la memoria */
+static struct { unsigned id, fbo; uint32_t w, h; int linear, wrap; } spare[8]; static int nspare;
+
+void vr_gfx_tex_free(gtex *t) {
+    if (!t) return;
+    if (cur_rt == t) cur_rt = NULL;
+    if (cur_tex == t) cur_tex = NULL;
+    if (t->fbo && t->id && nspare < 8) {
+        spare[nspare].id = t->id; spare[nspare].fbo = t->fbo; spare[nspare].w = t->w; spare[nspare].h = t->h;
+        spare[nspare].linear = t->linear; spare[nspare].wrap = t->wrap; nspare++;
+        free(t); return;
+    }
+    if (t->fbo) { glBindFramebuffer(GL_FRAMEBUFFER, 0); glDeleteFramebuffers(1, &t->fbo); }
+    drop(t); free(t);
+}
+static int target(gtex *t) {  /* 0 si no se puede dibujar ahi */
+    if (!t) return 0;
+    if (t->backbuf) { glBindFramebuffer(GL_FRAMEBUFFER, 0); return 1; }
+    if (!t->fbo && !t->id)
+        for (int i = 0; i < nspare; i++) if (spare[i].w == t->w && spare[i].h == t->h) {
+            t->id = spare[i].id; t->fbo = spare[i].fbo; t->linear = spare[i].linear; t->wrap = spare[i].wrap;
+            spare[i] = spare[--nspare]; break;
+        }
+    if (!t->fbo) {
+        if (!t->id) {
+            glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->w, t->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); params(t);
+        }
+        glGenFramebuffers(1, &t->fbo); glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->id, 0);
+        static int n;
+        if (n++ < 40) vr_log("  superficie %ux%u: estado %x, CDRAM libre %u KiB\n", (unsigned)t->w, (unsigned)t->h,
+                             (unsigned)glCheckFramebufferStatus(GL_FRAMEBUFFER), (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10));
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
+    return 1;
+}
+/* rectangulo de D3D (origen arriba) al de GL: la pantalla va con la y hacia arriba y centrada en 544 */
+static int ry(const gtex *t, int y, int h) { return t->backbuf ? SCREEN_H - (SCREEN_H - (int)t->h) / 2 - y - h : y; }
+
+void vr_gfx_target(gtex *t) { cur_rt = t; }
+void vr_gfx_texture(gtex *t) { cur_tex = t; }
+void vr_gfx_viewport(const float *v) { for (int i = 0; i < 4; i++) vp[i] = (int)v[i]; }
+void vr_gfx_scissor(const int32_t *r) { sc[0] = r[0]; sc[1] = r[1]; sc[2] = r[2] - r[0]; sc[3] = r[3] - r[1]; }
+void vr_gfx_raster(const uint32_t *d) { scissor_on = d[7] != 0; }  /* ScissorEnable */
+void vr_gfx_blend(const uint32_t *d) { memcpy(blend, d + 2, 32); }
+void vr_gfx_sampler(const uint32_t *d) { cur_linear = (d[0] & 0x14) == 0x14; cur_wrap = d[1] == 1; }
+void vr_gfx_topology(uint32_t t) { topo = t; }
+
+void vr_gfx_clear(gtex *t, const float *c) {
+    if (!ready || !target(t)) return;
+    glDisable(GL_SCISSOR_TEST); glColorMask(1, 1, 1, 1);
+    glViewport(0, ry(t, 0, t->h), t->w, t->h);
+    glClearColor(c[0], c[1], c[2], c[3]); glClear(GL_COLOR_BUFFER_BIT);
+}
+static GLenum factor(uint32_t f) {
+    static const GLenum F[12] = {GL_ONE, GL_ZERO, GL_ONE, GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+                                 GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA, GL_DST_COLOR, GL_ONE_MINUS_DST_COLOR, GL_SRC_ALPHA_SATURATE};
+    return f < 12 ? F[f] : GL_ONE;
+}
+static GLenum eq(uint32_t o) { return o == 2 ? GL_FUNC_SUBTRACT : o == 3 ? GL_FUNC_REVERSE_SUBTRACT : GL_FUNC_ADD; }
+
+static uint32_t n_draw, n_skip;
+void vr_gfx_draw(const gdraw *d) {
+    static const GLenum T[6] = {0, GL_POINTS, GL_LINES, GL_LINE_STRIP, GL_TRIANGLES, GL_TRIANGLE_STRIP};
     if (!ready) return;
-    static int n;
-    if (n++ < 3) vr_log("  ClearRenderTargetView del backbuffer: %.2f %.2f %.2f %.2f\n", rgba[0], rgba[1], rgba[2], rgba[3]);
-    glClearColor(rgba[0], rgba[1], rgba[2], rgba[3]);
-    glClear(GL_COLOR_BUFFER_BIT);
+    if (!d->count || !d->verts || topo < 1 || topo > 5 || !d->mvp) { n_skip++; return; }
+    gtex *t = d->textured ? cur_tex : NULL;
+    if (t && !t->id && t->page) page_load(t);
+    if (d->textured && (!t || !t->id)) { n_skip++; return; }
+    if (!target(cur_rt)) { n_skip++; return; }
+    glViewport(vp[0], ry(cur_rt, vp[1], vp[3]), vp[2], vp[3]);
+    if (scissor_on) { glEnable(GL_SCISSOR_TEST); glScissor(sc[0], ry(cur_rt, sc[1], sc[3]), sc[2], sc[3]); } else glDisable(GL_SCISSOR_TEST);
+    if (blend[0]) {
+        glEnable(GL_BLEND); glBlendFuncSeparate(factor(blend[1]), factor(blend[2]), factor(blend[4]), factor(blend[5]));
+        glBlendEquationSeparate(eq(blend[3]), eq(blend[6]));
+    } else glDisable(GL_BLEND);
+    glColorMask(blend[7] & 1, (blend[7] >> 1) & 1, (blend[7] >> 2) & 1, (blend[7] >> 3) & 1);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, t ? t->id : white);
+    if (t) {
+        t->used = frame;
+        if (t->linear != cur_linear) { GLint f = cur_linear ? GL_LINEAR : GL_NEAREST; t->linear = cur_linear;
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f); }
+        if (t->wrap != cur_wrap) { GLint f = cur_wrap ? GL_REPEAT : GL_CLAMP_TO_EDGE; t->wrap = cur_wrap;
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, f); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, f); }
+    }
+    const prog *q = d->atest ? &P_test : &P_plain;
+    glUseProgram(q->id);
+    glUniformMatrix4fv(q->m, 1, GL_FALSE, d->mvp);
+    glUniform4f(q->wz, d->wv ? d->wv[2] : 0, d->wv ? d->wv[6] : 0, d->wv ? d->wv[10] : 0, d->wv ? d->wv[14] : 0);
+    glUniform2f(q->fg, d->fog_start, d->fog_rcp);
+    glUniform1f(q->fy, cur_rt->backbuf ? 1.0f : -1.0f);
+    glUniform1i(q->s, 0);
+    glUniform4f(q->fc, d->fog_col[0], d->fog_col[1], d->fog_col[2], d->fog ? 1.0f : 0.0f);
+    if (d->atest) glUniform1f(q->ar, d->aref);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, d->stride, d->verts + d->o_pos);
+    if (d->o_col >= 0) { glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, d->stride, d->verts + d->o_col); }
+    else { glDisableVertexAttribArray(1); glVertexAttrib4f(1, 1, 1, 1, 1); }
+    if (d->o_tex >= 0) { glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, d->stride, d->verts + d->o_tex); }
+    else { glDisableVertexAttribArray(2); glVertexAttrib2f(2, 0, 0); }
+    glDrawArrays(T[topo], 0, d->count);
+    n_draw++;
 }
 
 void vr_gfx_present(void) {
     if (!ready) return;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     vglSwapBuffers(GL_FALSE);
+    frame++;
+    if (frame <= 3 || frame % 60 == 0) {
+        uint64_t t = sceKernelGetProcessTimeWide();
+        vr_log("fotograma %u a los %u ms (%u ms desde el aviso anterior): %u dibujos, %u saltados, error GL %x\n", (unsigned)frame,
+               (unsigned)(t / 1000), (unsigned)((t - t_last) / 1000), (unsigned)n_draw, (unsigned)n_skip, (unsigned)glGetError());
+        t_last = t; n_draw = n_skip = 0;
+    }
 }
