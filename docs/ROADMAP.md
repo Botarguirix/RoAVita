@@ -138,7 +138,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
 | 5.1 | 60 fps bloqueados con vcount | ⬜ | El juego avanza 60 pasos fijos por segundo; no se admiten 30 en un juego de lucha |
-| 5.2 | Medición por paso: lógica, dibujo, audio | ⬜ | Cada línea con [CPU-bound]/[GPU-bound]/… y su causa |
+| 5.2 | Medición por paso: lógica, dibujo, audio | 🔶 | **06-12, en la .42 (`prof.c`, 333 → 444 MHz con arreglos), ms por fotograma: título 27,8 → 16,8 (60 fps); demostración de 4 ~100 → ~48 (21 fps); selección de personaje 117 → 83 (12 fps).** [CPU-bound]: en la selección, 75 de 83 ms son lógica de GML y runtime; dibujo 5. Hecho: candados y `__security_check_cookie` fuera, caché de `dispatch`, `Map` sin reservar. Siguiente: texto con borde (11 ms), tipo de mando (7; arreglado, sin medir), `__with_sync` e `instance_loop` (10). Cada línea con [CPU-bound]/[GPU-bound]/… y su causa |
 | 5.3 | Cuatro núcleos | ⬜ | 0: lógica · 1: dibujo/envío a GPU · 2: carga · 3: audio y vídeo (CapUnlocker). Informe de carga por núcleo |
 | 5.4 | NEON | ⬜ | Conversión de texturas, mezcla de audio y vértices; medir antes y después |
 | 5.5 | Combate 1 contra 1 a 60 fps | ⬜ | Puerta de decisión |

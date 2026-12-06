@@ -17,15 +17,15 @@ Port experimental de **Rivals of Aether** para PlayStation Vita. El código del 
 | Parte | Estado |
 |---|---|
 | Arranque | ✅ Unos 2 minutos hasta el título |
-| Pantalla de título | ✅ 36–37 fps |
-| Menús y selección de personaje | 🔶 Se ven y responden a los botones; 8–11 fps |
-| Combate de demostración de 4 personajes | 🔶 Escenario, marcadores y efectos a 10–14 fps; **los luchadores salen invisibles o en blanco** (faltan los shaders del juego) |
+| Pantalla de título | ✅ 58–60 fps |
+| Menús y selección de personaje | 🔶 Se ven y responden a los botones; 12–20 fps |
+| Combate de demostración de 4 personajes | 🔶 Escenario, marcadores y efectos a 17–21 fps; **los luchadores salen como siluetas** (faltan los shaders del juego) |
 | Combate iniciado por el jugador | ⬜ Sin probar |
 | Sonido y música | ⬜ |
 | Juego en línea y Workshop de Steam | Fuera del proyecto |
 | Juego entre Vitas (ad hoc, LAN, Internet) | ⬜ Al final del proyecto |
 
-Los fps son con la CPU a 333 MHz. El cuello de botella es la CPU; el objetivo son 60 fps.
+Los fps son con la CPU a 444 MHz. El cuello de botella es la CPU; el objetivo son 60 fps.
 
 ### 🤖 Proyecto 100 % "vibecoded"
 
@@ -118,15 +118,15 @@ Comprobados en la consola: START, ✕ y abajo. El resto, sin probar.
 | Part | Status |
 |---|---|
 | Boot | ✅ About 2 minutes to the title screen |
-| Title screen | ✅ 36–37 fps |
-| Menus and character select | 🔶 Drawn and responding to the buttons; 8–11 fps |
-| 4-character demo fight | 🔶 Stage, HUD and effects at 10–14 fps; **fighters are invisible or plain white** (game shaders missing) |
+| Title screen | ✅ 58–60 fps |
+| Menus and character select | 🔶 Drawn and responding to the buttons; 12–20 fps |
+| 4-character demo fight | 🔶 Stage, HUD and effects at 17–21 fps; **fighters are plain silhouettes** (game shaders missing) |
 | Player-started match | ⬜ Untested |
 | Sound and music | ⬜ |
 | Steam online play and Workshop | Out of scope |
 | Vita-to-Vita play (ad hoc, LAN, Internet) | ⬜ At the end of the project |
 
-Measured with the CPU at 333 MHz. The CPU is the bottleneck; the goal is 60 fps.
+Measured with the CPU at 444 MHz. The CPU is the bottleneck; the goal is 60 fps.
 
 ### 🤖 100 % vibecoded
 
