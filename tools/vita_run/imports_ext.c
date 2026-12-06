@@ -4,10 +4,11 @@
    direccion EXT_BASE + 16*k que dispatch() manda aqui (com.c: dispatch_miss).
    - steam_api: el juego sigue sin Steam (no reinicia, Init devuelve false). En la Vita no hay Steam
      (roadmap 3.8): logros y estadisticas iran a archivos mas adelante.
-   - xinput: mando no conectado (despues: sceCtrl, roadmap 3.5).
+   - xinput: los controles de la Vita son el mando 0 (roadmap 3.5).
    - extensiones de GameMaker (cdecl, devuelven real o cadena): 0.0 en st(0) y "" en eax. */
 #include <stdlib.h>
 #include <ctype.h>
+#include <psp2/ctrl.h>
 #include "vr.h"
 
 #define EXT_BASE 0xFFD00000u
@@ -49,9 +50,40 @@ static uint64_t ext_generic(uint32_t esp) {  /* extension de GameMaker: real 0.0
 }
 static uint64_t steam_false(uint32_t esp) { return ret_cdecl(esp, 0); }
 static uint64_t steam_void(uint32_t esp) { return ret_cdecl(esp, 0); }
-static uint64_t xinput_get_state(uint32_t esp) { RET(2, 1167); }       /* ERROR_DEVICE_NOT_CONNECTED */
-static uint64_t xinput_set_state(uint32_t esp) { RET(2, 1167); }
-static uint64_t xinput_get_caps(uint32_t esp) { RET(3, 1167); }
+/* XINPUT_GAMEPAD desde sceCtrl. L es LB y R es RT (en el juego se pueden reasignar). 1167: no conectado */
+static int16_t axis(int v, int flip) {
+    v = (v - 128) * 258; if (flip) v = -v;
+    return (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+}
+static void pad_read(uint8_t g[12]) {
+    static const struct { uint32_t vita; uint16_t x; } B[] = {
+        {SCE_CTRL_UP, 0x0001}, {SCE_CTRL_DOWN, 0x0002}, {SCE_CTRL_LEFT, 0x0004}, {SCE_CTRL_RIGHT, 0x0008},
+        {SCE_CTRL_START, 0x0010}, {SCE_CTRL_SELECT, 0x0020}, {SCE_CTRL_LTRIGGER, 0x0100},
+        {SCE_CTRL_CROSS, 0x1000}, {SCE_CTRL_CIRCLE, 0x2000}, {SCE_CTRL_SQUARE, 0x4000}, {SCE_CTRL_TRIANGLE, 0x8000}};
+    static int mode;
+    if (!mode) { mode = 1; sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG); }
+    SceCtrlData c; memset(&c, 0, sizeof c); c.lx = c.ly = c.rx = c.ry = 128;
+    sceCtrlPeekBufferPositive(0, &c, 1);
+    uint16_t b = 0;
+    for (unsigned i = 0; i < sizeof B / sizeof B[0]; i++) if (c.buttons & B[i].vita) b |= B[i].x;
+    int16_t s[4] = {axis(c.lx, 0), axis(c.ly, 1), axis(c.rx, 0), axis(c.ry, 1)};
+    memcpy(g, &b, 2); g[2] = 0; g[3] = c.buttons & SCE_CTRL_RTRIGGER ? 255 : 0; memcpy(g + 4, s, 8);
+    static uint32_t last; if (c.buttons != last) { static int n; last = c.buttons; if (n++ < 60) vr_log("  botones %08x\n", (unsigned)last); }
+}
+static uint64_t xinput_get_state(uint32_t esp) {
+    if (ARG(0)) RET(2, 1167);
+    static uint32_t packet; static uint8_t old[12]; uint8_t g[12]; pad_read(g);
+    if (memcmp(g, old, 12)) { memcpy(old, g, 12); packet++; }
+    ST32(ARG(1), packet); memcpy(P(ARG(1) + 4), g, 12);
+    RET(2, 0);
+}
+static uint64_t xinput_set_state(uint32_t esp) { RET(2, ARG(0) ? 1167 : 0); }  /* sin vibracion */
+static uint64_t xinput_get_caps(uint32_t esp) {
+    if (ARG(0)) RET(3, 1167);
+    uint8_t c[20]; memset(c, 0xFF, sizeof c); c[0] = 1; c[1] = 1; c[2] = c[3] = 0; memset(c + 16, 0, 4);  /* mando normal, todos los botones */
+    memcpy(P(ARG(2)), c, 20);
+    RET(3, 0);
+}
 static uint64_t xinput_enable(uint32_t esp) { RET(1, 0); }
 
 static ext_fn pick(int mod, const char *n) {

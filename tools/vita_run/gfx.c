@@ -15,12 +15,13 @@
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/gxm.h>
+#include <psp2/io/fcntl.h>
 #include "vr.h"
 #include "gfx.h"
 
 #define SCREEN_H 544
-#define VRAM_POOL (76u << 20)     /* CDRAM para vitaGL; el resto, para el heap del juego */
-#define PAGE_BUDGET (36u << 20)   /* tope de paginas de textura en memoria */
+#define VRAM_POOL (98u << 20)     /* CDRAM para vitaGL; el resto, para el heap del juego */
+#define PAGE_BUDGET (60u << 20)   /* tope de paginas de textura en memoria */
 
 static int ready;
 static uint32_t frame;
@@ -81,6 +82,7 @@ static void program(prog *q, const char *fs) {
     vr_log("programa %u: enlace %d, uniformes m%d wz%d fg%d fy%d s%d fc%d ar%d\n", (unsigned)q->id, ok, q->m, q->wz, q->fg, q->fy, q->s, q->fc, q->ar);
 }
 
+static void pages_init(void);
 static void mem_log(const char *w) {
     struct mallinfo mi = mallinfo(); unsigned k = 64;
     for (; k; k--) { void *volatile p = malloc(k << 20); if (p) { free(p); break; } }
@@ -103,10 +105,22 @@ void vr_gfx_init(void) {
     glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE);
     glClearColor(0.05f, 0.05f, 0.25f, 1.0f);
     for (int i = 0; i < 3; i++) { glClear(GL_COLOR_BUFFER_BIT); vglSwapBuffers(GL_FALSE); }
+    pages_init();
     mem_log("con shaders");
 }
 
 /* --- texturas --- */
+/* sceIo en un bloque: fread de newlib tardaba 1,4 s por pagina de 4 MB */
+#define PAGE_MAX (1024u + 2048u * 2048u)
+static uint8_t *page_buf;      /* cabecera (12, en page_buf + 52) y pagina alineada a 64 */
+static uint32_t page_ids[256]; /* pagina de data.win -> huella (datacut.py) */
+static void pages_init(void) {
+    void *b = NULL; SceUID u = sceKernelAllocMemBlock("rivals_pagina", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, 5u << 20, NULL);
+    if (u >= 0 && sceKernelGetMemBlockBase(u, &b) >= 0) page_buf = b; else vr_log("gfx: sin memoria para cargar paginas\n");
+    SceUID f = sceIoOpen("ux0:data/rivals/tex/paginas.bin", SCE_O_RDONLY, 0); int n = 0;
+    if (f >= 0) { n = sceIoRead(f, page_ids, sizeof page_ids); sceIoClose(f); }
+    vr_log("paginas de textura en la lista: %d\n", n / 4);
+}
 static gtex *pages[128]; static int npages; static uint32_t page_bytes;
 
 static uint32_t fingerprint(const uint8_t *px, uint32_t w, uint32_t h) {  /* igual que texconv.py */
@@ -133,6 +147,10 @@ void vr_gfx_tex_upload(gtex *t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, 
     if (!ready || !t || !src || (t->fmt != 28 && t->fmt != 87)) return;
     static int n; int lg = n++ < 130;
     if (w == t->w && h == t->h && pitch == w * 4 && w >= 256 && h >= 128) {
+        const uint8_t *a = src, *z = a + 4 * (w * h - 1);  /* pagina lisa de datacut.py: 5A C3 <numero> */
+        if (a[0] == 0x5A && a[1] == 0xC3 && !memcmp(a, z, 4) && !memcmp(a, a + 4 * (w * (h / 2) + w / 2), 4) && page_ids[a[2]]) {
+            drop(t); t->page = page_ids[a[2]]; return;
+        }
         uint32_t f = fingerprint(src, w, h); char p[64];
         snprintf(p, sizeof p, "ux0:data/rivals/tex/%08x.rvt", (unsigned)f);
         FILE *o = fopen(p, "rb");
@@ -159,17 +177,18 @@ static void page_load(gtex *t) {
     }
     uint64_t t0 = sceKernelGetProcessTimeWide();
     char p[64]; snprintf(p, sizeof p, "ux0:data/rivals/tex/%08x.rvt", (unsigned)t->page);
-    FILE *o = npages < 127 ? fopen(p, "rb") : NULL; uint32_t a = o ? vr_heap_alloc(1024 + sz, 0) : 0; uint32_t hd[3];
-    if (a && fread(hd, 1, 12, o) == 12 && hd[1] == t->w && hd[2] == t->h && fread(P(a), 1, 1024 + sz, o) == 1024 + sz) {
+    SceUID o = page_buf && npages < 127 && 1024 + sz <= PAGE_MAX ? sceIoOpen(p, SCE_O_RDONLY, 0) : -1;
+    uint8_t *px = page_buf + 64; uint32_t hd[3] = {0, 0, 0}, got = 0;
+    if (o >= 0) { got = (uint32_t)sceIoRead(o, page_buf + 52, 12 + 1024 + sz); sceIoClose(o); memcpy(hd, page_buf + 52, 12); }
+    unsigned t_read = (unsigned)((sceKernelGetProcessTimeWide() - t0) / 1000);
+    if (got == 12 + 1024 + sz && hd[1] == t->w && hd[2] == t->h) {
         glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
-        glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_PALETTE8_RGBA8_OES, t->w, t->h, 0, 1024 + sz, P(a));
+        glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_PALETTE8_RGBA8_OES, t->w, t->h, 0, 1024 + sz, px);
         params(t); pages[npages++] = t; page_bytes += sz;
         GLenum e = glGetError();
-        vr_log("  pagina %08x %ux%u cargada en %u ms (en uso %d, %u KiB; CDRAM libre %u KiB; error %x)\n", (unsigned)t->page, (unsigned)t->w, (unsigned)t->h,
-               (unsigned)((sceKernelGetProcessTimeWide() - t0) / 1000), npages, (unsigned)(page_bytes >> 10), (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10), (unsigned)e);
-    } else { vr_log("  pagina %08x: no se puede leer\n", (unsigned)t->page); t->page = 0; }
-    if (a) vr_heap_free(a);
-    if (o) fclose(o);
+        vr_log("  pagina %08x %ux%u cargada en %u ms, %u de lectura (en uso %d, %u KiB; CDRAM libre %u KiB; error %x)\n", (unsigned)t->page, (unsigned)t->w, (unsigned)t->h,
+               (unsigned)((sceKernelGetProcessTimeWide() - t0) / 1000), t_read, npages, (unsigned)(page_bytes >> 10), (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10), (unsigned)e);
+    } else { vr_log("  pagina %08x: no se puede leer (%08x)\n", (unsigned)t->page, (unsigned)(o < 0 ? (uint32_t)o : got)); t->page = 0; }
 }
 
 /* --- estado --- */
