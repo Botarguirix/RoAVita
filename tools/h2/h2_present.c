@@ -167,6 +167,7 @@ static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UIN
     if (n == 300) h2_builtins();
     { static int a, c; extern void h2_leak(int); const char *e = getenv("H2_LEAK"); if (e && !a) sscanf(e, "%d:%d", &a, &c); if (a && n == a) h2_leak(0); if (a && n == c) h2_leak(1); }
     if (n % 300 == 0) h2_log("memoria de GameMaker en %ld: %u KiB en %u bloques\n", n, LD32(D(0x605b230u)) >> 10, LD32(D(0x605b23cu)));
+    if (n % 600 == 0) { extern unsigned char g_cov[]; const char *e = getenv("H2_COV"); FILE *o = e ? fopen(e, "wb") : NULL; if (o) { fwrite(g_cov, 1, 32u << 20, o); fclose(o); } }
     if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas\n", n);
     keys_frame(sc, n); prof_frame(n);
     if (dump_every ? n % dump_every == 0 :
@@ -200,3 +201,4 @@ void h2_present_init(void) {
     IDXGISwapChain_Release(sc); ID3D11DeviceContext_Release(ctx); ID3D11Device_Release(dev);
     DestroyWindow(w);
 }
+unsigned char g_cov[32u << 20];  /* cobertura por bloque (cold.py); se guarda en el archivo H2_COV */
