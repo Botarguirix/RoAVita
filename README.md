@@ -92,7 +92,7 @@ La Vita se presenta al juego como un mando de Xbox; se pueden reasignar en el me
 
 Comprobados en la consola: START, ✕, ○, □ y la cruceta. Sticks, L, R, △ y SELECT, sin probar.
 
-**Opciones del port: SELECT + START** durante el juego. Se elige cuántos fotogramas se dibujan cuando va lento (siempre, 1 de 2 o 1 de 3; la partida va más rápida y la imagen menos fluida), efectos completos o reducidos (sin humo, polvo ni nubes) y el contador. Se guardan en la tarjeta.
+**Menú MODS: SELECT + START** durante el juego; cambia al momento y se guarda en la tarjeta. **FPS:** 60, 30 fijos (imagen más estable), o automático (60, y baja a 30 o 20 solo si va lento). La partida siempre se calcula a 60 pasos por segundo. **Efectos:** todos o reducidos (sin humo, polvo ni nubes). **Contador:** sí o no.
 
 ### Documentación
 
@@ -147,4 +147,4 @@ Steam App ID **383980**, version 2.1.9.1, build **18481652**; hashes in the Span
 
 ### Building and controls
 
-There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RT, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **SELECT + START** opens the port options (frame skipping, reduced effects, counter).
+There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RT, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **SELECT + START** opens the MODS menu (60, fixed 30 or automatic fps, reduced effects, counter).

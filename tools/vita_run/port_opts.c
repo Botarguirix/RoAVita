@@ -1,6 +1,7 @@
-/* Opciones del port, dentro del juego: SELECT + START abre y cierra el menu (mientras, el juego no recibe botones).
-   - Dibujo: si el juego no llega a 60 pasos por segundo, saltarse el dibujo de 1 de cada 2 fotogramas o de 2 de
-     cada 3. La logica no cambia: usa la marca de draw_enable_drawevent de GameMaker (0x6066797).
+/* Menu MODS, dentro del juego: SELECT + START lo abre y lo cierra (mientras, el juego no recibe botones). Cambia al momento.
+   - FPS: imagenes por segundo. La partida siempre se calcula a 60 pasos (a 30 iria a camara lenta). "60": dibuja siempre;
+     "30 fijos": uno de cada dos pasos, al mismo ritmo siempre; "automatico": 60, y baja a 30 (o a 20) solo si va lento.
+     Usa la marca de draw_enable_drawevent de GameMaker (0x6066797).
    - Efectos: sin humo, polvo, nubes ni viento (no afectan a los golpes).
    - Contador: pasos de juego y dibujos por segundo.
    Se guardan en ux0:data/rivals/opciones.txt. El texto lo pinta gfx.c (vr_ui_text) al presentar. */
@@ -14,14 +15,14 @@
 static struct { int skip, fx, fps; } opt = {1, 0, 1};
 static int open_, row; char vr_ui_text[400]; volatile int vr_ui_ver;  /* texto a pintar; vacio: nada */
 static unsigned steps, draws, f_steps, f_draws;
-static const char *const V_SKIP[] = {"SIEMPRE", "1 DE 2 SI VA LENTO", "1 DE 3 SI VA LENTO"}, *const V_FX[] = {"TODOS", "REDUCIDOS"}, *const V_ON[] = {"NO", "SI"};
+static const char *const V_SKIP[] = {"60", "AUTOMATICO 60-30", "AUTOMATICO 60-20", "30 FIJOS"}, *const V_FX[] = {"TODOS", "REDUCIDOS"}, *const V_ON[] = {"NO", "SI"};
 
-static void load(void) { FILE *f = fopen(FILE_OPT, "r"); int a, b, c; if (f) { if (fscanf(f, "%d %d %d", &a, &b, &c) == 3) { opt.skip = a >= 0 && a < 3 ? a : 1; opt.fx = b == 1; opt.fps = c == 1; } fclose(f); } }
+static void load(void) { FILE *f = fopen(FILE_OPT, "r"); int a, b, c; if (f) { if (fscanf(f, "%d %d %d", &a, &b, &c) == 3) { opt.skip = a >= 0 && a < 4 ? a : 1; opt.fx = b == 1; opt.fps = c == 1; } fclose(f); } }
 static void save(void) { FILE *f = fopen(FILE_OPT, "w"); if (f) { fprintf(f, "%d %d %d\n", opt.skip, opt.fx, opt.fps); fclose(f); } }
 static void text(void) {
     char t[400]; int n = 0; t[0] = 0;
-    if (opt.fps || open_) n += snprintf(t + n, sizeof t - n, "JUEGO %u DIBUJO %u\n", f_steps, f_draws);
-    if (open_) snprintf(t + n, sizeof t - n, "\nOPCIONES DEL PORT\n%c DIBUJAR: %s\n%c EFECTOS: %s\n%c CONTADOR: %s\n\nCRUCETA: CAMBIAR  SELECT+START: CERRAR\n",
+    if (opt.fps || open_) n += snprintf(t + n, sizeof t - n, "JUEGO %u FPS %u\n", f_steps, f_draws);
+    if (open_) snprintf(t + n, sizeof t - n, "\nMODS\n%c FPS: %s\n%c EFECTOS: %s\n%c CONTADOR: %s\n\nCRUCETA: CAMBIAR  SELECT+START: CERRAR\n",
                         row == 0 ? '>' : ' ', V_SKIP[opt.skip], row == 1 ? '>' : ' ', V_FX[opt.fx], row == 2 ? '>' : ' ', V_ON[opt.fps]);
     if (strcmp(t, vr_ui_text)) { strcpy(vr_ui_text, t); vr_ui_ver++; }
 }
@@ -35,7 +36,8 @@ int vr_opt_pad(uint32_t b) {
     int d = now & SCE_CTRL_RIGHT ? 1 : now & SCE_CTRL_LEFT ? -1 : 0;
     if (now & SCE_CTRL_DOWN) row = (row + 1) % 3;
     if (now & SCE_CTRL_UP) row = (row + 2) % 3;
-    if (d) { if (row == 0) opt.skip = (opt.skip + 3 + d) % 3; else if (row == 1) opt.fx ^= 1; else opt.fps ^= 1; }
+    if (d) { if (row == 0) { static const int O[4] = {0, 3, 1, 2}; int k = 0; while (O[k] != opt.skip) k++; opt.skip = O[(k + 4 + d) % 4]; }  /* 60, 30, automaticos */
+         else if (row == 1) opt.fx ^= 1; else opt.fps ^= 1; }
     text(); return 1;
 }
 void vr_opt_drawn(void) { draws++; }
@@ -59,7 +61,7 @@ uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
     uint64_t t = sceKernelGetProcessTimeWide(); int dt = last ? (int)(t - last) : 16667; last = t; steps++;
     if (t - sec >= 1000000u) { f_steps = steps; f_draws = draws; steps = draws = 0; sec = t; text(); }
     debt += dt - 16667; if (debt < 0) debt = 0; if (debt > 33000) debt = 33000;
-    int skip = debt > 6000 && skipped < opt.skip && LD32(D(0x60667a8u)) > 300;  /* no durante la carga */
+    int skip = (opt.skip == 3 ? !skipped : debt > 6000 && skipped < opt.skip) && LD32(D(0x60667a8u)) > 300;  /* no durante la carga */
     if (skip) { if (!skipped && !LD8(D(0x6066797u))) skip = 0; else ST8(D(0x6066797u), 0); }  /* el juego ya lo habia quitado */
     else if (skipped) ST8(D(0x6066797u), 1);
     skipped = skip ? skipped + 1 : 0;
