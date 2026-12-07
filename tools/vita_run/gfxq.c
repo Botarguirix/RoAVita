@@ -4,6 +4,7 @@
    Las subidas grandes de texturas esperan a que el hilo las haga, para no copiarlas. */
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/processmgr.h>
 #include <stdlib.h>
 #include "vr.h"
 #include "gfx.h"
@@ -43,6 +44,7 @@ static uint8_t *q; static volatile uint32_t head, tail;            /* posiciones
 static volatile int idle; static SceUID s_work, s_frame; SceUID vr_gfx_tid = -1;
 #define BAR() __asm__ volatile("dmb" ::: "memory")
 
+uint32_t vr_q_us[2];  /* microsegundos del hilo: sin trabajo y presentando (espera a la GPU) */
 static void run(uint32_t op, uint8_t *b) {
     switch (op) {
     case Q_FREE: gx_tex_free(*(gtex **)b); break;
@@ -57,7 +59,7 @@ static void run(uint32_t op, uint8_t *b) {
     case Q_TOPO: gx_topology(*(uint32_t *)b); break;
     case Q_CLEAR: gx_clear(*(gtex **)b, (float *)(b + 4)); break;
     case Q_DRAW: gx_draw((gdraw *)b); break;
-    case Q_PRESENT: gx_present(); sceKernelSignalSema(s_frame, 1); break;
+    case Q_PRESENT: { uint32_t t = sceKernelGetProcessTimeLow(); gx_present(); vr_q_us[1] += sceKernelGetProcessTimeLow() - t; } sceKernelSignalSema(s_frame, 1); break;
     }
 }
 static int worker(SceSize a, void *p) {
@@ -65,7 +67,7 @@ static int worker(SceSize a, void *p) {
     for (;;) {
         if (tail == head) {
             idle = 1; BAR();
-            if (tail == head) { SceUInt to = 3000; sceKernelWaitSema(s_work, 1, &to); }
+            if (tail == head) { SceUInt to = 3000; uint32_t t = sceKernelGetProcessTimeLow(); sceKernelWaitSema(s_work, 1, &to); vr_q_us[0] += sceKernelGetProcessTimeLow() - t; }
             idle = 0; continue;
         }
         BAR(); qh *h = (qh *)(q + tail % QSZ);

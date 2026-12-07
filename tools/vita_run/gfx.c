@@ -22,7 +22,7 @@
 
 #define SCREEN_H 544
 #define VRAM_POOL (98u << 20)     /* CDRAM para vitaGL; el resto, para el heap del juego */
-#define PAGE_BUDGET (60u << 20)   /* tope de paginas de textura en memoria */
+#define PAGE_ZONE (48u << 20)     /* parte de la CDRAM para las paginas de textura */
 
 static int ready;
 static uint32_t frame;
@@ -114,19 +114,52 @@ void vr_gfx_init(void) {
 }
 
 /* --- texturas --- */
-/* sceIo en un bloque: fread de newlib tardaba 1,4 s por pagina de 4 MB */
-#define PAGE_MAX (1024u + 2048u * 2048u)
-static uint8_t *page_buf;      /* cabecera (12, en page_buf + 52) y pagina alineada a 64 */
+/* Las paginas van comprimidas en un solo archivo (texpack.py: una de 4 MB son 0,1-0,5 MB de lectura) y las que se usan,
+   en una zona fija de la CDRAM repartida en trozos de potencia de dos: asi no se fragmenta. Antes cada pagina
+   pedia su memoria; una de 4 MB no cabia seguida y, en cada intento, se soltaban las que si hacian falta.
+   (Tener el paquete entero en RAM no cabe: con 4 personajes el juego usa toda la memoria, tambien la contigua.) */
+#define UNIT (256u << 10)
+#define NUNIT (PAGE_ZONE / UNIT)
+#define BUF (5u << 20)
+static uint8_t *page_buf, *zone, *zpal; static gtex *owner[NUNIT];
+static SceUID pack = -1; static struct { uint32_t page, w, h, off, n; } pidx[128]; static uint32_t npidx;
 static uint32_t page_ids[256]; /* pagina de data.win -> huella (datacut.py) */
+static void *block(const char *nm, int type, uint32_t sz) {
+    void *b = NULL; SceUID u = sceKernelAllocMemBlock(nm, type, sz, NULL);
+    return u >= 0 && sceKernelGetMemBlockBase(u, &b) >= 0 ? b : NULL;
+}
 static void pages_init(void) {
-    void *b = NULL; SceUID u = sceKernelAllocMemBlock("rivals_pagina", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, 5u << 20, NULL);
-    if (u >= 0 && sceKernelGetMemBlockBase(u, &b) >= 0) page_buf = b; else vr_log("gfx: sin memoria para cargar paginas\n");
+    page_buf = block("rivals_pagina", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, BUF);
+    zone = vglAlloc(PAGE_ZONE + 64, VGL_MEM_VRAM); zpal = vglAlloc(NUNIT * 1024 + 64, VGL_MEM_VRAM);
+    if (!page_buf || !zone || !zpal) { vr_log("gfx: sin memoria para las paginas\n"); zone = NULL; return; }
+    zone = (uint8_t *)(((uintptr_t)zone + 63) & ~63u); zpal = (uint8_t *)(((uintptr_t)zpal + 63) & ~63u);
     SceUID f = sceIoOpen("ux0:data/rivals/tex/paginas.bin", SCE_O_RDONLY, 0); int n = 0;
     if (f >= 0) { n = sceIoRead(f, page_ids, sizeof page_ids); sceIoClose(f); }
-    vr_log("paginas de textura en la lista: %d\n", n / 4);
+    uint32_t hd[2] = {0, 0}; pack = sceIoOpen("ux0:data/rivals/tex/paginas.rvz", SCE_O_RDONLY, 0);
+    if (pack >= 0 && sceIoRead(pack, hd, 8) == 8 && hd[0] == 0x315A5652u && hd[1] <= 128 && sceIoRead(pack, pidx, hd[1] * 20) == (int)hd[1] * 20) npidx = hd[1];
+    vr_log("paginas de textura en la lista: %d; en el paquete: %u; zona en %p\n", n / 4, (unsigned)npidx, zone);
+}
+/* LZ4 (un bloque); devuelve los bytes escritos, o 0 si los datos estan mal. Las zonas lisas salen con memset. */
+static uint32_t unlz4(const uint8_t *s, uint32_t n, uint8_t *out, uint32_t cap) {
+    const uint8_t *e = s + n; uint8_t *d = out, *de = out + cap;
+    while (s < e) {
+        uint32_t tk = *s++, l = tk >> 4, m = tk & 15, b;
+        if (l == 15) do { if (s >= e) return 0; b = *s++; l += b; } while (b == 255);
+        if (l > (uint32_t)(e - s) || l > (uint32_t)(de - d)) return 0;
+        memcpy(d, s, l); d += l; s += l;
+        if (s >= e) break;
+        if (e - s < 2) return 0;
+        uint32_t o = s[0] | (uint32_t)s[1] << 8; s += 2;
+        if (m == 15) do { if (s >= e) return 0; b = *s++; m += b; } while (b == 255);
+        m += 4;
+        if (!o || o > (uint32_t)(d - out) || m > (uint32_t)(de - d)) return 0;
+        if (o == 1) { memset(d, d[-1], m); d += m; }
+        else while (m) { uint32_t k = m < o ? m : o; memcpy(d, d - o, k); d += k; m -= k; if (o < 4096) o += k; }  /* lo repetido crece: cada copia, el doble */
+    }
+    return (uint32_t)(d - out);
 }
 static int npad;  /* marcas bajo las superficies (pad_mark) */
-static gtex *pages[128]; static int npages; static uint32_t page_bytes;
+static int npages;
 
 static uint32_t fingerprint(const uint8_t *px, uint32_t w, uint32_t h) {  /* igual que texconv.py */
     uint32_t x = (2166136261u ^ w) * 16777619u; x = (x ^ h) * 16777619u;
@@ -141,7 +174,7 @@ gtex *vr_gfx_tex_new(uint32_t w, uint32_t h, uint32_t fmt, uint32_t bind, int ba
 }
 static void drop(gtex *t) {
     if (t->id) { glDeleteTextures(1, &t->id); t->id = 0; }
-    for (int i = 0; i < npages; i++) if (pages[i] == t) { pages[i] = pages[--npages]; page_bytes -= t->w * t->h; break; }
+    if (t->page) { int had = 0; for (uint32_t i = 0; i < NUNIT; i++) if (owner[i] == t) { owner[i] = NULL; had = 1; } npages -= had; }
 }
 static void params(gtex *t) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -178,11 +211,6 @@ void vr_gfx_tex_upload(gtex *t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, 
     else for (uint32_t i = 0; i < h; i++) glTexSubImage2D(GL_TEXTURE_2D, 0, x, y + i, w, 1, ext, GL_UNSIGNED_BYTE, (const uint8_t *)src + i * pitch);
 }
 #define VRAM_SPARE (6u << 20)  /* CDRAM que se deja para superficies */
-static int evict(uint32_t age) {  /* suelta la pagina que lleva mas tiempo sin usarse, si pasa de age fotogramas */
-    int k = -1; for (int i = 0; i < npages; i++) if (k < 0 || pages[i]->used < pages[k]->used) k = i;
-    if (k < 0 || pages[k]->used + age >= frame) return 0;
-    drop(pages[k]); return 1;
-}
 /* hay un hueco seguido de n bytes en la CDRAM? Libre no basta: se fragmenta, y vitaGL se cae si no le dan sitio */
 static int vram_fits(uint32_t n) {
     void *p = vglMemFree(VGL_MEM_VRAM) > n ? vglAlloc(n, VGL_MEM_VRAM) : NULL;
@@ -190,33 +218,45 @@ static int vram_fits(uint32_t n) {
     uint32_t a = (uint32_t)(uintptr_t)p; vglFree(p);
     return a >= 0x60000000u && a < 0x70000000u;  /* si vitaGL lo dio en otra memoria, tampoco vale */
 }
+/* sitio para n trozos (potencia de dos, alineado): el que tenga dentro lo que lleva mas tiempo sin usarse. Las
+   grandes desde el principio y las pequenas desde el final. -1: todo se ha usado hace nada (la GPU va detras). */
+static int zone_take(uint32_t n) {
+    int best = -1; uint32_t bu = frame < 4 ? 0 : frame - 3;
+    for (uint32_t j = 0; j < NUNIT; j += n) {
+        uint32_t i = n >= 16 ? j : NUNIT - n - j, u = 0;
+        for (uint32_t k = i; k < i + n; k++) if (owner[k] && owner[k]->used + 1 > u) u = owner[k]->used + 1;
+        if (u < bu || (best < 0 && !u)) { bu = u; best = (int)i; if (!u) break; }
+    }
+    if (best >= 0) for (int k = best; k < best + (int)n; k++) if (owner[k]) drop(owner[k]);
+    return best;
+}
 static void page_load(gtex *t) {
-    uint32_t sz = t->w * t->h;
-    if (vglMemFree(VGL_MEM_VRAM) < sz + VRAM_SPARE / 2 || !vram_fits(sz + 8192)) {
-        /* vitaGL tarda unos fotogramas en devolver lo soltado: mientras, este dibujo se salta y se reintenta */
-        static uint32_t last, n;
-        if (frame != last) { last = frame; int e = evict(1) + evict(1); if (n++ < 40) vr_log("  pagina %08x: CDRAM llena (%u KiB), %d paginas soltadas\n", (unsigned)t->page, (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10), e); }
-        return;
+    uint32_t sz = t->w * t->h, n = sz > UNIT ? sz / UNIT : 1, got = 0; const uint8_t *pal = NULL;
+    if (!zone || 1024 + sz > 4u * 1024u * 1024u + 1024u) return;
+    uint64_t t0 = sceKernelGetProcessTimeWide(), tr = t0; int k = zone_take(n);
+    if (k < 0) { static int m; if (m++ < 40) vr_log("  pagina %08x: no cabe, %d en uso\n", (unsigned)t->page, npages); return; }
+    for (uint32_t i = 0; i < npidx; i++) if (pidx[i].page == t->page && pidx[i].w == t->w && pidx[i].h == t->h && pidx[i].n < BUF - sz - 1024) {
+        uint8_t *z = page_buf + ((BUF - pidx[i].n - 1024) & ~63u); sceIoLseek32(pack, (int)pidx[i].off, SCE_SEEK_SET);  /* al final del bufer: no se pisan */
+        if (sceIoRead(pack, z, 1024 + pidx[i].n) == (int)(1024 + pidx[i].n)) { tr = sceKernelGetProcessTimeWide(); pal = z; got = unlz4(z + 1024, pidx[i].n, page_buf, sz); }
+        break;
     }
-    while (npages && (page_bytes + sz > PAGE_BUDGET || npages >= 127)) {
-        int k = 0; for (int i = 1; i < npages; i++) if (pages[i]->used < pages[k]->used) k = i;
-        if (pages[k]->used + 1 >= frame) break;  /* todas en uso: se pasa del tope antes que parpadear */
-        drop(pages[k]);
+    if (got != sz) {  /* sin paquete: la pagina suelta, de la tarjeta */
+        char p[64]; snprintf(p, sizeof p, "ux0:data/rivals/tex/%08x.rvt", (unsigned)t->page);
+        SceUID o = sceIoOpen(p, SCE_O_RDONLY, 0); uint32_t r = 0;
+        if (o >= 0) { sceIoLseek32(o, 12, SCE_SEEK_SET); pal = page_buf + sz; r = (uint32_t)sceIoRead(o, page_buf + sz, 1024) + (uint32_t)sceIoRead(o, page_buf, sz); sceIoClose(o); }
+        if (r != 1024 + sz) { vr_log("  pagina %08x: no se puede leer\n", (unsigned)t->page); t->page = 0; return; }
     }
-    uint64_t t0 = sceKernelGetProcessTimeWide();
-    char p[64]; snprintf(p, sizeof p, "ux0:data/rivals/tex/%08x.rvt", (unsigned)t->page);
-    SceUID o = page_buf && npages < 127 && 1024 + sz <= PAGE_MAX ? sceIoOpen(p, SCE_O_RDONLY, 0) : -1;
-    uint8_t *px = page_buf + 64; uint32_t hd[3] = {0, 0, 0}, got = 0;
-    if (o >= 0) { got = (uint32_t)sceIoRead(o, page_buf + 52, 12 + 1024 + sz); sceIoClose(o); memcpy(hd, page_buf + 52, 12); }
-    unsigned t_read = (unsigned)((sceKernelGetProcessTimeWide() - t0) / 1000);
-    if (got == 12 + 1024 + sz && hd[1] == t->w && hd[2] == t->h) {
-        glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
-        glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_PALETTE8_RGBA8_OES, t->w, t->h, 0, 1024 + sz, px);
-        params(t); pages[npages++] = t; page_bytes += sz;
-        GLenum e = glGetError();
-        vr_log("  pagina %08x %ux%u cargada en %u ms, %u de lectura (en uso %d, %u KiB; CDRAM libre %u KiB; error %x)\n", (unsigned)t->page, (unsigned)t->w, (unsigned)t->h,
-               (unsigned)((sceKernelGetProcessTimeWide() - t0) / 1000), t_read, npages, (unsigned)(page_bytes >> 10), (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10), (unsigned)e);
-    } else { vr_log("  pagina %08x: no se puede leer (%08x)\n", (unsigned)t->page, (unsigned)(o < 0 ? (uint32_t)o : got)); t->page = 0; }
+    uint64_t t1 = sceKernelGetProcessTimeWide();
+    memcpy(zone + (uint32_t)k * UNIT, page_buf, sz); memcpy(zpal + k * 1024, pal, 1024);
+    for (uint32_t i = 0; i < n; i++) owner[(uint32_t)k + i] = t;
+    npages++; t->used = frame;
+    static const uint32_t dummy[64]; glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, dummy);  /* para vitaGL; la GPU lee de la zona */
+    SceGxmTexture *g = vglGetGxmTexture(GL_TEXTURE_2D);
+    sceGxmTextureInitLinear(g, zone + (uint32_t)k * UNIT, SCE_GXM_TEXTURE_FORMAT_P8_ABGR, t->w, t->h, 0); sceGxmTextureSetPalette(g, zpal + k * 1024);
+    params(t);
+    vr_log("  pagina %08x %ux%u cargada en %u+%u+%u ms (en uso %d, hueco %d; CDRAM libre %u KiB)\n", (unsigned)t->page, (unsigned)t->w, (unsigned)t->h,
+           (unsigned)((tr - t0) / 1000), (unsigned)((t1 - tr) / 1000), (unsigned)((sceKernelGetProcessTimeWide() - t1) / 1000), npages, k, (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10));
 }
 
 /* --- estado --- */
@@ -229,6 +269,11 @@ static uint32_t topo = 4;
    framebuffer y destino de la GPU) en vez de pedir otra vez la memoria */
 static struct { unsigned id, fbo; uint32_t w, h; int linear, wrap; } spare[8]; static int nspare;
 
+static void spare_free(void) {
+    if (!nspare) return;
+    npad = 0;  /* las marcas ya no valen: su memoria va a otra cosa */
+    nspare--; glDeleteFramebuffers(1, &spare[nspare].fbo); glDeleteTextures(1, &spare[nspare].id);
+}
 void vr_gfx_tex_free(gtex *t) {
     if (!t) return;
     if (cur_rt == t) cur_rt = NULL;
@@ -267,7 +312,7 @@ static int target(gtex *t) {  /* 0 si no se puede dibujar ahi */
         }
     if (!t->fbo) {
         if (!t->id) {
-            if (!vram_fits(4 * (t->w + 8) * t->h + 65536)) { evict(1); static int m; if (m++ < 20) vr_log("  superficie %ux%u: no cabe\n", (unsigned)t->w, (unsigned)t->h); return 0; }
+            if (!vram_fits(4 * (t->w + 8) * t->h + 65536)) { spare_free(); static int m; if (m++ < 20) vr_log("  superficie %ux%u: no cabe\n", (unsigned)t->w, (unsigned)t->h); return 0; }
             glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->w, t->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); params(t);
             pad_mark(t, vglGetTexDataPointer(GL_TEXTURE_2D));
@@ -495,7 +540,7 @@ void vr_gfx_draw(const gdraw *d) {
     gdraw vis = *d; d = &vis;
     if (drop_invisible(&vis)) return;
     gtex *t = d->textured ? cur_tex[0] : NULL;
-    if (d->sh) for (int i = 1; i < 3; i++) if (cur_tex[i] && !cur_tex[i]->id && cur_tex[i]->page) page_load(cur_tex[i]);
+    if (d->sh) for (int i = 1; i < 3; i++) if (cur_tex[i]) { cur_tex[i]->used = frame; if (!cur_tex[i]->id && cur_tex[i]->page) page_load(cur_tex[i]); }
     if (t && !t->id && t->page) page_load(t);
     if (d->textured && (!t || !t->id)) { n_skip++; return; }
     if (!target(cur_rt)) { n_skip++; return; }
@@ -581,10 +626,7 @@ void vr_gfx_present(void) {
 #endif
     if (frame < 600) gsh_compile_all();
     if (frame % 120 == 0) pad_check();
-    if (frame % 8 == 0 && vglMemFree(VGL_MEM_VRAM) < VRAM_SPARE + (4u << 20) && !evict(30) && nspare) {  /* despues, una superficie guardada */
-        npad = 0;  /* las marcas ya no valen: su memoria va a otra cosa */
-        nspare--; glDeleteFramebuffers(1, &spare[nspare].fbo); glDeleteTextures(1, &spare[nspare].id);
-    }
+    if (frame % 8 == 0 && vglMemFree(VGL_MEM_VRAM) < VRAM_SPARE) spare_free();
     if (frame <= 3 || frame % 60 == 0) {
         uint64_t t = sceKernelGetProcessTimeWide();
         vr_log("fotograma %u a los %u ms (%u ms desde el aviso anterior): %u dibujos, %u saltados, error GL %x\n", (unsigned)frame,

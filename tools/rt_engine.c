@@ -263,6 +263,116 @@ FN(563f990) {
     g_esp = esp + 64; return (uint64_t)(uint32_t)r;
 }
 
+/* ---- busquedas de choques (place_meeting, instance_place, collision_line...) sin el arbol del motor.
+   GameMaker guarda las instancias en un arbol R y lo pone al dia antes de cada busqueda con todo lo que se ha movido;
+   ademas place_meeting mueve y devuelve a quien pregunta, que vuelve a quedar pendiente. Con la hierba de Sylvanos una sola
+   busqueda costaba 1,4 ms. Aqui se recorre la lista del objeto comparando cajas, y solo las que se tocan pasan a la
+   comprobacion del motor. Si nadie usa el arbol para un objeto, sus instancias ni se apuntan como pendientes.
+   Con varias instancias a la vez el orden es el de la lista, no el del arbol (en GameMaker es arbitrario). */
+extern uint64_t f_562d8d0(uint32_t, uint32_t, uint32_t), f_554fd20(uint32_t, uint32_t, uint32_t), f_5550030(uint32_t, uint32_t, uint32_t), f_5550f50(uint32_t, uint32_t, uint32_t);
+static inline int32_t rnd(float v) {  /* al entero mas cercano, .5 al par; fuera de rango, 0 (lrintf de la CRT) */
+    if (!(v > -2147483648.0f && v < 2147483648.0f)) return 0;
+#ifdef __vita__
+    float o; int32_t r; __asm__("vcvtr.s32.f32 %0, %1" : "=t"(o) : "t"(v)); memcpy(&r, &o, 4); return r;
+#else
+    return (int32_t)__builtin_lrintf(v);
+#endif
+}
+static inline uint32_t spr_of(uint32_t in) {  /* mask_index o, si no hay, sprite_index */
+    int32_t i = (int32_t)LD32(in + 0x128); if (i < 0) i = (int32_t)LD32(in + 0x80);
+    return i >= 0 && i < (int32_t)LD32(D(0x605b47cu)) ? LD32(LD32(D(0x605b484u)) + 4u * (uint32_t)i) : 0;
+}
+static inline uint32_t obj_find(uint32_t id) {
+    uint32_t m = LD32(D(0x605b474u)), e = LD32(LD32(m) + 8u * (LD32(m + 4) & id));
+    while (e && LD32(e + 8) != id) e = LD32(e + 4);
+    return e ? LD32(e + 12) : 0;
+}
+/* CInstance::Compute_BoundingBox(avisar al arbol): thiscall, ret 4 */
+FN(5550f50) {
+    uint32_t in = ecx, s = spr_of(in);
+    if (!s || LDF(in + 0x94) != 0) return orig_5550f50(esp, ecx, edx);
+    uint8_t old[16]; memcpy(old, P(in + 0xD4), 16);
+    int32_t l = (int32_t)LD32(s + 0x3C), t = (int32_t)LD32(s + 0x40), w = (int32_t)LD32(s + 0x44) - l + 1, h = (int32_t)LD32(s + 0x48) - t + 1, a, b;
+    float v = (float)(l - (int32_t)LD32(s + 0x58)) * LDF(in + 0x8C); v = v + LDF(in + 0xA0); a = rnd(v);
+    v = (float)w * LDF(in + 0x8C); v = v + (float)a; b = rnd(v);
+    ST32(in + 0xD4, (uint32_t)(a < b ? a : b)); ST32(in + 0xDC, (uint32_t)((a < b ? b : a) - 1));
+    v = (float)(t - (int32_t)LD32(s + 0x5C)) * LDF(in + 0x90); v = v + LDF(in + 0xA4); a = rnd(v);
+    v = (float)h * LDF(in + 0x90); v = v + (float)a; b = rnd(v);
+    ST32(in + 0xD8, (uint32_t)(a < b ? a : b)); ST32(in + 0xE0, (uint32_t)((a < b ? b : a) - 1));
+    uint32_t f = LD32(in + 0x74) & ~0x208u; if (LD8(s + 0x7D)) f |= 0x200; ST32(in + 0x74, f);
+    if (LD8(esp + 4)) {
+        uint32_t of = LD32(LD32(in + 0x68) + 0x50);
+        if ((of & 0x10) && ((of & 0x28) || (f & 0x20) || LD8(D(0x6280bc8u)))) { uint32_t sp = (esp - 64u) & ~15u; memcpy(P(sp + 16), old, 16); ST32(sp, in); ST32(sp + 4, sp + 16); call(f_562d8d0, sp, 0); }
+    }
+    g_esp = esp + 8; return 0;
+}
+static inline void bbox_ready(uint32_t sp, uint32_t in, uint32_t tell) { if (LD32(in + 0x74) & 8) { ST32(sp, tell); call(f_5550f50, sp, in); } }
+/* como se busca (objeto, &CObjectGM): -1 no hay, 1 por el arbol, 2 por la lista. Siempre por la lista. */
+FN(5644980) {
+    int32_t id = (int32_t)LD32(esp + 4); uint32_t o, r = 2; g_esp = esp + 4;
+    if (id < 100000 && id != -3) { o = obj_find((uint32_t)id); ST32(LD32(esp + 8), o); if (!o || !LD32(o + 0x4C)) r = 0xFFFFFFFFu; }
+    return r;
+}
+static void list_add(uint32_t sp, uint32_t l, uint32_t in) { uint32_t v = sp + 16; ST32(v, in); ST32(v + 4, 0); ST32(v + 8, 0); ST32(v + 12, 3); ST32(sp, v); call(f_556a3d0, sp, l); }
+/* primera instancia de obj que choca con self puesto en (x, y); con lista, todas a la lista y 0 */
+FN(56435c0) {
+    uint32_t self = LD32(esp + 4), l = LD32(esp + 20), sp = (esp - 96u) & ~15u, r = 0; int32_t id = (int32_t)LD32(esp + 16);
+    if (id < 0 || id >= 100000) return orig_56435c0(esp, ecx, edx);
+    uint32_t o = obj_find((uint32_t)id), n = o ? LD32(o + 0x44) : 0, in;
+    if (!n || !LD32(o + 0x4C)) { g_esp = esp + 4; return 0; }
+    uint32_t f0 = LD32(self + 0x74), x0 = LD32(self + 0xA0), y0 = LD32(self + 0xA4); uint8_t bb[16]; memcpy(bb, P(self + 0xD4), 16);
+    ST32(self + 0xA0, LD32(esp + 8)); ST32(self + 0xA4, LD32(esp + 12)); ST32(sp, 0); call(f_5550f50, sp, self);
+    int32_t L = (int32_t)LD32(self + 0xD4), T = (int32_t)LD32(self + 0xD8), R = (int32_t)LD32(self + 0xDC), B = (int32_t)LD32(self + 0xE0);
+    int sk = LD32(self + 0x70) != 0;
+    while (n && (in = LD32(n + 8))) {
+        n = LD32(n); if (n) __builtin_prefetch(P(n));
+        if (in == self || (LD32(in + 0x74) & 3)) continue;
+        bbox_ready(sp, in, 1);
+        if (!sk && !LD32(in + 0x70) && (L > (int32_t)LD32(in + 0xDC) || R < (int32_t)LD32(in + 0xD4) || T > (int32_t)LD32(in + 0xE0) || B < (int32_t)LD32(in + 0xD8))) continue;
+        ST32(sp, self); ST32(sp + 4, 1); ST32(sp + 8, 0);
+        if (!(call(f_554fd20, sp, in) & 0xFF)) continue;
+        if (!l) { r = in; break; }
+        list_add(sp, l, in);
+    }
+    ST32(self + 0xA0, x0); ST32(self + 0xA4, y0); memcpy(P(self + 0xD4), bb, 16); ST32(self + 0x74, f0);
+    g_esp = esp + 4; return r;
+}
+/* lo mismo con una linea: (self, x1, y1, x2, y2, obj, preciso, sin mi, lista) */
+FN(5642550) {
+    uint32_t self = LD32(esp + 4), l = LD32(esp + 36), sp = (esp - 96u) & ~15u; int32_t id = (int32_t)LD32(esp + 24); int nome = LD8(esp + 32);
+    if (id < 0 || id >= 100000) return orig_5642550(esp, ecx, edx);
+    uint32_t o = obj_find((uint32_t)id), n = o && LD32(o + 0x4C) ? LD32(o + 0x44) : 0, in;
+    float xa = LDF(esp + 8), ya = LDF(esp + 12), xb = LDF(esp + 16), yb = LDF(esp + 20), t;
+    if (xb < xa) { t = xa; xa = xb; xb = t; }
+    if (yb < ya) { t = ya; ya = yb; yb = t; }
+    while (n && (in = LD32(n + 8))) {
+        n = LD32(n); if (n) __builtin_prefetch(P(n));
+        if ((nome && in == self) || (LD32(in + 0x74) & 3)) continue;
+        if (!LD32(in + 0x70)) {
+            bbox_ready(sp, in, 1);
+            if (xa >= (float)((int32_t)LD32(in + 0xDC) + 1) || (float)(int32_t)LD32(in + 0xD4) > xb || ya >= (float)((int32_t)LD32(in + 0xE0) + 1) || (float)(int32_t)LD32(in + 0xD8) > yb) continue;
+        }
+        memcpy(P(sp), P(esp + 8), 16); ST32(sp + 16, LD32(esp + 28));
+        if (!(call(f_5550030, sp, in) & 0xFF)) continue;
+        if (!l) { g_esp = esp + 4; return in; }
+        list_add(sp, l, in);
+    }
+    g_esp = esp + 4; return 0;
+}
+
+/* CDS_Map::Find(clave): devuelve el nodo. Cadenas de nodos {.., siguiente, hash, valor} por cubo */
+extern uint64_t f_55709d0(uint32_t, uint32_t, uint32_t);
+FN(5570390) {
+    uint32_t key = LD32(esp + 4), sp = (esp - 64u) & ~15u; ST32(sp, key);
+    uint32_t h = call(f_55709d0, sp, 0), t = LD32(ecx), n = LD32(LD32(t) + 8u * (LD32(t + 4) & h)), r = 0;
+    for (; n; n = LD32(n + 4)) {
+        if (LD32(n + 8) != h) continue;
+        ST32(sp, LD32(n + 12)); ST32(sp + 4, key); memcpy(P(sp + 8), P(D(0x5fc38d8u)), 8); ST32(sp + 16, 0);
+        if (!(uint32_t)rtn_5577260(sp, 0, 0)) { r = LD32(n + 12); break; }
+    }
+    g_esp = esp + 8; return r;
+}
+
 #ifdef __vita__
 /* MemoryManager::Alloc(n, archivo, linea, a cero): hasta 512 bytes salen de siete listas de bloques iguales
    {.., .., primero, usados, libres} cada 0x14 bytes. Sin bloques libres, la original reserva mas. */

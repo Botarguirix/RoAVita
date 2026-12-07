@@ -41,6 +41,16 @@ int vr_opt_pad(uint32_t b) {
 void vr_opt_drawn(void) { draws++; }
 void vr_opt_rates(unsigned *s, unsigned *d) { *s = f_steps; *d = f_draws; }
 
+/* banco de pruebas (existe ux0:data/rivals/banco.txt): la semilla del azar es fija hasta que aparecen los luchadores y
+   despues cambia en cada paso siempre igual, para que la demostracion repita combate y se puedan comparar versiones */
+static int bench; extern uint64_t f_5604d80(uint32_t, uint32_t, uint32_t);
+static void bench_step(uint32_t esp) {
+    static uint32_t n; uint32_t sp = (esp - 64u) & ~15u, m = LD32(D(0x605b474u)), e = m ? LD32(LD32(m) + 8u * (LD32(m + 4) & 3u)) : 0;
+    while (e && LD32(e + 8) != 3) e = LD32(e + 4);  /* objeto 3: oPlayer; +0x4c: cuantos hay */
+    if (!e || !LD32(LD32(e + 12) + 0x4C)) n = 0; else if (!n++) vr_log("banco: empieza el combate\n");
+    if (n % 600 == 599) { uint32_t in = LD32(LD32(LD32(e + 12) + 0x44) + 8); vr_log("banco: paso %u, primer luchador en %d, %d\n", (unsigned)n, (int)LDF(in + 0xA0), (int)LDF(in + 0xA4)); }
+    ST32(sp, 20261207u + n * 7919u); f_5604d80(sp - 4, 0, 0);
+}
 /* una vez por paso, antes de la logica (0x560d1f0 solo se llama desde el bucle principal) */
 extern uint64_t orig_560d1f0(uint32_t, uint32_t, uint32_t);
 uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
@@ -54,6 +64,7 @@ uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
     skipped = skip ? skipped + 1 : 0;
     /* GameMaker espera hasta 1/60 s desde 0x60719e8 (inicio del paso): se le resta el retraso para que lo recupere */
     if (debt) { uint64_t s = LD64(D(0x60719e8u)); if (s > (uint64_t)debt) ST64(D(0x60719e8u), s - (uint64_t)debt); }
+    if (bench) bench_step(esp);
     return orig_560d1f0(esp, ecx, edx);
 }
 
@@ -73,16 +84,9 @@ FX(3d323b0)  /* draw_smoke_fgs_Draw_0 */
 FX(3cc65f0)  /* draw_clouds_fg_Draw_0 */
 FX(3cc6ee0)  /* draw_clouds_fg2_Draw_0 */
 FX(38aa1e0)  /* wind_obj_Draw_0 */
-/* banco de pruebas (existe ux0:data/rivals/banco.txt): randomize() pone siempre la misma semilla, para que la
-   demostracion repita combate y se puedan comparar versiones */
-extern uint64_t f_5604d80(uint32_t, uint32_t, uint32_t);
-static uint64_t bench_randomize(uint32_t esp, uint32_t ecx, uint32_t edx) {
-    uint32_t r = LD32(esp + 4), sp = esp - 16; ST32(sp, 20261207u); f_5604d80(sp - 4, ecx, edx);
-    ST32(r + 8, 0); ST32(r + 12, 0); STD(r, 20261207.0); g_esp = esp + 4; return 0;
-}
 void vr_opt_init(void) {
     load();
-    { FILE *f = fopen("ux0:data/rivals/banco.txt", "r"); if (f) { fclose(f); dispatch_override(0x5589ee0u, bench_randomize); opt.skip = opt.fx = 0; vr_log("banco de pruebas: semilla fija\n"); } }
+    { FILE *f = fopen("ux0:data/rivals/banco.txt", "r"); if (f) { fclose(f); bench = 1; opt.skip = opt.fx = 0; vr_log("banco de pruebas: semilla fija\n"); } }
     text();
     dispatch_override(0x46c8250u, fx_46c8250);
     dispatch_override(0x46d0780u, fx_46d0780);
