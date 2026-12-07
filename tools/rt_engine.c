@@ -404,6 +404,40 @@ FN(554a320) {
     g_esp = esp + 4; return n;
 }
 
+/* ---- scripts de GML recortados: f(self, other, res, argc, args) */
+static inline void res_clear(uint32_t esp, uint32_t res) { if (rv_heavy(res)) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, res); rtn_401680_slow(sp, 0, 0); } ST32(res, 0); ST32(res + 4, 0); ST32(res + 8, 0); ST32(res + 12, 0); }
+/* ds_list_create_track / ds_list_destroy_track: rastreador de depuracion que el juego dejo puesto; por cada lista guardaba la
+   pila de llamadas entera en un mapa que solo lee ds_tracking_dump. Aqui, la lista y nada mas. */
+FN(408ed0) { uint32_t res = LD32(esp + 12), sp = (esp - 64u) & ~15u; res_clear(esp, res); builtin(sp, D(0x5fb394cu), res, LD32(esp + 4), LD32(esp + 8), 0, sp + 32); g_esp = esp + 4; return res; }
+FN(4097b0) {
+    uint32_t res = LD32(esp + 12), sp = (esp - 96u) & ~15u, v = sp + 32; int32_t h;
+    if ((int32_t)LD32(esp + 16) < 1 || !num_int(LD32(LD32(esp + 20)), &h)) return orig_4097b0(esp, ecx, edx);
+    res_clear(esp, res); set_real(v, h); builtin(sp, D(0x5fb3974u), v + 16, LD32(esp + 4), LD32(esp + 8), 1, v); g_esp = esp + 4; return res;
+}
+/* gamepad_is_connected_ext(n): se recuerda 4 pasos; player_assign_free_gamepad (buscar mandos sin dueno): 1 de cada 4 pasos */
+FN(cfca80) {
+    static struct { uint32_t t; uint8_t v[16]; } c[16]; int32_t n; uint32_t t = LD32(D(0x60667a8u)) / 4 + 1, res = LD32(esp + 12);
+    if ((int32_t)LD32(esp + 16) < 1 || !num_int(LD32(LD32(esp + 20)), &n) || n < 0 || n > 15) return orig_cfca80(esp, ecx, edx);
+    if (c[n].t == t && !rv_heavy(res)) { memcpy(P(res), c[n].v, 16); g_esp = esp + 4; return res; }
+    uint64_t r = orig_cfca80(esp, ecx, edx); c[n].t = rv_heavy(res) ? 0 : t; memcpy(c[n].v, P(res), 16); return r;
+}
+#ifdef __vita__
+/* En cada paso mira todos los mandos y, si se toca uno sin dueno, anade un jugador. La Vita solo tiene el 0: cuando ya es de
+   alguien (gamepad_in_use) no hay nada que buscar, y se repite lo que contesto la ultima vez que paso eso. */
+extern uint64_t f_cfc660(uint32_t, uint32_t, uint32_t);
+FN(d75710) {
+    static uint8_t last[16]; static int known; uint32_t res = LD32(esp + 12), sp = (esp - 128u) & ~15u, v = sp + 32; int used;
+    set_real(v, 0); ST32(v + 16, 0); ST32(v + 20, 0); ST32(v + 24, 0); ST32(v + 28, 5); ST32(v + 32, v);
+    ST32(sp, LD32(esp + 4)); ST32(sp + 4, LD32(esp + 8)); ST32(sp + 8, v + 16); ST32(sp + 12, 1); ST32(sp + 16, v + 32); call(f_cfc660, sp, 0);
+    used = (RV_KIND(v + 16) == K_REAL || RV_KIND(v + 16) == K_BOOL) && LDD(v + 16) > 0.5;
+    if (used && known && !rv_heavy(res)) { memcpy(P(res), last, 16); g_esp = esp + 4; return res; }
+    uint64_t r = orig_d75710(esp, ecx, edx); known = used && !rv_heavy(res); memcpy(last, P(res), 16);
+    static int lg; if (known && lg++ < 3) { extern void vr_log(const char *, ...); vr_log("mando 0 con dueno: ya no se buscan mas (respuesta tipo %u, %d)\n", (unsigned)RV_KIND(res), (int)LDD(res)); }
+    return r;
+}
+FN(3122870) { uint32_t res = LD32(esp + 12); res_clear(esp, res); g_esp = esp + 4; return res; }  /* trace(): mensajes de consola */
+#endif
+
 #ifdef __vita__
 /* MemoryManager::Alloc(n, archivo, linea, a cero): hasta 512 bytes salen de siete listas de bloques iguales
    {.., .., primero, usados, libres} cada 0x14 bytes. Sin bloques libres, la original reserva mas. */

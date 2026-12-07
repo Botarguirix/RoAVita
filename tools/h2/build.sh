@@ -29,7 +29,7 @@ gcc $H -w -c $W/h2_imports.c -o $W/h2_imports.o && gcc $H -w -c $W/h2_entries.c 
 for o in $O/*.o; do [ -e "$W/c/$(basename "$o" .o).c" ] || rm -f "$o"; done
 ls $W/c/*.c | sed "s#^$W/c/#$O/#; s#\.c\$#.o#" > $W/objs.txt
 t0=$(date +%s)
-bash tools/engine_over.sh objcopy _ $W/c $W/objs.txt $W/over "559c640 559c800" || exit 1
+bash tools/engine_over.sh objcopy _ $W/c $W/objs.txt $W/over "559c640 559c800 d75710 3122870" || exit 1
 gcc -o $W/rivals_h2.exe -Wl,-Map=$W/rivals_h2.map -Wl,--large-address-aware $W/h2.o $W/h2_present.o $W/pool.o $W/h2_d3dlog.o $W/h2_asm.o $W/imgload.o $W/rt_native.o $W/rt_text.o $W/rt_engine.o \
     $W/dispatch.o $W/h2_imports.o $W/h2_entries.o @$W/objs.txt -ld3d11 -ldxguid -lwinmm 2>&1 | head -30
 echo "== enlace $(( $(date +%s) - t0 )) s: $(ls -la $W/rivals_h2.exe 2>/dev/null | awk '{print $5}') bytes" | tee -a "$LOG"

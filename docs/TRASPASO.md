@@ -26,6 +26,7 @@ Objetivo del usuario: **60 fps con 4 jugadores**, y modos con más de 10 persona
 
 ## Siguiente
 0. **Comprobado el 07-12 (15:30):** `with (objeto)` y la comparación de textos en nativo (0 diferencias en 1,36 millones y 10 millones de llamadas) **no se notan en la Vita**: Práctica sigue con 8,1 ms de lógica. En un combate hay solo unas 20 000 llamadas a funciones por fotograma (`work/cuenta.sh`), así que quitar llamadas sueltas ya no rinde. Sospecha, sin demostrar: fallos de caché al recorrer mucho código distinto. Toca quitar trabajo entero (scripts que no hacen falta) o probar esa sospecha.
+0b. **Hecho el 07-12 (16:00), scripts recortados en `rt_engine.c`:** rastreador de depuración de listas, mensajes `trace()` y búsqueda de mandos sin dueño (el juego añade un jugador al tocar cualquier mando libre; la Vita solo tiene el 0, así que no se busca si ya está en uso. Con varios mandos, en una PS TV, habría que quitarlo). Práctica: lógica de 8,1 a 7,7 ms, y de 14,7 a 13,5 en el tramo más cargado.
 1. Mirar qué funciones del motor siguen arriba en un combate. Candidatas sin versión nativa: `f_554b070`, `f_554bc00` y `f_554be80` (leer y escribir `x`, `y`, `image_index`...), `f_554bc80`, `f_55442e0` y `f_55522e0`.
 2. Menús: `draw` gasta 22–30 ms por dibujo.
 3. 1 contra 1 con rival y modos de más de 10 personajes, sin medir. La RAM va justa: en un combate de 4 se usa toda, también la contigua.
