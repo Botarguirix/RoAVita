@@ -2,6 +2,7 @@
 # Copia privada de vitaGL para el port (WSL): superficies sin memoria de profundidad (DEPTH_STENCIL_HACK: el juego
 # es 2D y cada superficie gastaba el doble), y sin pantalla de inicio. Con HAVE_CUSTOM_HEAP, las etiquetas del
 # gestor van en RAM y no entre las imagenes (algo las pisaba al empezar una partida de Practica).
+# HAVE_SHADER_CACHE: los shaders compilados se guardan en ux0:data/rivals/shaders.
 # La libreria comun de vitasdk no se toca. Uso: bash tools/vita_run/vitagl.sh [fuente=~/vitadeps/vitaGL]
 set -eu
 SRC=${1:-$HOME/vitadeps/vitaGL}; D=$HOME/rv/vitaGL; export VITASDK=${VITASDK:-$HOME/vitasdk}; export PATH="$VITASDK/bin:$PATH"
@@ -10,5 +11,5 @@ mkdir -p "$D"; tar -C "$SRC" --exclude=.git -cf - . | tar -C "$D" -xf -; cd "$D"
 n=$(grep -n 'texture_data = gpu_alloc_mapped_for_gpu(tex_size);' source/utils/gpu_utils.c | head -1 | cut -d: -f1)  # la primera: gpu_alloc_texture
 sed -i "${n}s/(tex_size)/(tex_size + (data ? 0 : aligned_w * 32 * bpp))/" source/utils/gpu_utils.c
 grep -q "aligned_w \* 32 \* bpp" source/utils/gpu_utils.c || { echo "error: no se pudo aplicar el margen de las superficies"; exit 1; }
-make -j3 DEPTH_STENCIL_HACK=1 NO_SPLASHSCREEN=1 HAVE_CUSTOM_HEAP=1 > make.log 2>&1 || { tail -5 make.log; exit 1; }
+make -j3 DEPTH_STENCIL_HACK=1 NO_SPLASHSCREEN=1 HAVE_CUSTOM_HEAP=1 HAVE_SHADER_CACHE=1 > make.log 2>&1 || { tail -5 make.log; exit 1; }
 ls -la libvitaGL.a

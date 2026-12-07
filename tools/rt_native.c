@@ -32,7 +32,8 @@ uint64_t rtn_401680_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
         ST32(rv, 0);
         return (uint64_t)edx << 32;
     }
-    if (k == K_ARRAY || k == K_PTR) RTN_FALLBACK(rt_401680);
+    if (k == K_ARRAY) { extern void rt_array_release(uint32_t, uint32_t); rt_array_release(esp, rv); return (uint64_t)edx << 32; }
+    if (k == K_PTR) RTN_FALLBACK(rt_401680);
     return (uint64_t)edx << 32;
 }
 
@@ -406,30 +407,41 @@ uint64_t rtn_ce5390(uint32_t esp, uint32_t ecx, uint32_t edx) {
    sprite choca, pasa TODOS sus fotogramas a 1 byte por pixel y los guarda para siempre (18 MB por combate y un
    tiron cada vez). Aqui solo el fotograma pedido, y por encima de MASK_MAX se sueltan los menos usados.
    CSprite: +4 fotogramas con silueta, +8 tabla {bytes, puntero}, +0x24 datos a 1 bit, +0x50/+0x54 ancho y alto,
-   +0x6c siluetas en los datos, +0x7f ya preparadas (se queda a 0), +0x83 una por fotograma. */
+   +0x6c siluetas en los datos, +0x7f hay siluetas, +0x83 una por fotograma.
+   OJO: con +0x7f a 0 el motor da el sprite por macizo (choca el rectangulo entero): hay que ponerlo a 1, y saber
+   aparte que tablas son nuestras y pueden tener fotogramas sin preparar (own[]). */
 #define MASK_MAX (10u << 20)
 uint64_t f_559cbe0(uint32_t, uint32_t, uint32_t), f_559c800(uint32_t, uint32_t, uint32_t);
-static struct { uint32_t spr, arr, i, p, n, used; } mk[2048]; static uint32_t nmk, mk_bytes, mk_clock;
+static struct { uint32_t spr, arr, i, p, n, used, src; } mk[2048]; static struct { uint32_t spr, arr, src; } own[8192];
+#define MK_TAG(q, n) ((q) + (((n) + 3u) & ~3u))  /* tras la silueta, su puesto en mk[] */
+static int mk_ours(uint32_t k) { return LD32(mk[k].spr + 8) == mk[k].arr && LD32(mk[k].spr + 0x24) == mk[k].src && LD32(mk[k].arr + 8u * mk[k].i + 4) == mk[k].p; }
+static uint32_t nmk, mk_bytes, mk_clock;
 static void mask_drop(uint32_t sp, uint32_t k) {
     uint32_t e = mk[k].arr + 8u * mk[k].i;
-    if (LD32(mk[k].spr + 8) == mk[k].arr && LD32(e + 4) == mk[k].p) {  /* sigue siendo suya */
+    if (mk_ours(k)) {  /* sigue siendo suya */
         ST32(sp, mk[k].p); f_559c800(sp - 4, 0, 0); ST32(e, 0); ST32(e + 4, 0);
     }
     mk_bytes -= mk[k].n; mk[k] = mk[--nmk];
+    if (k < nmk && mk_ours(k)) ST32(MK_TAG(mk[k].p, mk[k].n), k);
 }
 uint64_t rtn_5641bc0(uint32_t esp, uint32_t ecx, uint32_t edx) {
     uint32_t s = ecx, cnt = LD32(s + 0x6c), src = LD32(s + 0x24), sp = esp - 64, save = g_esp; (void)edx;
-    if (LD8(s + 0x7f) == 1 || !cnt || !src) return 0;
+    if (!cnt || !src) return 0;
+    uint32_t o = (s >> 4) * 2654435761u >> 19, t0 = LD32(s + 8);
+    if (LD8(s + 0x7f) == 1) { if (own[o].spr != s || own[o].arr != t0 || own[o].src != src) return 0; }
+    else if (own[o].spr && own[o].spr != s) {  /* puesto ocupado por otro sprite (muy raro): la original, con todos los fotogramas */
+        uint64_t f_5641bc0(uint32_t, uint32_t, uint32_t); f_5641bc0(esp - 4, ecx, edx); g_esp = save; return 0;
+    }
     uint32_t w = LD32(s + 0x50), h = LD32(s + 0x54), n = w * h, row = (w + 7) >> 3, a = LD32(s + 8);
-    if (!a || LD32(s + 4) != cnt) {
+    if (LD8(s + 0x7f) != 1) {
         ST32(s + 8, 0); ST32(sp, s + 8); ST32(sp + 4, cnt * 8); ST32(sp + 8, D(0x5aab994u)); ST32(sp + 12, 0x241);
         f_559cbe0(sp - 4, 0, 0); a = LD32(s + 8); memset(P(a), 0, cnt * 8);
-        ST32(s + 4, cnt); ST8(s + 0x83, cnt == LD32(s + 0x4c));
+        ST32(s + 4, cnt); ST8(s + 0x83, cnt == LD32(s + 0x4c)); ST8(s + 0x7f, 1); own[o].spr = s; own[o].arr = a; own[o].src = src;
     }
     int32_t i = (int32_t)LD32(esp) % (int32_t)cnt; if (i < 0) i += (int32_t)cnt;
     uint32_t e = a + 8u * (uint32_t)i, p = LD32(e + 4); mk_clock++;
     if (p) {
-        for (uint32_t k = 0; k < nmk; k++) if (mk[k].p == p) { mk[k].used = mk_clock; break; }
+        uint32_t k = LD32(MK_TAG(p, n)); if (k < nmk && mk[k].p == p) mk[k].used = mk_clock;
         g_esp = save; return 0;
     }
     while (nmk && (mk_bytes + n > MASK_MAX || nmk >= 2048)) {
@@ -437,10 +449,10 @@ uint64_t rtn_5641bc0(uint32_t esp, uint32_t ecx, uint32_t edx) {
         if (mk[k].used + 4 >= mk_clock) break;  /* la pareja que se esta comparando */
         mask_drop(sp, k);
     }
-    ST32(sp, e + 4); ST32(sp + 4, n); ST32(sp + 8, D(0x5aab994u)); ST32(sp + 12, 0x247); f_559cbe0(sp - 4, 0, 0);
+    ST32(sp, e + 4); ST32(sp + 4, MK_TAG(0u, n) + 4); ST32(sp + 8, D(0x5aab994u)); ST32(sp + 12, 0x247); f_559cbe0(sp - 4, 0, 0);
     p = LD32(e + 4); ST32(e, n);
-    const uint8_t *q = P(src + (uint32_t)i * row * h); uint8_t *o = P(p);
-    for (uint32_t y = 0; y < h; y++, q += row) for (uint32_t x = 0; x < w; x++) *o++ = (q[x >> 3] >> (7 - (x & 7))) & 1;
-    if (nmk < 2048) { mk[nmk].spr = s; mk[nmk].arr = a; mk[nmk].i = (uint32_t)i; mk[nmk].p = p; mk[nmk].n = n; mk[nmk++].used = mk_clock; mk_bytes += n; }
+    ST32(MK_TAG(p, n), nmk); const uint8_t *q = P(src + (uint32_t)i * row * h); uint8_t *d = P(p);
+    for (uint32_t y = 0; y < h; y++, q += row) for (uint32_t x = 0; x < w; x++) *d++ = (q[x >> 3] >> (7 - (x & 7))) & 1;
+    if (nmk < 2048) { mk[nmk].spr = s; mk[nmk].arr = a; mk[nmk].i = (uint32_t)i; mk[nmk].p = p; mk[nmk].n = n; mk[nmk].src = src; mk[nmk++].used = mk_clock; mk_bytes += n; }
     g_esp = save; return 0;
 }

@@ -18,6 +18,7 @@ static const char *const W[] = {"juego", "dibujo", "pantalla", "registro", "Dire
 #define N 4096u
 #define SEEN 0x80000000u
 static struct { uint32_t name, line, n; } tab[N];
+static struct { uint32_t name, n, seen; } inc[1024];  /* por script, con todo lo que llama */
 static volatile uint32_t count[5], total, hold, kind[3];  /* kind: logica, dibujo, motor */
 
 static int ok_ptr(uint32_t p) { return p >= 0x81000000u && p < 0xA0000000u; }
@@ -33,7 +34,13 @@ static int sampler(SceSize a, void *b) {
         uint32_t p = LD32(D(0x604a560u)), nm = 0, ln = 0;
         if (ok_ptr(p)) { nm = LD32(p + 4); ln = LD32(p + 8) & ~SEEN; }
         {   /* evento que empezo todo: si es de dibujo o de logica */
-            uint32_t r = p, g = 0; while (ok_ptr(p) && g++ < 60 && ok_ptr(LD32(r))) r = LD32(r);
+            uint32_t r = p, g = 0;
+            while (ok_ptr(r) && g++ < 60) {
+                uint32_t m = LD32(r + 4), x = LD32(r);
+                if (ok_ptr(m)) for (uint32_t i = 0, h = m * 2654435761u >> 22; i < 16; i++) { uint32_t k = (h + i) % 1024u; if (!inc[k].n) inc[k].name = m; if (inc[k].name == m) { if (inc[k].seen != total) { inc[k].seen = total; inc[k].n++; } break; } }
+                if (!ok_ptr(x)) break;
+                r = x;
+            }
             uint32_t rn = ok_ptr(p) ? LD32(r + 4) : 0; kind[!ok_ptr(rn) ? 2 : strstr(P(rn), "_Draw_") ? 1 : 0]++;
         }
         uint32_t h = (nm * 31u + ln * 2654435761u) >> 7;
@@ -49,13 +56,27 @@ static void clocks(void) {
     vr_log("relojes: CPU %d, bus %d, GPU %d, xbar %d MHz\n", scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(),
            scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency());
 }
+/* Cuanto cuesta saltar por la memoria: una lectura por pagina en n paginas seguidas del codigo. Con mas de 128
+   paginas de 4 KiB el TLB no da abasto; si el sistema usa paginas mayores, no se nota.
+   (Los contadores del procesador, SCE_SYSMODULE_PERF, no estan en una consola normal: 805a1000.) */
+static void tlb_test(void) {
+    static const int PG[] = {16, 64, 128, 256, 512, 1000}; extern uint64_t f_56288b0(uint32_t, uint32_t, uint32_t);
+    uint32_t base = ((uint32_t)(uintptr_t)&f_56288b0 - 0x1000000u) & ~4095u, x = 0;
+    vr_log("una lectura por pagina, ns:");
+    for (int st = 0; st < 2; st++) for (int k = 0; k < 6; k++) {
+        int n = PG[k], rep = 200000 / n; uint64_t t0 = 0;
+        for (int r = -2; r < rep; r++) { if (!r) t0 = sceKernelGetProcessTimeWide(); for (int i = 0; i < n; i++) x += *(volatile uint32_t *)(base + (uint32_t)i * (st ? 32u : 4096u + 32u)); }
+        vr_log(" %s%d: %d", k ? "" : st ? "| seguidas " : "", n, (int)((sceKernelGetProcessTimeWide() - t0) * 1000 / (uint64_t)(rep * n)));
+    }
+    vr_log(" (%u)\n", (unsigned)(x & 1));
+}
 void vr_prof_init(void) {
     clocks();
     if (scePowerGetArmClockFrequency() < 444) scePowerSetArmClockFrequency(444);
     if (scePowerGetBusClockFrequency() < 222) scePowerSetBusClockFrequency(222);
     if (scePowerGetGpuClockFrequency() < 222) scePowerSetGpuClockFrequency(222);
     if (scePowerGetGpuXbarClockFrequency() < 166) scePowerSetGpuXbarClockFrequency(166);
-    clocks();
+    clocks(); tlb_test();
     SceUID t = sceKernelCreateThread("medidor", sampler, 0x10000100 - 32, 0x4000, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL);
     if (t >= 0) sceKernelStartThread(t, 0, NULL); else vr_log("medidor: sin hilo (%08x)\n", (unsigned)t);
 }
@@ -92,6 +113,12 @@ void vr_prof_dump(uint32_t frames) {
                (int)tab[best].line, ms * sum / t);
         tab[best].line |= SEEN;
     }
+    for (int j = 0; j < 90; j++) {
+        uint32_t k = 0; for (uint32_t i = 1; i < 1024; i++) if (inc[i].n > inc[k].n) k = i;
+        if (ms * inc[k].n / t < 0.15) break;
+        vr_log("  con todo: %5.2f ms %s\n", ms * inc[k].n / t, (const char *)P(inc[k].name)); inc[k].n = 0;
+    }
+    memset(inc, 0, sizeof inc);
 #ifdef GFX_EXP
     { extern int vr_exp; extern const char *vr_exp_name(void); vr_log("  experimento hasta aqui: %s\n", vr_exp_name()); if (now > 215000000u) vr_exp++; }
 #endif

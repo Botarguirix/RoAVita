@@ -80,6 +80,189 @@ FN(5780ea8) {
 FN(56062c0) { (void)ecx; g_esp = esp + 4; return (uint64_t)edx << 32; }
 FN(5606040) { (void)ecx; g_esp = esp + 4; return (uint64_t)edx << 32; }
 
+/* ---- arrays y listas: cada paso del juego crea, rellena y tira cientos de arrays de 4 numeros ---- */
+static uint32_t call(uint64_t (*f)(uint32_t, uint32_t, uint32_t), uint32_t sp, uint32_t ecx) { return (uint32_t)f(sp - 4, ecx, 0); }
+extern uint64_t f_559c640(uint32_t, uint32_t, uint32_t), f_559c800(uint32_t, uint32_t, uint32_t), f_556a3d0(uint32_t, uint32_t, uint32_t),
+    f_554a320(uint32_t, uint32_t, uint32_t), f_554a660(uint32_t, uint32_t, uint32_t), f_554a250(uint32_t, uint32_t, uint32_t);
+static uint32_t yalloc(uint32_t esp, uint32_t n) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, n); ST32(sp + 4, D(0x5a33a94u)); ST32(sp + 8, 0x244); ST32(sp + 12, 1); return call(f_559c640, sp, 0); }
+static void yfree(uint32_t esp, uint32_t p) { if (p) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, p); call(f_559c800, sp, 0); } }
+/* array {usos, filas, duena, ?, numero de filas}, fila {n, datos}: uno de una fila con esos n valores sin memoria propia */
+static void array_new(uint32_t esp, uint32_t res, uint32_t owner, uint32_t n, const uint32_t *src) {
+    uint32_t h = yalloc(esp, 0x14), rows = yalloc(esp, 8), d = yalloc(esp, 16u * n);
+    ST32(h, 1); ST32(h + 4, rows); ST32(h + 8, owner); ST32(h + 12, 0); ST32(h + 16, 1); ST32(rows, n); ST32(rows + 4, d);
+    for (uint32_t i = 0; i < n; i++) memcpy(P(d + 16u * i), P(src[i]), 16);
+    ST32(res + 8, 0); ST32(res + 12, 2); ST32(res, h);
+}
+/* soltar el array de una variable (la parte de array de YYFree) */
+void rt_array_release(uint32_t esp, uint32_t rv) {
+    uint32_t a = LD32(rv); if (!a) return;
+    ST32(a, LD32(a) - 1); if (LD32(a + 8) == rv) ST32(a + 8, 0);
+    if ((int32_t)LD32(a) > 0) return;
+    uint32_t rows = LD32(a + 4), n = LD32(a + 16);
+    for (uint32_t i = 0; (int32_t)i < (int32_t)n; i++) {
+        uint32_t d = LD32(rows + 8 * i + 4), e = d + 16u * LD32(rows + 8 * i);
+        for (uint32_t q = d; q < e; q += 16) if (rv_heavy(q)) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, q); rtn_401680_slow(sp, 0, 0); ST32(q + 8, 0); ST32(q + 12, 5); ST32(q, 0); }
+        ST32(rows + 8 * i + 4, 0); yfree(esp, d);
+    }
+    ST32(a + 4, 0); yfree(esp, rows); yfree(esp, a); ST32(rv, 0);
+}
+/* @@NewGMLArray@@(res, self, other, argc, args) */
+FN(55de5b0) {
+    uint32_t res = LD32(esp + 4), n = LD32(esp + 16), a = LD32(esp + 20), src[16];
+    if (n - 1 >= 16) return orig_55de5b0(esp, ecx, edx);
+    for (uint32_t i = 0; i < n; i++) { src[i] = a + 16 * i; if (rv_heavy(src[i])) return orig_55de5b0(esp, ecx, edx); }
+    array_new(esp, res, res, n, src); g_esp = esp + 4; return 0;
+}
+/* array[i] = valor (array, valor, indice), sin crecer y sin memoria propia en ninguno de los dos */
+FN(55580c0) {
+    uint32_t a = LD32(LD32(esp + 4)), v = LD32(esp + 8), i = LD32(esp + 12);
+    if (i < 32000u && (int32_t)LD32(a + 16) > 0 && !rv_heavy(v)) {
+        uint32_t r = LD32(a + 4);
+        if (i < LD32(r)) { uint32_t q = LD32(r + 4) + 16 * i, k = RV_KIND(v); if (!rv_heavy(q) && (k == K_REAL || k == K_BOOL || k == K_INT64)) { memcpy(P(q), P(v), 16); g_esp = esp + 4; return 0; } }
+    }
+    return orig_55580c0(esp, ecx, edx);
+}
+/* CDS_List {tabla, n, sitio, datos}::Clear(), si solo guarda numeros */
+FN(556ca90) {
+    uint32_t n = LD32(ecx + 4), d = LD32(ecx + 12);
+    if ((int32_t)n > 0) {
+        if (n > 64) return orig_556ca90(esp, ecx, edx);
+        for (uint32_t i = 0; i < n; i++) if (rv_heavy(d + 16 * i) || (LD32(d + 16 * i + 12) & 0xC0000000u)) return orig_556ca90(esp, ecx, edx);
+        for (uint32_t i = 0; i < n; i++) { ST32(d + 16 * i + 8, 0); ST32(d + 16 * i + 12, 5); ST32(d + 16 * i, 0); }
+    }
+    ST32(ecx + 4, 0); g_esp = esp + 4; return 0;
+}
+static inline int num_int(uint32_t rv, int32_t *o) { uint32_t k = RV_KIND(rv); if (k != K_REAL && k != K_BOOL) return 0; double v = LDD(rv); if (!(v >= 0 && v < 1e9)) return 0; *o = (int32_t)v; return *o == v; }
+static inline uint32_t ds_list(int32_t h) { return h >= 0 && h < (int32_t)LD32(D(0x6051c24u)) ? LD32(LD32(D(0x6051c20u)) + 4u * (uint32_t)h) : 0; }
+static void set_real(uint32_t rv, double v) { ST32(rv + 8, 0); ST32(rv + 12, 0); STD(rv, v); }
+
+/* instance_loop(a): a = [instancia, i, n, lista]; pasa a la siguiente y dice si la hay */
+FN(34c9760) {
+    uint32_t res = LD32(esp + 12), av = LD32(esp + 20); int32_t i, n, h;
+    if ((int32_t)LD32(esp + 16) < 1) return orig_34c9760(esp, ecx, edx);
+    uint32_t rv = LD32(av), a;
+    if (RV_KIND(rv) != K_ARRAY || !(a = LD32(rv)) || (int32_t)LD32(a + 16) < 1 || rv_heavy(res)) return orig_34c9760(esp, ecx, edx);
+    uint32_t row = LD32(a + 4), d = LD32(row + 4);
+    if (LD32(row) < 4 || rv_heavy(d) || !num_int(d + 16, &i) || !num_int(d + 32, &n) || !num_int(d + 48, &h)) return orig_34c9760(esp, ecx, edx);
+    if (i >= n) { set_real(d, -4.0); set_real(res, 0.0); g_esp = esp + 4; return res; }
+    uint32_t l = ds_list(h); if (!l || i >= (int32_t)LD32(l + 4)) return orig_34c9760(esp, ecx, edx);
+    uint32_t e = LD32(l + 12) + 16u * (uint32_t)i; if (RV_KIND(e) != K_INT64) return orig_34c9760(esp, ecx, edx);
+    set_real(d + 16, i + 1.0);
+    ST32(d, LD32(e)); ST32(d + 4, 0); ST32(d + 8, 0); ST32(d + 12, K_INT64);
+    set_real(res, 1.0); g_esp = esp + 4; return res;
+}
+
+/* __with_sync(objeto): lista de sus instancias ordenada por (numero de sincronia << 32 | id), sacada de una cola de listas
+   reutilizables. Devuelve [-4, 0, n, lista] para instance_loop. */
+static void builtin(uint32_t sp, uint32_t id, uint32_t res, uint32_t self, uint32_t other, uint32_t argc, uint32_t args) {
+    uint32_t ent = LD32(D(0x6063b90u)) + LD32(id) * 0x4Cu, prev = LD32(D(0x604ba5cu)); ST32(D(0x604ba5cu), ent);
+    ST32(sp, res); ST32(sp + 4, self); ST32(sp + 8, other); ST32(sp + 12, argc); ST32(sp + 16, args); dispatch(LD32(ent + 0x40))(sp - 4, ent, 0);
+    ST32(D(0x604ba5cu), prev);
+}
+static uint32_t yyvar(uint32_t esp, uint32_t in, uint32_t i) {  /* variable i de una instancia, o de global */
+    uint32_t v = LD32(in + 4), sp = (esp - 48u) & ~15u; if (v) return v + 16u * i;
+    ST32(sp, i); return (uint32_t)dispatch(LD32(LD32(in) + 4))(sp - 4, in, 0);
+}
+FN(34c7280) {
+    uint32_t self = LD32(esp + 4), other = LD32(esp + 8), res = LD32(esp + 12), g = LD32(D(0x604a8d8u)), av = LD32(esp + 20); int32_t obj, h;
+    if ((int32_t)LD32(esp + 16) < 1 || rv_heavy(res) || !num_int(LD32(av), &obj) || obj >= 100000) return orig_34c7280(esp, ecx, edx);
+    uint32_t q = yyvar(esp, g, 0x185c), q2 = yyvar(esp, g, 0x185d);
+    if (rv_heavy(q) || rv_heavy(q2)) return orig_34c7280(esp, ecx, edx);
+    uint32_t fr = (esp - 160u) & ~15u, tmp = fr, ar = fr + 16, it = fr + 64, ps = fr + 80, sp = fr - 48;  /* tmp: lista; ar: 3 valores */
+    memcpy(P(ar), P(q), 16); ST32(tmp + 8, 0); ST32(tmp + 12, 5); ST32(tmp, 0); ST32(tmp + 4, 0);
+    builtin(sp, D(0x5fb41c4u), tmp, self, other, 1, ar);
+    uint32_t l;
+    if (!num_int(tmp, &h) || !(l = ds_list(h))) return orig_34c7280(esp, ecx, edx);  /* cola vacia (las primeras veces): la original crea la lista */
+    call(f_556ca90, sp, l);
+    ST32(ps, self); ST32(ps + 4, other);
+    ST32(sp, it); ST32(sp + 4, ps); ST32(sp + 8, ps + 4); ST32(sp + 12, (uint32_t)obj);
+    if ((int32_t)call(f_554a320, sp, 0) > 0) {
+        uint32_t idget = LD32(D(0x604fac4u) + 16u * LD32(D(0x5faafb4u)));
+        do {
+            uint32_t in = LD32(ps), v = yyvar(sp, in, 0x22); int64_t a, b;
+            ST32(ar + 12, 0xFFFFFF); ST32(sp, in); ST32(sp + 4, 0x80000000u); ST32(sp + 8, ar); dispatch(idget)(sp - 4, 0, 0);
+            ST32(sp, ar); a = (int64_t)f_55576c0(sp - 4, 0, 0); ST32(sp, v); b = (int64_t)f_55576c0(sp - 4, 0, 0);
+            ST64(ar, (uint64_t)a | (uint64_t)b << 32); ST32(ar + 8, 0); ST32(ar + 12, K_INT64);
+            uint32_t n = LD32(l + 4), e = LD32(l + 12) + 16 * n;
+            if ((int32_t)n < (int32_t)LD32(l + 8) && !rv_heavy(e)) { memcpy(P(e), P(ar), 16); ST32(l + 4, n + 1); } else { ST32(sp, ar); call(f_556a3d0, sp, l); }
+            ST32(sp, it); ST32(sp + 4, ps); ST32(sp + 8, ps + 4);
+        } while (call(f_554a660, sp, 0) & 0xFF);
+    }
+    ST32(sp, it); ST32(sp + 4, ps); ST32(sp + 8, ps + 4); call(f_554a250, sp, 0);
+    uint32_t n = LD32(l + 4), tr = ar + 32;  /* tr: resultado que nadie usa */
+    ST32(tr + 8, 0); ST32(tr + 12, 5); ST32(tr, 0);
+    if (n > 1) { memcpy(P(ar), P(tmp), 16); memcpy(P(ar + 16), P(D(0x6047008u)), 16); builtin(sp, D(0x5fb4104u), tr, self, other, 2, ar); }
+    memcpy(P(ar), P(q2), 16); memcpy(P(ar + 16), P(tmp), 16); builtin(sp, D(0x5fb41b4u), tr, self, other, 2, ar);
+    set_real(ar, n); uint32_t src[4] = {D(0x5f69d08u), D(0x6047008u), ar, tmp};
+    array_new(sp, res, 0, 4, src); g_esp = esp + 4; return res;
+}
+
+/* ---- choque preciso entre dos sprites (CSprite::precise_collision). Argumentos: fotograma, caja, x, y, escalas y
+   angulo de A (ecx), y lo mismo de B. Con algun giro, la original. */
+static const uint8_t *col_mask(uint32_t s, int32_t f) {  /* NULL: macizo */
+    if (!LD8(s + 0x7f)) return NULL;
+    int32_t n = (int32_t)LD32(s + 4); if (n > 0) f %= n;
+    if (f < 0) f += n;
+    return P(LD32(LD32(s + 8) + 8u * (uint32_t)f + 4));
+}
+#define MAXW 2048
+static int col_hit(uint32_t esp, uint32_t A, uint32_t B) {
+    uint32_t ra = LD32(esp + 8), rb = LD32(esp + 0x28); int32_t q[4];
+    for (int i = 0; i < 4; i++) { int32_t a = (int32_t)LD32(ra + 4u * i), b = (int32_t)LD32(rb + 4u * i); q[i] = i < 2 ? (a > b ? a : b) : (a < b ? a : b); }
+    const uint8_t *ma = col_mask(A, (int32_t)LD32(esp + 4)), *mb = col_mask(B, (int32_t)LD32(esp + 0x24));
+    float sx = 1.0f / LDF(esp + 0x14), sy = 1.0f / LDF(esp + 0x18), tx = 1.0f / LDF(esp + 0x34), ty = 1.0f / LDF(esp + 0x38);
+    int32_t ax = (int32_t)LD32(esp + 0xC), ay = (int32_t)LD32(esp + 0x10), bx = (int32_t)LD32(esp + 0x2C), by = (int32_t)LD32(esp + 0x30);
+    int32_t axo = (int32_t)LD32(A + 0x58), ayo = (int32_t)LD32(A + 0x5C), bxo = (int32_t)LD32(B + 0x58), byo = (int32_t)LD32(B + 0x5C);
+    int32_t aw = (int32_t)LD32(A + 0x50), ah = (int32_t)LD32(A + 0x54), bw = (int32_t)LD32(B + 0x50), bh = (int32_t)LD32(B + 0x54);
+    if (sx == 1 && sy == 1 && tx == 1 && ty == 1) {
+        int32_t x0 = q[0], x1 = q[2], y0 = q[1], y1 = q[3], da = axo - ax, ea = ayo - ay, db = bxo - bx, eb = byo - by;
+        if (x0 < -da) x0 = -da;
+        if (x0 < -db) x0 = -db;
+        if (x1 >= aw - da) x1 = aw - da - 1;
+        if (x1 >= bw - db) x1 = bw - db - 1;
+        if (y0 < -ea) y0 = -ea;
+        if (y0 < -eb) y0 = -eb;
+        if (y1 >= ah - ea) y1 = ah - ea - 1;
+        if (y1 >= bh - eb) y1 = bh - eb - 1;
+        if (x0 > x1 || y0 > y1) return 0;
+        if (!ma && !mb) return 1;
+        for (int32_t y = y0; y <= y1; y++) {
+            const uint8_t *a = ma ? ma + (y + ea) * aw + x0 + da : NULL, *b = mb ? mb + (y + eb) * bw + x0 + db : NULL; int32_t n = x1 - x0 + 1, i = 0;
+            if (!a) a = b;
+            if (!b) b = a;
+            for (; i + 4 <= n; i += 4) { uint32_t u, v; memcpy(&u, a + i, 4); memcpy(&v, b + i, 4); if (u & v) return 1; }  /* valen 0 o 1 */
+            for (; i < n; i++) if (a[i] & b[i]) return 1;
+        }
+        return 0;
+    }
+    if (q[2] - q[0] >= MAXW) return -1;
+    static int16_t ua[MAXW], ub[MAXW]; int n = 0;
+    if (sx < 0) ax--;
+    if (sy < 0) ay--;
+    if (tx < 0) bx--;
+    if (ty < 0) by--;
+    for (int32_t x = q[0]; x <= q[2]; x++) {
+        float f = (float)(x - ax) * sx; f = f + (float)axo; float g = (float)(x - bx) * tx; g = g + (float)bxo; int32_t u = (int32_t)f, v = (int32_t)g;
+        if (u >= 0 && u < aw && v >= 0 && v < bw) { ua[n] = (int16_t)u; ub[n++] = (int16_t)v; }
+    }
+    if (n) for (int32_t y = q[1]; y <= q[3]; y++) {
+        float f = (float)(y - ay) * sy; f = f + (float)ayo; float g = (float)(y - by) * ty; g = g + (float)byo; int32_t u = (int32_t)f, v = (int32_t)g;
+        if (u < 0 || u >= ah || v < 0 || v >= bh) continue;
+        const uint8_t *a = ma ? ma + u * aw : NULL, *b = mb ? mb + v * bw : NULL;
+        for (int i = 0; i < n; i++) if ((!a || a[ua[i]]) && (!b || b[ub[i]])) return 1;
+    }
+    return 0;
+}
+FN(563f990) {
+    uint32_t B = LD32(esp + 0x20); int r = 0;
+    if (LDF(esp + 0x1C) != 0 || LDF(esp + 0x3C) != 0) return orig_563f990(esp, ecx, edx);
+    if (B && (int32_t)LD32(ecx + 0x4C) > 0 && (int32_t)LD32(B + 0x4C) > 0 && LDF(esp + 0x14) != 0 && LDF(esp + 0x18) != 0 && LDF(esp + 0x34) != 0 && LDF(esp + 0x38) != 0) {
+        uint32_t sp = (esp - 32u) & ~15u; ST32(sp, LD32(esp + 4)); rtn_5641bc0(sp, ecx, 0); ST32(sp, LD32(esp + 0x24)); rtn_5641bc0(sp, B, 0);
+        if ((r = col_hit(esp, ecx, B)) < 0) return orig_563f990(esp, ecx, edx);
+    }
+    g_esp = esp + 64; return (uint64_t)(uint32_t)r;
+}
+
 #ifdef __vita__
 /* MemoryManager::Alloc(n, archivo, linea, a cero): hasta 512 bytes salen de siete listas de bloques iguales
    {.., .., primero, usados, libres} cada 0x14 bytes. Sin bloques libres, la original reserva mas. */

@@ -98,6 +98,7 @@ void vr_gfx_init(void) {
     vglSetCircularPoolSize(12u << 20);  /* vertices sueltos, entre 3 fotogramas */
     vglSetParamBufferSize(6u << 20);  /* escenas pequenas: el juego dibuja pocos miles de vertices */
     /* devuelve GL_TRUE si ha tenido que cambiar la resolucion, no si ha ido bien */
+    vglSetShaderCachePath("ux0:data/rivals/shaders");
     vglInitWithCustomSizes(0, 960, SCREEN_H, 8u << 20, VRAM_POOL, 0, 0, SCE_GXM_MULTISAMPLE_NONE);
     ready = 1;
     mem_log("con vitaGL");
@@ -380,11 +381,25 @@ struct gshader *vr_gfx_shader(const void *dxbc, uint32_t n) {
     sceIoClose(f); gsh[ngsh].hash = x; return &gsh[ngsh++];
 }
 static void gsh_compile(struct gshader *g) {
+    if (g->hash == 0x707a4d4eu) { g->state = -1; return; }  /* shader_yuv (videos, sin usar): vitaGL se cierra al enlazarlo */
     static char b[20000]; int r = gsh_read(g, b, sizeof b); char nm[12]; snprintf(nm, sizeof nm, "%08x", (unsigned)g->hash);
     g->state = r ? gprogram(&g->p, nm, b, r == 2) : -1;
     if (g->state < 0) return;
     for (int i = 0; i < g->nu; i++) g->u[i].loc = glGetUniformLocation(g->p.id, g->u[i].name);
     for (int i = 0; i < g->ns; i++) g->s[i].loc = glGetUniformLocation(g->p.id, g->s[i].name);
+}
+static void fast_compile(void) {
+    fast_state = gprogram(&P_fast, "cambio de color", FAST_FS, 0);
+    if (fast_state > 0) { F_ih = glGetUniformLocation(P_fast.id, "ih"); F_oc = glGetUniformLocation(P_fast.id, "oc");
+        F_oh = glGetUniformLocation(P_fast.id, "oh"); F_tl = glGetUniformLocation(P_fast.id, "tl"); }
+}
+/* todos durante la carga: compilar al empezar un combate, con la memoria ya repartida, cerro el juego (07-12) */
+static void gsh_compile_all(void) {
+    static int done; if (done == ngsh) return;
+    uint64_t t = sceKernelGetProcessTimeWide(); int n = 0; done = ngsh;
+    if (!fast_state) fast_compile();
+    for (int i = 0; i < ngsh; i++) if (!gsh[i].state) { gsh_compile(&gsh[i]); n++; }
+    vr_log("shaders preparados: %d en %u ms\n", n, (unsigned)((sceKernelGetProcessTimeWide() - t) / 1000));
 }
 static void to_hsv(const float *c, float *o) {
     float M = c[0] > c[1] ? c[0] : c[1], m = c[0] < c[1] ? c[0] : c[1], h = 0;
@@ -399,11 +414,7 @@ static const prog *gsh_use(const gdraw *d, int *skip) {
     struct gshader *g = d->sh; int special = 1;
     if (g->hash == COLOR_REPLACE && d->ucb && d->ucb_size >= 720) memcpy(&special, d->ucb + 688, 4);
     if (g->hash == COLOR_REPLACE && d->ucb && d->ucb_size >= 720 && (!special || g->state < 0)) {
-        if (!fast_state) {
-            fast_state = gprogram(&P_fast, "cambio de color", FAST_FS, 0);
-            if (fast_state > 0) { F_ih = glGetUniformLocation(P_fast.id, "ih"); F_oc = glGetUniformLocation(P_fast.id, "oc");
-                F_oh = glGetUniformLocation(P_fast.id, "oh"); F_tl = glGetUniformLocation(P_fast.id, "tl"); }
-        }
+        if (!fast_state) fast_compile();
         if (fast_state < 0) return NULL;
         float bl[36], in[36], out[36], tl[36], ih[36], oh[36];
         memcpy(bl, d->ucb, 144); memcpy(in, d->ucb + 144, 144); memcpy(out, d->ucb + 288, 144); memcpy(tl, d->ucb + 432, 144);
@@ -568,6 +579,7 @@ void vr_gfx_present(void) {
 #ifdef GFX_EXP
     { static uint64_t last; uint64_t now = sceKernelGetProcessTimeWide(); vr_list = now - last > 30000000u && now > 100000000u; if (vr_list) { last = now; vr_log("  lista de dibujos del fotograma %u:\n", (unsigned)frame); } }
 #endif
+    if (frame < 600) gsh_compile_all();
     if (frame % 120 == 0) pad_check();
     if (frame % 8 == 0 && vglMemFree(VGL_MEM_VRAM) < VRAM_SPARE + (4u << 20) && !evict(30) && nspare) {  /* despues, una superficie guardada */
         npad = 0;  /* las marcas ya no valen: su memoria va a otra cosa */

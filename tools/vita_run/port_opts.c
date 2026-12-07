@@ -73,8 +73,17 @@ FX(3d323b0)  /* draw_smoke_fgs_Draw_0 */
 FX(3cc65f0)  /* draw_clouds_fg_Draw_0 */
 FX(3cc6ee0)  /* draw_clouds_fg2_Draw_0 */
 FX(38aa1e0)  /* wind_obj_Draw_0 */
+/* banco de pruebas (existe ux0:data/rivals/banco.txt): randomize() pone siempre la misma semilla, para que la
+   demostracion repita combate y se puedan comparar versiones */
+extern uint64_t f_5604d80(uint32_t, uint32_t, uint32_t);
+static uint64_t bench_randomize(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    uint32_t r = LD32(esp + 4), sp = esp - 16; ST32(sp, 20261207u); f_5604d80(sp - 4, ecx, edx);
+    ST32(r + 8, 0); ST32(r + 12, 0); STD(r, 20261207.0); g_esp = esp + 4; return 0;
+}
 void vr_opt_init(void) {
-    load(); text();
+    load();
+    { FILE *f = fopen("ux0:data/rivals/banco.txt", "r"); if (f) { fclose(f); dispatch_override(0x5589ee0u, bench_randomize); opt.skip = opt.fx = 0; vr_log("banco de pruebas: semilla fija\n"); } }
+    text();
     dispatch_override(0x46c8250u, fx_46c8250);
     dispatch_override(0x46d0780u, fx_46d0780);
     dispatch_override(0x46d81f0u, fx_46d81f0);
