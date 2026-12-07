@@ -19,8 +19,8 @@ Port experimental de **Rivals of Aether** para PlayStation Vita. El código del 
 | Arranque | ✅ Unos 2 minutos hasta el título |
 | Pantalla de título | ✅ 58–60 fps |
 | Menús y selección de personaje | 🔶 Se ven y responden a los botones; 17–27 fps |
-| Combate de demostración de 4 personajes | 🔶 Completo en pantalla, a 22–28 fps (un escenario medido) |
-| Partida de Práctica | 🔶 Se juega con los botones, a 35–42 fps (probada sin rival) |
+| Combate de demostración de 4 personajes | 🔶 Completo en pantalla, a unos 32 fps con efectos reducidos |
+| Partida de Práctica | 🔶 Se juega con los botones, a 39–55 fps (probada sin rival) |
 | Sonido y música | ⬜ |
 | Juego en línea y Workshop de Steam | Fuera del proyecto |
 | Juego entre Vitas (ad hoc, LAN, Internet) | ⬜ Al final del proyecto |
@@ -92,6 +92,8 @@ La Vita se presenta al juego como un mando de Xbox; se pueden reasignar en el me
 
 Comprobados en la consola: START, ✕, ○, □ y la cruceta. Sticks, L, R, △ y SELECT, sin probar.
 
+**Opciones del port: SELECT + START** durante el juego. Se elige cuántos fotogramas se dibujan cuando va lento (siempre, 1 de 2 o 1 de 3; la partida va más rápida y la imagen menos fluida), efectos completos o reducidos (sin humo, polvo ni nubes) y el contador. Se guardan en la tarjeta.
+
 ### Documentación
 
 - [Roadmap, estado y medidas](docs/ROADMAP.md)
@@ -120,8 +122,8 @@ Comprobados en la consola: START, ✕, ○, □ y la cruceta. Sticks, L, R, △ 
 | Boot | ✅ About 2 minutes to the title screen |
 | Title screen | ✅ 58–60 fps |
 | Menus and character select | 🔶 Drawn and responding to the buttons; 17–27 fps |
-| 4-character demo fight | 🔶 Fully drawn, 22–28 fps (one stage measured) |
-| Practice match | 🔶 Playable with the buttons, 35–42 fps (tested without an opponent) |
+| 4-character demo fight | 🔶 Fully drawn, about 32 fps with reduced effects |
+| Practice match | 🔶 Playable with the buttons, 39–55 fps (tested without an opponent) |
 | Sound and music | ⬜ |
 | Steam online play and Workshop | Out of scope |
 | Vita-to-Vita play (ad hoc, LAN, Internet) | ⬜ At the end of the project |
@@ -145,4 +147,4 @@ Steam App ID **383980**, version 2.1.9.1, build **18481652**; hashes in the Span
 
 ### Building and controls
 
-There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RT, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far.
+There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RT, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **SELECT + START** opens the port options (frame skipping, reduced effects, counter).

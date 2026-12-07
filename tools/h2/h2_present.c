@@ -9,6 +9,7 @@
 #include <d3d11.h>
 #include <dxgi.h>
 #include <mmsystem.h>
+#include "../x86rt.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -119,10 +120,15 @@ static DWORD WINAPI prof_run(LPVOID x) {
             o[0] = c.Eip - (uint32_t)base;
             if (VirtualQuery((void *)c.Esp, &m, sizeof m) && m.State == MEM_COMMIT) {
                 uint32_t *e = (uint32_t *)((uint8_t *)m.BaseAddress + m.RegionSize);
-                for (uint32_t *q = (uint32_t *)c.Esp; q < e && q < (uint32_t *)c.Esp + 1500 && k < 16; q++) {
+                for (uint32_t *q = (uint32_t *)c.Esp; q < e && q < (uint32_t *)c.Esp + 1500 && k < 14; q++) {
                     uint32_t r = *q - (uint32_t)base;
                     if (r > lo + 8 && r < hi && (base[r - 5] == 0xE8 || (base[r - 2] == 0xFF && (base[r - 1] & 0x38) == 0x10))) o[k++] = r;
                 }
+            }
+            {   /* o[14], o[15]: nombres (sin reubicar) del script en marcha y del evento de objeto que lo empezo */
+                uint32_t q = LD32(D(0x604a560u)), top = q, root = 0; int g = 0;
+                for (; q && g < 200 && !IsBadReadPtr(P(q), 12); g++) { root = q; q = LD32(q); }
+                o[14] = top && root ? LD32(top + 4) - g_delta : 0; o[15] = root ? LD32(root + 4) - g_delta : 0;
             }
             prof_n++;
         }
@@ -146,7 +152,7 @@ static void prof_frame(LONG n) {
 }
 
 /* tabla de funciones integradas de GameMaker (nombre y direccion sin reubicar) a builtins.txt */
-#include "../x86rt.h"
+
 static void h2_builtins(void) {
     char p[MAX_PATH + 24]; snprintf(p, sizeof p, "%s/../builtins.txt", frames_dir);
     uint32_t tab = LD32(D(0x6063B90u)); FILE *f = tab ? fopen(p, "w") : NULL;
@@ -159,6 +165,8 @@ static void h2_builtins(void) {
 static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UINT flags) {
     LONG n = InterlockedIncrement(&nframes);
     if (n == 300) h2_builtins();
+    { static int a, c; extern void h2_leak(int); const char *e = getenv("H2_LEAK"); if (e && !a) sscanf(e, "%d:%d", &a, &c); if (a && n == a) h2_leak(0); if (a && n == c) h2_leak(1); }
+    if (n % 300 == 0) h2_log("memoria de GameMaker en %ld: %u KiB en %u bloques\n", n, LD32(D(0x605b230u)) >> 10, LD32(D(0x605b23cu)));
     if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas\n", n);
     keys_frame(sc, n); prof_frame(n);
     if (dump_every ? n % dump_every == 0 :

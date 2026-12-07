@@ -1146,6 +1146,7 @@ NATIVE = {0x401680, 0x401870, 0x5557a60, 0x55575c0, 0x5556250,  # fase 1
           0x554a750,  # fase 4: YYCreateString
           0x56ac1a0,  # port: nunca reiniciar a traves de Steam (rt_native.h)
           0x5628550, 0x5628560,  # candados (Mutex::Lock/Unlock): nada en la Vita, un solo hilo
+          0x5641bc0,  # siluetas de colision de los sprites: solo el fotograma usado y con tope (rt_native.c)
           0x5672630,  # reserva de vertices: rt_text.c los apunta para reutilizar textos
           0xce5390,  # gml_Script_get_controller_type_direct: resultado recordado (10 ms por fotograma)
           # port: gml_Script_read_*_values (copia de ataques del modo desarrollador, ~92 MB)

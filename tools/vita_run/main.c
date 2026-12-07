@@ -26,16 +26,18 @@ uint32_t g_esp, g_fs[16], g_fpucw = 0x27F;
 double g_fpr[8];
 uint32_t g_ftop, g_fsw;
 
-static FILE *logf;
+static FILE *logf; volatile int vr_log_lazy;
+void vr_log_flush(void) { if (logf) fflush(logf); }
 uint8_t *vr_pool_lo, *vr_pool_hi;  
 uint32_t vr_img_base;             /* GetModuleHandle(NULL) */  /* hueco de .text de la imagen: heap del juego (capa nativa) */
 void vr_log(const char *fmt, ...) {
-    extern volatile int vr_where; int w = vr_where; vr_where = 3;
+    /* el hilo de dibujo no cuenta en el medidor; en partida (vr_log_lazy) vacia el bufer el medidor cada segundo */
+    extern volatile int vr_where; extern SceUID vr_gfx_tid; int me = sceKernelGetThreadId() != vr_gfx_tid, w = vr_where; if (me) vr_where = 3;
     va_list a; va_start(a, fmt);
     vfprintf(logf, fmt, a);
     va_end(a);
-    fflush(logf);
-    vr_where = w;
+    if (!vr_log_lazy) fflush(logf);
+    if (me) vr_where = w;
 }
 
 static void mem_report(const char *when) {
@@ -56,7 +58,7 @@ static void fin(int code) {
 const char *imp_name(uint32_t a);
 void imp_init(void);
 void TRAP(uint32_t a) {
-    { extern void vr_dump_calls(void); vr_dump_calls(); }
+    vr_log_lazy = 0; { extern void vr_dump_calls(void); vr_dump_calls(); }
     const char *n = imp_name(a);
     if (n) vr_log("TRAP: falta la importacion %s (%08x) -> escribirla en la capa nativa\n", n, (unsigned)a);
     else vr_log("TRAP en %08x (sin reubicar: %08x)\n", (unsigned)a, (unsigned)(a - g_delta));
@@ -122,9 +124,9 @@ static int game_thread(SceSize args, void *argp) {
     vr_pool_hi = img.base + (img.text_hi - img.base0);
     vr_log("hueco de .text para el heap del juego: %u KiB en %p\n", (unsigned)((vr_pool_hi - vr_pool_lo) >> 10), (void *)vr_pool_lo);
     imp_init();
-    { extern void rt_text_init(void); rt_text_init(); }
+    { extern void rt_text_init(void); rt_text_init(); extern void vr_opt_init(void); vr_opt_init(); }
     { extern void vr_prof_init(void); vr_prof_init(); }
-    { extern void vr_gfx_init(void); vr_gfx_init(); }  /* vitaGL antes de que el heap tome la CDRAM */
+    { extern void vr_gfx_init(void); vr_gfx_init(); extern void vr_gfxq_init(void); vr_gfxq_init(); }  /* vitaGL antes de que el heap tome la CDRAM */
     /* pila emulada: la CRT la usa como la pila de un hilo de Windows; fs:[4]/[8] = sus limites */
     uint8_t *stk = malloc(EMU_STACK);
     if (!stk) { vr_log("sin memoria para la pila emulada\n"); fin(3); }

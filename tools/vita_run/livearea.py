@@ -42,7 +42,7 @@ save(fit(Image.open(f"{D}/orig/carga.png").convert("RGB"), 960, 544), "pic0.png"
 save(fit(Image.open(f"{D}/orig/fondo.png").convert("RGB"), 840, 500, 0.3), "bg.png")
 save(logo(), "startup.png")
 open(f"{D}/template.xml", "w", newline="\n").write("""<?xml version="1.0" encoding="utf-8"?>
-<livearea style="a1" format-ver="01.00" content-rev="1">
+<livearea style="a1" format-ver="01.00" content-rev="2">
   <livearea-background><image>bg.png</image></livearea-background>
   <gate><startup-image>startup.png</startup-image></gate>
 </livearea>

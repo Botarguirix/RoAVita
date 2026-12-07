@@ -553,6 +553,7 @@ int main(int argc, char **argv) {
     write_stubs();
     { extern int g_no_devmode; if (getenv("H2_DEVMODE")) g_no_devmode = 0; }  /* para comparar */
     GetCurrentDirectoryA(MAX_PATH, h2_start_dir);
+    { extern int h2_leak_on; h2_leak_on = getenv("H2_LEAK") != NULL; }
     if (!getenv("H2_NOTEXT")) { extern void rt_text_init(void); rt_text_init(); }
     { extern void h2_present_init(void); h2_present_init(); }  /* fotogramas a work/h2/frames */
     tls_idx = TlsAlloc();

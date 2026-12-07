@@ -309,6 +309,7 @@ static uint64_t com_call2(uint32_t slot, uint32_t esp) {
     case SP_SCISSOR: if (ARG(1)) vr_gfx_scissor(P(ARG(2))); break;
     case SP_DRAW: draw(ARG(1), ARG(2)); break;
     case SP_PRESENT:
+        { extern void vr_opt_drawn(void); vr_opt_drawn(); }
         vr_where = 2; vr_gfx_present(); vr_where = 4;
         frames++;
         { extern void vr_prof_dump(uint32_t); vr_prof_dump((uint32_t)frames); }

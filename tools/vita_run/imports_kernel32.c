@@ -98,6 +98,10 @@ static SceUID sys_block(const char *name, int type, uint32_t sz) {
 }
 static int pool_grow(uint32_t need) {
     extern int vr_pool_add(uint8_t *a, uint8_t *b);
+    /* sin memoria, cada intento son ~60 llamadas fallidas al sistema (15 ms): tras un fallo no se insiste en
+       20000 peticiones si se pide lo mismo o mas (mientras, newlib) */
+    static uint32_t fail_need = 0xFFFFFFFFu, wait;
+    if (need >= fail_need && wait) { wait--; return 0; }
     /* por orden: RAM normal, memoria de juego (la que amplia DMR), fisica contigua y, por ultimo, la
        VRAM vista con cache por la CPU (CDRAM L1WBWA: 112 MB libres mientras no haya texturas) */
     static const struct { int type; const char *name; } T[] = {
@@ -115,6 +119,15 @@ static int pool_grow(uint32_t need) {
             if (uid >= 0) sceKernelFreeMemBlock(uid);
         }
     }
+    /* por ultimo, la parte libre del heap de newlib: 16 MiB de los ~27 (el resto, para vitaGL y archivos) */
+    static int nl;
+    if (nl < 2 && need + 64 < (8u << 20)) {
+        uint8_t *b = malloc(8u << 20); nl++;
+        if (b && vr_pool_add(b, b + (8u << 20))) { vr_log("  heap del juego: +8192 KiB de newlib\n"); return 1; }
+        free(b);
+    }
+    static int lg; if (lg++ < 20) vr_log("  heap del juego: lleno (pedia %u bytes)\n", (unsigned)need);
+    fail_need = need; wait = 20000;
     return 0;
 }
 static uint32_t heap_alloc(uint32_t n, int zero) {

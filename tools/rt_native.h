@@ -144,6 +144,9 @@ static inline uint64_t rtn_5628560(uint32_t esp, uint32_t ecx, uint32_t edx) { r
 #endif
 #define RTN_POP_5628550 0
 #define RTN_POP_5628560 0
+/* 0x5641bc0 CSprite::preparar siluetas(fotograma), thiscall ret 4: ver rt_native.c */
+uint64_t rtn_5641bc0(uint32_t esp, uint32_t ecx, uint32_t edx);
+#define RTN_POP_5641bc0 4
 /* 0x5672630(primitiva, textura, paso, n): reserva de vertices del motor (rt_text.c) */
 uint64_t rtn_5672630(uint32_t esp, uint32_t ecx, uint32_t edx);
 #define RTN_POP_5672630 0

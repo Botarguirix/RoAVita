@@ -17,6 +17,7 @@
 #include <psp2/gxm.h>
 #include <psp2/io/fcntl.h>
 #include "vr.h"
+#include "gfxq_names.h"
 #include "gfx.h"
 
 #define SCREEN_H 544
@@ -123,6 +124,7 @@ static void pages_init(void) {
     if (f >= 0) { n = sceIoRead(f, page_ids, sizeof page_ids); sceIoClose(f); }
     vr_log("paginas de textura en la lista: %d\n", n / 4);
 }
+static int npad;  /* marcas bajo las superficies (pad_mark) */
 static gtex *pages[128]; static int npages; static uint32_t page_bytes;
 
 static uint32_t fingerprint(const uint8_t *px, uint32_t w, uint32_t h) {  /* igual que texconv.py */
@@ -180,9 +182,16 @@ static int evict(uint32_t age) {  /* suelta la pagina que lleva mas tiempo sin u
     if (k < 0 || pages[k]->used + age >= frame) return 0;
     drop(pages[k]); return 1;
 }
+/* hay un hueco seguido de n bytes en la CDRAM? Libre no basta: se fragmenta, y vitaGL se cae si no le dan sitio */
+static int vram_fits(uint32_t n) {
+    void *p = vglMemFree(VGL_MEM_VRAM) > n ? vglAlloc(n, VGL_MEM_VRAM) : NULL;
+    if (!p) return 0;
+    uint32_t a = (uint32_t)(uintptr_t)p; vglFree(p);
+    return a >= 0x60000000u && a < 0x70000000u;  /* si vitaGL lo dio en otra memoria, tampoco vale */
+}
 static void page_load(gtex *t) {
     uint32_t sz = t->w * t->h;
-    if (vglMemFree(VGL_MEM_VRAM) < sz + VRAM_SPARE / 2) {
+    if (vglMemFree(VGL_MEM_VRAM) < sz + VRAM_SPARE / 2 || !vram_fits(sz + 8192)) {
         /* vitaGL tarda unos fotogramas en devolver lo soltado: mientras, este dibujo se salta y se reintenta */
         static uint32_t last, n;
         if (frame != last) { last = frame; int e = evict(1) + evict(1); if (n++ < 40) vr_log("  pagina %08x: CDRAM llena (%u KiB), %d paginas soltadas\n", (unsigned)t->page, (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10), e); }
@@ -228,8 +237,24 @@ void vr_gfx_tex_free(gtex *t) {
         spare[nspare].linear = t->linear; spare[nspare].wrap = t->wrap; nspare++;
         free(t); return;
     }
-    if (t->fbo) { glBindFramebuffer(GL_FRAMEBUFFER, 0); glDeleteFramebuffers(1, &t->fbo); }
+    if (t->fbo) { npad = 0; glBindFramebuffer(GL_FRAMEBUFFER, 0); glDeleteFramebuffers(1, &t->fbo); }
     drop(t); free(t);
+}
+/* SURF_PAD: vitagl.sh deja 32 filas de margen tras cada superficie. Van marcadas para ver si algo escribe ahi
+   (pisaba las etiquetas del gestor de memoria de vitaGL y tiraba el juego al empezar una partida). */
+static struct { uint8_t *p; uint32_t w, h, n; } pad[32];
+static void pad_mark(const gtex *t, void *data) {
+    if (npad >= 32 || !data) return;
+    pad[npad].w = t->w; pad[npad].h = t->h; pad[npad].n = ((t->w + 7) & ~7u) * 4 * 32; pad[npad].p = (uint8_t *)data + ((t->w + 7) & ~7u) * 4 * t->h;
+    memset(pad[npad].p, 0xA5, pad[npad].n); npad++;
+}
+static void pad_check(void) {
+    static int lg;
+    for (int i = 0; i < npad && lg < 30; i++) {
+        uint32_t bad = 0, last = 0; const uint32_t *q = (const uint32_t *)pad[i].p;
+        for (uint32_t k = 0; k < pad[i].n / 4; k++) if (q[k] != 0xA5A5A5A5u) { bad++; last = k; }
+        if (bad) { lg++; vr_log("  MARGEN pisado en la superficie %ux%u: %u palabras, hasta la fila %u de mas (valor %08x)\n", (unsigned)pad[i].w, (unsigned)pad[i].h, (unsigned)bad, (unsigned)(last / ((pad[i].w + 7) & ~7u)), (unsigned)q[last]); memset(pad[i].p, 0xA5, pad[i].n); }
+    }
 }
 static int target(gtex *t) {  /* 0 si no se puede dibujar ahi */
     if (!t) return 0;
@@ -241,9 +266,10 @@ static int target(gtex *t) {  /* 0 si no se puede dibujar ahi */
         }
     if (!t->fbo) {
         if (!t->id) {
-            if (vglMemFree(VGL_MEM_VRAM) < 4 * t->w * t->h + (1u << 20)) { evict(1); static int m; if (m++ < 20) vr_log("  superficie %ux%u: no cabe\n", (unsigned)t->w, (unsigned)t->h); return 0; }
+            if (!vram_fits(4 * (t->w + 8) * t->h + 65536)) { evict(1); static int m; if (m++ < 20) vr_log("  superficie %ux%u: no cabe\n", (unsigned)t->w, (unsigned)t->h); return 0; }
             glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->w, t->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); params(t);
+            pad_mark(t, vglGetTexDataPointer(GL_TEXTURE_2D));
         }
         glGenFramebuffers(1, &t->fbo); glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->id, 0);
@@ -504,15 +530,47 @@ void vr_gfx_draw(const gdraw *d) {
     n_draw++;
 }
 
+static const uint8_t FONT[59][5] = {{0x00, 0x00, 0x00, 0x00, 0x00}, {0x00, 0x00, 0x5F, 0x00, 0x00}, {0x00, 0x07, 0x00, 0x07, 0x00}, {0x14, 0x7F, 0x14, 0x7F, 0x14}, {0x24, 0x2A, 0x7F, 0x2A, 0x12}, {0x23, 0x13, 0x08, 0x64, 0x62}, {0x36, 0x49, 0x55, 0x22, 0x50}, {0x00, 0x05, 0x03, 0x00, 0x00}, {0x00, 0x1C, 0x22, 0x41, 0x00}, {0x00, 0x41, 0x22, 0x1C, 0x00}, {0x14, 0x08, 0x3E, 0x08, 0x14}, {0x08, 0x08, 0x3E, 0x08, 0x08}, {0x00, 0x50, 0x30, 0x00, 0x00}, {0x08, 0x08, 0x08, 0x08, 0x08}, {0x00, 0x60, 0x60, 0x00, 0x00}, {0x20, 0x10, 0x08, 0x04, 0x02}, {0x3E, 0x51, 0x49, 0x45, 0x3E}, {0x00, 0x42, 0x7F, 0x40, 0x00}, {0x42, 0x61, 0x51, 0x49, 0x46}, {0x21, 0x41, 0x45, 0x4B, 0x31}, {0x18, 0x14, 0x12, 0x7F, 0x10}, {0x27, 0x45, 0x45, 0x45, 0x39}, {0x3C, 0x4A, 0x49, 0x49, 0x30}, {0x01, 0x71, 0x09, 0x05, 0x03}, {0x36, 0x49, 0x49, 0x49, 0x36}, {0x06, 0x49, 0x49, 0x29, 0x1E}, {0x00, 0x36, 0x36, 0x00, 0x00}, {0x00, 0x56, 0x36, 0x00, 0x00}, {0x08, 0x14, 0x22, 0x41, 0x00}, {0x14, 0x14, 0x14, 0x14, 0x14}, {0x00, 0x41, 0x22, 0x14, 0x08}, {0x02, 0x01, 0x51, 0x09, 0x06}, {0x32, 0x49, 0x79, 0x41, 0x3E}, {0x7E, 0x11, 0x11, 0x11, 0x7E}, {0x7F, 0x49, 0x49, 0x49, 0x36}, {0x3E, 0x41, 0x41, 0x41, 0x22}, {0x7F, 0x41, 0x41, 0x22, 0x1C}, {0x7F, 0x49, 0x49, 0x49, 0x41}, {0x7F, 0x09, 0x09, 0x09, 0x01}, {0x3E, 0x41, 0x49, 0x49, 0x7A}, {0x7F, 0x08, 0x08, 0x08, 0x7F}, {0x00, 0x41, 0x7F, 0x41, 0x00}, {0x20, 0x40, 0x41, 0x3F, 0x01}, {0x7F, 0x08, 0x14, 0x22, 0x41}, {0x7F, 0x40, 0x40, 0x40, 0x40}, {0x7F, 0x02, 0x0C, 0x02, 0x7F}, {0x7F, 0x04, 0x08, 0x10, 0x7F}, {0x3E, 0x41, 0x41, 0x41, 0x3E}, {0x7F, 0x09, 0x09, 0x09, 0x06}, {0x3E, 0x41, 0x51, 0x21, 0x5E}, {0x7F, 0x09, 0x19, 0x29, 0x46}, {0x46, 0x49, 0x49, 0x49, 0x31}, {0x01, 0x01, 0x7F, 0x01, 0x01}, {0x3F, 0x40, 0x40, 0x40, 0x3F}, {0x1F, 0x20, 0x40, 0x20, 0x1F}, {0x3F, 0x40, 0x38, 0x40, 0x3F}, {0x63, 0x14, 0x08, 0x14, 0x63}, {0x07, 0x08, 0x70, 0x08, 0x07}, {0x61, 0x51, 0x49, 0x45, 0x43}};
+/* texto de las opciones del port (port_opts.c): se pinta en una textura de 256x80 y sale al doble, arriba a la izquierda */
+static void ui_draw(void) {
+    extern char vr_ui_text[400]; extern volatile int vr_ui_ver; static int ver; static GLuint tex; static uint32_t px[256 * 80]; static int rows;
+    if (!vr_ui_text[0]) return;
+    if (!tex || ver != vr_ui_ver) {
+        ver = vr_ui_ver; memset(px, 0, sizeof px); int x = 2, y = 2, wide = 0; rows = 0;
+        for (const char *c = vr_ui_text; *c; c++) { if (*c == '\n') { if (x > wide) wide = x; x = 2; y += 9; } else x += 6; }
+        rows = y; if (wide > 254) wide = 254;
+        for (int j = 0; j < rows && j < 80; j++) for (int i = 0; i < wide + 2; i++) px[j * 256 + i] = 0xB0000000u;
+        x = 2; y = 2;
+        for (const char *c = vr_ui_text; *c; c++) {
+            if (*c == '\n') { x = 2; y += 9; continue; }
+            int k = *c - ' '; if (k >= 0 && k < 59 && x < 250 && y < 72) for (int i = 0; i < 5; i++) for (int j = 0; j < 7; j++) if (FONT[k][i] >> j & 1) px[(y + j) * 256 + x + i] = 0xFFFFFFFFu;
+            x += 6;
+        }
+        if (!tex) { glGenTextures(1, &tex); glBindTexture(GL_TEXTURE_2D, tex); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 80, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST); }
+        else { glBindTexture(GL_TEXTURE_2D, tex); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 80, GL_RGBA, GL_UNSIGNED_BYTE, px); }
+    }
+    static const float ID[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    float x0 = -1 + 2 * 60 / 960.f, x1 = x0 + 2 * 512 / 960.f, y0 = 1 - 2 * 6 / 544.f, y1 = y0 - 2 * 160 / 544.f;
+    const float v[4][9] = {{x0, y0, 0, 1, 1, 1, 1, 0, 0}, {x1, y0, 0, 1, 1, 1, 1, 1, 0}, {x0, y1, 0, 1, 1, 1, 1, 0, 1}, {x1, y1, 0, 1, 1, 1, 1, 1, 1}};
+    glViewport(0, 0, 960, SCREEN_H); glDisable(GL_SCISSOR_TEST); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glBlendEquation(GL_FUNC_ADD); glColorMask(1, 1, 1, 1);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex); glUseProgram(P_plain.id);
+    glUniformMatrix4fv(P_plain.m, 1, GL_FALSE, ID); glUniform4f(P_plain.wz, 0, 0, 0, 0); glUniform2f(P_plain.fg, 0, 0); glUniform1f(P_plain.fy, 1); glUniform1i(P_plain.s, 0); glUniform4f(P_plain.fc, 0, 0, 0, 0);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 36, v[0]); glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 36, v[0] + 3);
+    glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 36, v[0] + 7); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
 void vr_gfx_present(void) {
     if (!ready) return;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    ui_draw();
     vglSwapBuffers(GL_FALSE);
     frame++;
 #ifdef GFX_EXP
     { static uint64_t last; uint64_t now = sceKernelGetProcessTimeWide(); vr_list = now - last > 30000000u && now > 100000000u; if (vr_list) { last = now; vr_log("  lista de dibujos del fotograma %u:\n", (unsigned)frame); } }
 #endif
+    if (frame % 120 == 0) pad_check();
     if (frame % 8 == 0 && vglMemFree(VGL_MEM_VRAM) < VRAM_SPARE + (4u << 20) && !evict(30) && nspare) {  /* despues, una superficie guardada */
+        npad = 0;  /* las marcas ya no valen: su memoria va a otra cosa */
         nspare--; glDeleteFramebuffers(1, &spare[nspare].fbo); glDeleteTextures(1, &spare[nspare].id);
     }
     if (frame <= 3 || frame % 60 == 0) {

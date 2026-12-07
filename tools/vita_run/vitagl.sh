@@ -6,5 +6,9 @@
 set -eu
 SRC=${1:-$HOME/vitadeps/vitaGL}; D=$HOME/rv/vitaGL; export VITASDK=${VITASDK:-$HOME/vitasdk}; export PATH="$VITASDK/bin:$PATH"
 mkdir -p "$D"; tar -C "$SRC" --exclude=.git -cf - . | tar -C "$D" -xf -; cd "$D"; make clean >/dev/null 2>&1 || true
+# margen bajo cada superficie (texturas creadas sin datos): 32 filas de mas, ver SURF_PAD en gfx.c
+n=$(grep -n 'texture_data = gpu_alloc_mapped_for_gpu(tex_size);' source/utils/gpu_utils.c | head -1 | cut -d: -f1)  # la primera: gpu_alloc_texture
+sed -i "${n}s/(tex_size)/(tex_size + (data ? 0 : aligned_w * 32 * bpp))/" source/utils/gpu_utils.c
+grep -q "aligned_w \* 32 \* bpp" source/utils/gpu_utils.c || { echo "error: no se pudo aplicar el margen de las superficies"; exit 1; }
 make -j3 DEPTH_STENCIL_HACK=1 NO_SPLASHSCREEN=1 HAVE_CUSTOM_HEAP=1 > make.log 2>&1 || { tail -5 make.log; exit 1; }
 ls -la libvitaGL.a

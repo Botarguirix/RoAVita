@@ -65,6 +65,7 @@ static void pad_read(uint8_t g[12]) {
     if (!mode) { mode = 1; sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG); }
     SceCtrlData c; memset(&c, 0, sizeof c); c.lx = c.ly = c.rx = c.ry = 128;
     sceCtrlPeekBufferPositive(0, &c, 1);
+    { extern int vr_opt_pad(uint32_t); if (vr_opt_pad(c.buttons)) { memset(g, 0, 12); return; } }
     uint16_t b = 0;
     for (unsigned i = 0; i < sizeof B / sizeof B[0]; i++) if (c.buttons & B[i].vita) b |= B[i].x;
     int16_t s[4] = {axis(c.lx, 0), axis(c.ly, 1), axis(c.rx, 0), axis(c.ry, 1)};
