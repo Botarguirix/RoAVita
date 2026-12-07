@@ -60,7 +60,7 @@ static const char VS[] =
     "varying vec4 vc; varying vec2 vt; varying float vf;\n" \
     "void main() { vec4 k = texture2D(s, vt) * vc;\n" test \
     "  k.rgb = mix(k.rgb, fc.rgb, clamp(vf, 0.0, 1.0) * fc.a); gl_FragColor = k; }\n"
-typedef struct { GLuint id; GLint m, wz, fg, fy, s, fc, ar; } prog;
+typedef struct { GLuint id; GLint m, wz, fg, fy, s, fc, ar; int use_c, use_t; } prog;
 static prog P_plain, P_test;  /* sin y con prueba de alfa (discard es caro en esta GPU) */
 static GLuint white;
 
@@ -168,8 +168,20 @@ void vr_gfx_tex_upload(gtex *t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, 
     if (pitch == w * 4) glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, ext, GL_UNSIGNED_BYTE, src);
     else for (uint32_t i = 0; i < h; i++) glTexSubImage2D(GL_TEXTURE_2D, 0, x, y + i, w, 1, ext, GL_UNSIGNED_BYTE, (const uint8_t *)src + i * pitch);
 }
+#define VRAM_SPARE (6u << 20)  /* CDRAM que se deja para superficies */
+static int evict(uint32_t age) {  /* suelta la pagina que lleva mas tiempo sin usarse, si pasa de age fotogramas */
+    int k = -1; for (int i = 0; i < npages; i++) if (k < 0 || pages[i]->used < pages[k]->used) k = i;
+    if (k < 0 || pages[k]->used + age >= frame) return 0;
+    drop(pages[k]); return 1;
+}
 static void page_load(gtex *t) {
     uint32_t sz = t->w * t->h;
+    if (vglMemFree(VGL_MEM_VRAM) < sz + VRAM_SPARE / 2) {
+        /* vitaGL tarda unos fotogramas en devolver lo soltado: mientras, este dibujo se salta y se reintenta */
+        static uint32_t last, n;
+        if (frame != last) { last = frame; int e = evict(1) + evict(1); if (n++ < 40) vr_log("  pagina %08x: CDRAM llena (%u KiB), %d paginas soltadas\n", (unsigned)t->page, (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10), e); }
+        return;
+    }
     while (npages && (page_bytes + sz > PAGE_BUDGET || npages >= 127)) {
         int k = 0; for (int i = 1; i < npages; i++) if (pages[i]->used < pages[k]->used) k = i;
         if (pages[k]->used + 1 >= frame) break;  /* todas en uso: se pasa del tope antes que parpadear */
@@ -192,7 +204,7 @@ static void page_load(gtex *t) {
 }
 
 /* --- estado --- */
-static gtex *cur_rt, *cur_tex;
+static gtex *cur_rt, *cur_tex[3];
 static int vp[4], sc[4], scissor_on, cur_linear, cur_wrap;
 static uint32_t blend[8] = {0, 5, 6, 1, 5, 6, 1, 15};
 static uint32_t topo = 4;
@@ -204,7 +216,7 @@ static struct { unsigned id, fbo; uint32_t w, h; int linear, wrap; } spare[8]; s
 void vr_gfx_tex_free(gtex *t) {
     if (!t) return;
     if (cur_rt == t) cur_rt = NULL;
-    if (cur_tex == t) cur_tex = NULL;
+    for (int i = 0; i < 3; i++) if (cur_tex[i] == t) cur_tex[i] = NULL;
     if (t->fbo && t->id && nspare < 8) {
         spare[nspare].id = t->id; spare[nspare].fbo = t->fbo; spare[nspare].w = t->w; spare[nspare].h = t->h;
         spare[nspare].linear = t->linear; spare[nspare].wrap = t->wrap; nspare++;
@@ -239,7 +251,7 @@ static int target(gtex *t) {  /* 0 si no se puede dibujar ahi */
 static int ry(const gtex *t, int y, int h) { return t->backbuf ? SCREEN_H - (SCREEN_H - (int)t->h) / 2 - y - h : y; }
 
 void vr_gfx_target(gtex *t) { cur_rt = t; }
-void vr_gfx_texture(gtex *t) { cur_tex = t; }
+void vr_gfx_texture(int unit, gtex *t) { if (unit < 3) cur_tex[unit] = t; }
 void vr_gfx_viewport(const float *v) { for (int i = 0; i < 4; i++) vp[i] = (int)v[i]; }
 void vr_gfx_scissor(const int32_t *r) { sc[0] = r[0]; sc[1] = r[1]; sc[2] = r[2] - r[0]; sc[3] = r[3] - r[1]; }
 void vr_gfx_raster(const uint32_t *d) { scissor_on = d[7] != 0; }  /* ScissorEnable */
@@ -260,12 +272,140 @@ static GLenum factor(uint32_t f) {
 }
 static GLenum eq(uint32_t o) { return o == 2 ? GL_FUNC_SUBTRACT : o == 3 ? GL_FUNC_REVERSE_SUBTRACT : GL_FUNC_ADD; }
 
+/* --- shaders del juego (shdrconv.py): se compilan la primera vez que se usan --- */
+#define COLOR_REPLACE 0x13dfe30bu   /* shColorReplaceBlendExt: colores de los luchadores */
+typedef struct { char name[32]; int off, n, cols, is_int; GLint loc; } guni;
+struct gshader { uint32_t hash; int state, skip, nu, ns; guni u[24]; struct { char name[32]; int unit; GLint loc; } s[4]; prog p; };  /* state: 0 sin compilar, 1 bien, -1 no */
+static struct gshader gsh[24]; static int ngsh;
+/* Version propia del cambio de color sin los efectos especiales (special == 0): el HSV de los colores de
+   entrada y salida se calcula una vez en la CPU (ih, oh) y no en cada pixel. oh.w lleva la mezcla. */
+static const char FAST_FS[] =
+    "precision highp float;\n"
+    "uniform sampler2D s; uniform vec4 ih[9]; uniform vec4 oc[9]; uniform vec4 oh[9]; uniform vec4 tl[9];\n"
+    "varying vec4 v_vColour; varying vec2 v_vTexcoord;\n"
+    "vec3 hsv(vec3 c) { float M = max(c.r, max(c.g, c.b)); float C = M - min(c.r, min(c.g, c.b)); vec3 r = vec3(0.0, 0.0, M);\n"
+    "  if (C > 0.0) { float h; if (M == c.b) h = (c.r - c.g) / C + 4.0; else if (M == c.g) h = (c.b - c.r) / C + 2.0; else h = (c.g - c.b) / C;\n"
+    "    r.x = fract(h / 6.0); r.y = C / M; } return r; }\n"
+    "vec3 rgb(vec3 c) { vec3 k = clamp(abs(fract(vec3(c.x, c.x + 0.6666667, c.x + 0.3333333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);\n"
+    "  return c.z * mix(vec3(1.0, 1.0, 1.0), k, c.y); }\n"
+    "void main() { vec4 px = texture2D(s, v_vTexcoord); vec4 r = px;\n"
+    "  if (px.a > 0.0) { vec4 h = vec4(hsv(px.rgb), px.a);\n"
+    "    for (int i = 0; i < 9; i++) { vec4 d = h - ih[i]; d.x = d.x - floor(d.x + 0.5); vec4 e = tl[i] - abs(d);\n"
+    "      if (min(min(e.x, e.y), min(e.z, e.w)) >= 0.0) {\n"
+    "        vec4 m = vec4(rgb(vec3(fract(oh[i].x + d.x), clamp(oh[i].y + d.y, 0.0, 1.0), clamp(oh[i].z + d.z, 0.0, 1.0))), clamp(oc[i].a + d.a, 0.0, 1.0));\n"
+    "        r = mix(oc[i], m, oh[i].w); r.a = min(r.a, px.a); } } }\n"
+    "  gl_FragColor = v_vColour * r; }\n";
+static prog P_fast; static GLint F_ih, F_oc, F_oh, F_tl; static int fast_state;
+
+static int gprogram(prog *q, const char *name, const char *fs, int pos2) {  /* vertices: las variables que use el fragmento */
+    char vs[900]; uint64_t t0 = sceKernelGetProcessTimeWide();
+    int tc = strstr(fs, "v_vTexcoord") != NULL, tc2 = strstr(fs, "v_texcoord") != NULL, co = strstr(fs, "v_vColour") != NULL, po = strstr(fs, "v_vPosition") != NULL;
+    snprintf(vs, sizeof vs, "attribute vec3 p; attribute vec4 c; attribute vec2 t; uniform mat4 m; uniform float fy;\n%s%s%s%s"
+             "void main() { vec4 o = m * vec4(p, 1.0); o.y = o.y * fy; gl_Position = o;%s%s%s%s }\n",
+             co ? "varying vec4 v_vColour;\n" : "", tc ? "varying vec2 v_vTexcoord;\n" : "", tc2 ? "varying vec2 v_texcoord;\n" : "",
+             !po ? "" : pos2 ? "varying vec2 v_vPosition;\n" : "varying vec3 v_vPosition;\n",
+             co ? " v_vColour = c;" : "", tc ? " v_vTexcoord = t;" : "", tc2 ? " v_texcoord = t;" : "", !po ? "" : pos2 ? " v_vPosition = p.xy;" : " v_vPosition = p;");
+    GLint a = 0, b = 0, ok = 0; GLuint v = shader(GL_VERTEX_SHADER, vs), f = shader(GL_FRAGMENT_SHADER, fs);
+    glGetShaderiv(v, GL_COMPILE_STATUS, &a); glGetShaderiv(f, GL_COMPILE_STATUS, &b);
+    if (a && b) {
+        q->id = glCreateProgram(); glAttachShader(q->id, v); glAttachShader(q->id, f);
+        glBindAttribLocation(q->id, 0, "p"); if (co) glBindAttribLocation(q->id, 1, "c"); if (tc || tc2) glBindAttribLocation(q->id, 2, "t");
+        glLinkProgram(q->id); glGetProgramiv(q->id, GL_LINK_STATUS, &ok);
+        q->m = glGetUniformLocation(q->id, "m"); q->fy = glGetUniformLocation(q->id, "fy");
+        q->use_c = co; q->use_t = tc || tc2;
+    }
+    vr_log("  shader %s: vertices %d, fragmentos %d, enlace %d, %u ms\n", name, a, b, ok, (unsigned)((sceKernelGetProcessTimeWide() - t0) / 1000));
+    return ok ? 1 : -1;
+}
+static int gsh_read(struct gshader *g, char *b, int max) {  /* deja en b el GLSL y en g las constantes; 0 si no esta */
+    char p[64]; snprintf(p, sizeof p, "ux0:data/rivals/shdr/%08x.txt", (unsigned)g->hash);
+    SceUID f = sceIoOpen(p, SCE_O_RDONLY, 0); if (f < 0) return 0;
+    int n = sceIoRead(f, b, max - 1); sceIoClose(f); if (n <= 0) return 0;
+    b[n] = 0; char *q = b; int pos2 = 0; g->nu = g->ns = g->skip = 0;
+    while (*q && strncmp(q, "---", 3)) {
+        guni *u = &g->u[g->nu]; char ty = 0, d;
+        if (*q == 'u' && g->nu < 24 && sscanf(q, "u %31s %d %c %d %d", u->name, &u->off, &ty, &u->cols, &u->n) == 5) { u->is_int = ty == 'i'; g->nu++; }
+        else if (*q == 's' && g->ns < 4) { if (sscanf(q, "s %31s %d", g->s[g->ns].name, &g->s[g->ns].unit) == 2) g->ns++; }
+        else if (*q == 'x') g->skip = 1;
+        else if (*q == 'p' && sscanf(q, "p %c", &d) == 1) pos2 = d == '2';
+        q = strchr(q, '\n'); if (!q) return 0;
+        q++;
+    }
+    if (!*q || !(q = strchr(q, '\n'))) return 0;
+    memmove(b, q + 1, strlen(q + 1) + 1);
+    return 1 + pos2;
+}
+struct gshader *vr_gfx_shader(const void *dxbc, uint32_t n) {
+    uint32_t x = 2166136261u; const uint8_t *b = dxbc;
+    for (uint32_t i = 0; i < n; i++) x = (x ^ b[i]) * 16777619u;
+    for (int i = 0; i < ngsh; i++) if (gsh[i].hash == x) return &gsh[i];
+    if (ngsh >= 24) return NULL;
+    char p[64]; snprintf(p, sizeof p, "ux0:data/rivals/shdr/%08x.txt", (unsigned)x);
+    SceUID f = sceIoOpen(p, SCE_O_RDONLY, 0);
+    vr_log("  shader %08x: %s\n", (unsigned)x, f < 0 ? "sin fuente (se usa el basico)" : "del juego");
+    if (f < 0) return NULL;
+    sceIoClose(f); gsh[ngsh].hash = x; return &gsh[ngsh++];
+}
+static void gsh_compile(struct gshader *g) {
+    static char b[20000]; int r = gsh_read(g, b, sizeof b); char nm[12]; snprintf(nm, sizeof nm, "%08x", (unsigned)g->hash);
+    g->state = r ? gprogram(&g->p, nm, b, r == 2) : -1;
+    if (g->state < 0) return;
+    for (int i = 0; i < g->nu; i++) g->u[i].loc = glGetUniformLocation(g->p.id, g->u[i].name);
+    for (int i = 0; i < g->ns; i++) g->s[i].loc = glGetUniformLocation(g->p.id, g->s[i].name);
+}
+static void to_hsv(const float *c, float *o) {
+    float M = c[0] > c[1] ? c[0] : c[1], m = c[0] < c[1] ? c[0] : c[1], h = 0;
+    if (c[2] > M) M = c[2];
+    if (c[2] < m) m = c[2];
+    float C = M - m;
+    if (C > 0) { h = M == c[2] ? (c[0] - c[1]) / C + 4 : M == c[1] ? (c[2] - c[0]) / C + 2 : (c[1] - c[2]) / C; h /= 6; if (h < 0) h += 1; }
+    o[0] = h; o[1] = C > 0 ? C / M : 0; o[2] = M; o[3] = c[3];
+}
+/* prepara el programa del juego; NULL: usar el basico; *skip: no dibujar */
+static const prog *gsh_use(const gdraw *d, int *skip) {
+    struct gshader *g = d->sh; int special = 1;
+    if (g->hash == COLOR_REPLACE && d->ucb && d->ucb_size >= 720) memcpy(&special, d->ucb + 688, 4);
+    if (g->hash == COLOR_REPLACE && d->ucb && d->ucb_size >= 720 && (!special || g->state < 0)) {
+        if (!fast_state) {
+            fast_state = gprogram(&P_fast, "cambio de color", FAST_FS, 0);
+            if (fast_state > 0) { F_ih = glGetUniformLocation(P_fast.id, "ih"); F_oc = glGetUniformLocation(P_fast.id, "oc");
+                F_oh = glGetUniformLocation(P_fast.id, "oh"); F_tl = glGetUniformLocation(P_fast.id, "tl"); }
+        }
+        if (fast_state < 0) return NULL;
+        float bl[36], in[36], out[36], tl[36], ih[36], oh[36];
+        memcpy(bl, d->ucb, 144); memcpy(in, d->ucb + 144, 144); memcpy(out, d->ucb + 288, 144); memcpy(tl, d->ucb + 432, 144);
+        for (int i = 0; i < 9; i++) { to_hsv(in + 4 * i, ih + 4 * i); to_hsv(out + 4 * i, oh + 4 * i); oh[4 * i + 3] = bl[4 * i]; }
+        for (int i = 0; i < 36; i++) tl[i] += 0.001f;  /* margen: la CPU y la GPU redondean distinto */
+        glUseProgram(P_fast.id);
+        glUniform4fv(F_ih, 9, ih); glUniform4fv(F_oc, 9, out); glUniform4fv(F_oh, 9, oh); glUniform4fv(F_tl, 9, tl);
+        return &P_fast;
+    }
+    if (!g->state) gsh_compile(g);
+    if (g->state < 0) { *skip = g->skip; return NULL; }
+    glUseProgram(g->p.id);
+    for (int i = 0; i < g->nu; i++) {
+        const guni *u = &g->u[i]; float v[36]; int32_t k;
+        if (u->loc == -1 || !d->ucb || u->n > 9 || (uint32_t)(u->off + 16 * u->n) > d->ucb_size) continue;
+        if (u->is_int) { memcpy(&k, d->ucb + u->off, 4); glUniform1i(u->loc, k); continue; }
+        for (int e = 0; e < u->n; e++) memcpy(v + e * u->cols, d->ucb + u->off + 16 * e, 4 * (size_t)u->cols);  /* en D3D cada elemento ocupa 16 bytes */
+        if (u->cols == 1) glUniform1fv(u->loc, u->n, v); else if (u->cols == 2) glUniform2fv(u->loc, u->n, v);
+        else if (u->cols == 3) glUniform3fv(u->loc, u->n, v); else glUniform4fv(u->loc, u->n, v);
+    }
+    for (int i = 0; i < g->ns; i++) if (g->s[i].unit < 3) {
+        int k = g->s[i].unit;
+        if (k) { glActiveTexture(GL_TEXTURE0 + k); glBindTexture(GL_TEXTURE_2D, cur_tex[k] && cur_tex[k]->id ? cur_tex[k]->id : white); glActiveTexture(GL_TEXTURE0); }
+        if (g->s[i].loc != -1) glUniform1i(g->s[i].loc, k);
+    }
+    return &g->p;
+}
+
 static uint32_t n_draw, n_skip;
 void vr_gfx_draw(const gdraw *d) {
     static const GLenum T[6] = {0, GL_POINTS, GL_LINES, GL_LINE_STRIP, GL_TRIANGLES, GL_TRIANGLE_STRIP};
     if (!ready) return;
     if (!d->count || !d->verts || topo < 1 || topo > 5 || !d->mvp) { n_skip++; return; }
-    gtex *t = d->textured ? cur_tex : NULL;
+    gtex *t = d->textured ? cur_tex[0] : NULL;
+    if (d->sh) for (int i = 1; i < 3; i++) if (cur_tex[i] && !cur_tex[i]->id && cur_tex[i]->page) page_load(cur_tex[i]);
     if (t && !t->id && t->page) page_load(t);
     if (d->textured && (!t || !t->id)) { n_skip++; return; }
     if (!target(cur_rt)) { n_skip++; return; }
@@ -284,19 +424,24 @@ void vr_gfx_draw(const gdraw *d) {
         if (t->wrap != cur_wrap) { GLint f = cur_wrap ? GL_REPEAT : GL_CLAMP_TO_EDGE; t->wrap = cur_wrap;
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, f); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, f); }
     }
-    const prog *q = d->atest ? &P_test : &P_plain;
-    glUseProgram(q->id);
+    int skip = 0; const prog *g = d->sh ? gsh_use(d, &skip) : NULL;
+    if (skip) { n_skip++; return; }
+    const prog *q = g ? g : d->atest ? &P_test : &P_plain;
+    if (!g) glUseProgram(q->id);
     glUniformMatrix4fv(q->m, 1, GL_FALSE, d->mvp);
-    glUniform4f(q->wz, d->wv ? d->wv[2] : 0, d->wv ? d->wv[6] : 0, d->wv ? d->wv[10] : 0, d->wv ? d->wv[14] : 0);
-    glUniform2f(q->fg, d->fog_start, d->fog_rcp);
+    if (!g) glUniform4f(q->wz, d->wv ? d->wv[2] : 0, d->wv ? d->wv[6] : 0, d->wv ? d->wv[10] : 0, d->wv ? d->wv[14] : 0);
+    if (!g) glUniform2f(q->fg, d->fog_start, d->fog_rcp);
     glUniform1f(q->fy, cur_rt->backbuf ? 1.0f : -1.0f);
-    glUniform1i(q->s, 0);
-    glUniform4f(q->fc, d->fog_col[0], d->fog_col[1], d->fog_col[2], d->fog ? 1.0f : 0.0f);
-    if (d->atest) glUniform1f(q->ar, d->aref);
+    if (!g) glUniform1i(q->s, 0);
+    if (!g) glUniform4f(q->fc, d->fog_col[0], d->fog_col[1], d->fog_col[2], d->fog ? 1.0f : 0.0f);
+    if (!g && d->atest) glUniform1f(q->ar, d->aref);
+    int use_c = !g || g->use_c, use_t = !g || g->use_t;
     glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, d->stride, d->verts + d->o_pos);
-    if (d->o_col >= 0) { glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, d->stride, d->verts + d->o_col); }
+    if (!use_c) glDisableVertexAttribArray(1);
+    else if (d->o_col >= 0) { glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, d->stride, d->verts + d->o_col); }
     else { glDisableVertexAttribArray(1); glVertexAttrib4f(1, 1, 1, 1, 1); }
-    if (d->o_tex >= 0) { glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, d->stride, d->verts + d->o_tex); }
+    if (!use_t) glDisableVertexAttribArray(2);
+    else if (d->o_tex >= 0) { glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, d->stride, d->verts + d->o_tex); }
     else { glDisableVertexAttribArray(2); glVertexAttrib2f(2, 0, 0); }
     glDrawArrays(T[topo], 0, d->count);
     n_draw++;
@@ -307,6 +452,7 @@ void vr_gfx_present(void) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     vglSwapBuffers(GL_FALSE);
     frame++;
+    if (frame % 8 == 0 && vglMemFree(VGL_MEM_VRAM) < VRAM_SPARE + (4u << 20)) evict(30);
     if (frame <= 3 || frame % 60 == 0) {
         uint64_t t = sceKernelGetProcessTimeWide();
         vr_log("fotograma %u a los %u ms (%u ms desde el aviso anterior): %u dibujos, %u saltados, error GL %x\n", (unsigned)frame,

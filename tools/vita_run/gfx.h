@@ -17,6 +17,8 @@ typedef struct {
     const float *mvp, *wv;      /* mundo-vista-proyeccion y mundo-vista */
     int textured, fog, atest;
     float fog_start, fog_rcp, fog_col[3], aref;
+    struct gshader *sh;         /* shader del juego (NULL: el basico) y sus constantes */
+    const uint8_t *ucb; uint32_t ucb_size;
 } gdraw;
 
 void vr_gfx_init(void);
@@ -24,7 +26,8 @@ gtex *vr_gfx_tex_new(uint32_t w, uint32_t h, uint32_t fmt, uint32_t bind, int ba
 void vr_gfx_tex_free(gtex *t);
 void vr_gfx_tex_upload(gtex *t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *src, uint32_t pitch);
 void vr_gfx_target(gtex *t);
-void vr_gfx_texture(gtex *t);
+void vr_gfx_texture(int unit, gtex *t);
+struct gshader *vr_gfx_shader(const void *dxbc, uint32_t n);  /* por su huella (shdrconv.py); NULL si no es del juego */
 void vr_gfx_viewport(const float *v);       /* D3D11_VIEWPORT */
 void vr_gfx_scissor(const int32_t *r);      /* D3D11_RECT */
 void vr_gfx_raster(const uint32_t *d);      /* D3D11_RASTERIZER_DESC */

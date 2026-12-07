@@ -19,7 +19,7 @@ Port experimental de **Rivals of Aether** para PlayStation Vita. El código del 
 | Arranque | ✅ Unos 2 minutos hasta el título |
 | Pantalla de título | ✅ 58–60 fps |
 | Menús y selección de personaje | 🔶 Se ven y responden a los botones; 12–20 fps |
-| Combate de demostración de 4 personajes | 🔶 Escenario, marcadores y efectos a 17–21 fps; **los luchadores salen como siluetas** (faltan los shaders del juego) |
+| Combate de demostración de 4 personajes | 🔶 Completo en pantalla, a 8–21 fps según el escenario |
 | Combate iniciado por el jugador | ⬜ Sin probar |
 | Sonido y música | ⬜ |
 | Juego en línea y Workshop de Steam | Fuera del proyecto |
@@ -61,7 +61,7 @@ Las direcciones del código están fijadas para ese `.exe`: con otra build no fu
 2. **Runtime nativo** (`tools/rt_native.c`): las funciones de GameMaker más usadas, reescritas a mano en C.
 3. **Arnés de PC** (`tools/h2/`): ejecuta el juego traducido en Windows para comprobar cada cambio antes de llevarlo a la consola.
 4. **Capa de la Vita** (`tools/vita_run/`): archivos, memoria, hilos, ventana y mando de Windows, y Direct3D 11 sobre vitaGL.
-5. **Datos**: `texconv.py` pasa las texturas a 8 bits con paleta, `datacut.py` recorta `data.win` y `fontcut.py` la fuente japonesa, para que todo quepa en la memoria de la Vita.
+5. **Datos**: `texconv.py` pasa las texturas a 8 bits con paleta, `shdrconv.py` extrae los shaders, `datacut.py` recorta `data.win` y `fontcut.py` la fuente japonesa, para que todo quepa en la memoria de la Vita.
 
 ### Requisitos
 
@@ -120,7 +120,7 @@ Comprobados en la consola: START, ✕ y abajo. El resto, sin probar.
 | Boot | ✅ About 2 minutes to the title screen |
 | Title screen | ✅ 58–60 fps |
 | Menus and character select | 🔶 Drawn and responding to the buttons; 12–20 fps |
-| 4-character demo fight | 🔶 Stage, HUD and effects at 17–21 fps; **fighters are plain silhouettes** (game shaders missing) |
+| 4-character demo fight | 🔶 Fully drawn, 8–21 fps depending on the stage |
 | Player-started match | ⬜ Untested |
 | Sound and music | ⬜ |
 | Steam online play and Workshop | Out of scope |

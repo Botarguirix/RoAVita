@@ -59,7 +59,10 @@ void vr_prof_dump(uint32_t frames) {
     double ms = (double)(now - last) / 1000.0 / f;
     vr_log("medidor: %u fotogramas, %.1f ms cada uno:", (unsigned)f, ms);
     for (int i = 0; i < 5; i++) { vr_log(" %s %.1f", W[i], ms * count[i] / t); count[i] = 0; }
-    vr_log("\n"); clocks();
+    extern uint32_t vr_pool_used(void); extern uint32_t g_memo_n[3];
+    vr_log("; heap %u KiB; mando: %u recordados, %u calculados, %u sin recordar\n", (unsigned)(vr_pool_used() >> 10),
+           (unsigned)g_memo_n[0], (unsigned)g_memo_n[1], (unsigned)g_memo_n[2]);
+    clocks();
     for (int j = 0; j < 45; j++) {
         uint32_t best = 0, bn = 0, sum = 0;
         for (uint32_t k = 0; k < N; k++) if (!(tab[k].line & SEEN) && tab[k].n > bn) { bn = tab[k].n; best = k; }

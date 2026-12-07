@@ -22,6 +22,7 @@ typedef struct {
     uint8_t *map; uint32_t map_size;
     gtex *tx;             /* texturas: su lado de vitaGL (gfx.c) */
     int o_pos, o_col, o_tex;             /* InputLayout: desplazamientos en el vertice (-1: no lo lleva) */
+    struct gshader *sh;                  /* shader de pixeles del juego (gfx.c) */
     int game, textured;                  /* shaders: del juego (GLSL) o de GameMaker; si muestrea textura */
 } comobj;
 
@@ -132,7 +133,12 @@ static void draw(uint32_t n, uint32_t start) {
     uint32_t at = cx.off + start * cx.stride;
     if (vb && vb->map && l->o_pos >= 0 && at + n * cx.stride <= vb->map_size) d.verts = vb->map + at;
     if (vs->game) {  /* $Globals de los shaders del juego: gm_Matrices en 432 (vista-mundo 3, completa 4) */
-        const uint8_t *c = cbuf(cx.vcb[0], 752); if (c) { d.wv = (const float *)(c + 624); d.mvp = (const float *)(c + 688); }
+        const uint8_t *c = cbuf(cx.vcb[0], 752); static float wv[16], mvp[16];
+        if (c) {  /* estos shaders las multiplican por filas (dp4): van traspuestas respecto a las del basico */
+            const float *a = (const float *)(c + 624), *b = (const float *)(c + 688);
+            for (int i = 0; i < 16; i++) { wv[i] = a[(i & 3) * 4 + (i >> 2)]; mvp[i] = b[(i & 3) * 4 + (i >> 2)]; }
+            d.wv = wv; d.mvp = mvp;
+        }
     } else {
         const uint8_t *c = cbuf(cx.vcb[0], 192), *f = cbuf(cx.vcb[1], 16), *p = ps->game ? NULL : cbuf(cx.pcb, 32);
         if (c) { d.wv = (const float *)(c + 64); d.mvp = (const float *)(c + 128); }
@@ -142,6 +148,7 @@ static void draw(uint32_t n, uint32_t start) {
         }
         if (p) { uint32_t a; memcpy(&a, p + 16, 4); d.atest = a != 0; memcpy(&d.aref, p + 20, 4); }
     }
+    if (ps->game && ps->sh) { d.sh = ps->sh; d.ucb = cbuf(cx.pcb, 16); d.ucb_size = d.ucb ? OBJ(cx.pcb)->map_size : 0; }
     vr_where = 1; vr_gfx_draw(&d); vr_where = 4;
 }
 static void set_desc(uint32_t obj, uint32_t src, uint32_t n) {
@@ -259,7 +266,7 @@ static uint64_t com_call2(uint32_t slot, uint32_t esp) {
         if (!ARG(4)) break;
         uint32_t n = obj_new(m->out_if, self); comobj *q = OBJ(n);
         if (slot_special[slot] == SP_VS) q->game = !has(ARG(1), ARG(2), "ModelViewProjection");
-        else { q->game = !has(ARG(1), ARG(2), "MaterialConstantBuffer"); q->textured = has(ARG(1), ARG(2), "simpleTexture") || has(ARG(1), ARG(2), "gm_BaseTexture"); }
+        else { q->game = !has(ARG(1), ARG(2), "MaterialConstantBuffer"); q->textured = has(ARG(1), ARG(2), "simpleTexture") || has(ARG(1), ARG(2), "gm_BaseTexture"); if (q->game) q->sh = vr_gfx_shader(P(ARG(1)), ARG(2)); }
         ST32(ARG(4), n);
         break;
     }
@@ -293,7 +300,7 @@ static uint64_t com_call2(uint32_t slot, uint32_t esp) {
     case SP_SETPS: cx.ps = ARG(1); break;
     case SP_VSCB: for (uint32_t i = 0; i < ARG(2); i++) if (ARG(1) + i < 2) cx.vcb[ARG(1) + i] = LD32(ARG(3) + 4 * i); break;
     case SP_PSCB: if (!ARG(1) && ARG(2)) cx.pcb = LD32(ARG(3)); break;
-    case SP_SRV: if (!ARG(1) && ARG(2)) vr_gfx_texture(tex_of(LD32(ARG(3)))); break;
+    case SP_SRV: for (uint32_t i = 0; i < ARG(2) && ARG(1) + i < 3; i++) vr_gfx_texture((int)(ARG(1) + i), tex_of(LD32(ARG(3) + 4 * i))); break;
     case SP_SAMPLER: if (!ARG(1) && ARG(2) && LD32(ARG(3))) vr_gfx_sampler((const uint32_t *)(void *)OBJ(LD32(ARG(3)))->desc); break;
     case SP_TARGET: vr_gfx_target(ARG(1) && ARG(2) ? tex_of(LD32(ARG(2))) : NULL); break;
     case SP_BLEND: if (ARG(1)) vr_gfx_blend((const uint32_t *)(void *)OBJ(ARG(1))->desc); break;

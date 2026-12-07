@@ -5,6 +5,8 @@
    de 16 bytes marcado como usado, asi la union de libres nunca cruza de una zona a otra.
    Bloques con cabecera de 16 bytes (payload alineado a 16) y pie (etiquetas de frontera), partidos
    al reservar y unidos con sus vecinos libres al liberar; 40 listas libres por tamano.
+   En la lista del propio tamano solo se miran 8 huecos (con miles, recorrerla entera paraba el juego);
+   en las siguientes vale cualquiera. Si no hay, se vuelve a la primera y se mira entera.
    Un solo hilo en la Vita (el arnes de PC lo protege con una seccion critica). */
 #include <stdint.h>
 #include <string.h>
@@ -60,8 +62,11 @@ void vr_pool_init(uint8_t *a, uint8_t *b) {
 void *vr_pool_alloc(uint32_t n) {
     if (!nreg) return NULL;
     uint32_t s = (n + 16 + 15) & ~15u; if (s < 32) s = 32;
-    for (int k = bin_of(s); k < NBIN; k++)
-        for (fb *f = bins[k]; f; f = f->next) {
+    int k0 = bin_of(s);
+    for (int pass = 0; pass < 2; pass++)
+    for (int k = k0; k < (pass ? k0 + 1 : NBIN); k++) {
+        int left = !pass && k == k0 && k < NBIN - 1 ? 8 : 0x7FFFFFFF;
+        for (fb *f = bins[k]; f && left--; f = f->next) {
             uint32_t fs = SZ(f->head);
             if (fs < s) continue;
             unlink_(f);
@@ -74,6 +79,7 @@ void *vr_pool_alloc(uint32_t n) {
             used_bytes += s; if (used_bytes > peak) peak = used_bytes;
             return b + 16;
         }
+    }
     return NULL;
 }
 int vr_pool_owns(const void *p) {
