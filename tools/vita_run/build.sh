@@ -11,7 +11,7 @@ mkdir -p "$W"
 [ -f "$RV/vitaGL/libvitaGL.a" ] || { echo "error: falta ~/rv/vitaGL (bash tools/vita_run/vitagl.sh)"; exit 1; }
 t0=$(date +%s)
 python3 "$REPO/tools/dispatch.py" "$RV/roa.exe" "$RV/funciones.tsv" "$C/externas.txt" "$W/dispatch.c"
-CF="-O1 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -I $REPO/tools -I $C"
+CF="${EXP:+-DGFX_EXP} -O1 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -I $REPO/tools -I $C"
 arm-vita-eabi-gcc $CF -w -c "$W/dispatch.c" -o "$W/dispatch.o"
 arm-vita-eabi-gcc $CF -w -c "$REPO/tools/rt_native.c" -o "$W/rt_native.o"
 arm-vita-eabi-gcc $CF -Wall -c "$REPO/tools/imgload.c" -o "$W/imgload.o"

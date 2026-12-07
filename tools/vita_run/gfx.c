@@ -407,15 +407,65 @@ static const prog *gsh_use(const gdraw *d, int *skip) {
 }
 
 static uint32_t n_draw, n_skip;
+#ifdef GFX_EXP  /* experimento (EXP=1 build.sh): cada periodo del medidor quita algo, para ver que gasta la GPU */
+int vr_exp, vr_list; static const char *const EXP[] = {"normal", "sin shaders del juego", "cambio de color con el basico", "sin dibujos en superficies secundarias", "sin dibujos grandes con mezcla", "sin prueba de alfa", "nada en pantalla"};
+const char *vr_exp_name(void) { return EXP[vr_exp % 7]; }
+static int exp_skip(gdraw *d, const gtex *t) {
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, area = 0, px[3] = {0}, py[3] = {0};
+    for (uint32_t i = 0; i < d->count; i++) {
+        float p[3]; memcpy(p, d->verts + i * d->stride + d->o_pos, 12); const float *m = d->mvp;
+        float x = (p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12]) * 0.5f * vp[2], y = (p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13]) * 0.5f * vp[3];
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        px[i % 3] = x; py[i % 3] = y;
+        if (i % 3 == 2) { float a = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]); area += (a < 0 ? -a : a) / 2; }
+    }
+    if (vr_list) vr_log("    en %ux%u%s: %u vertices, area %u px, caja %dx%d, textura %ux%u%s, shader %08x, mezcla %u (%u,%u), alfa %d%s", cur_rt ? (unsigned)cur_rt->w : 0, cur_rt ? (unsigned)cur_rt->h : 0,
+        cur_rt && cur_rt->backbuf ? " (pantalla)" : "", (unsigned)d->count, (unsigned)area, (int)(x1 - x0), (int)(y1 - y0), t ? (unsigned)t->w : 0, t ? (unsigned)t->h : 0, t && t->fbo ? " (superficie)" : "",
+        d->sh ? (unsigned)d->sh->hash : 0, (unsigned)blend[0], (unsigned)blend[1], (unsigned)blend[2], d->atest, "\n");
+    switch (vr_exp % 7) {
+    case 1: return d->sh != NULL;
+    case 2: if (d->sh && d->sh->hash == COLOR_REPLACE) d->sh = NULL; return 0;
+    case 3: return cur_rt && !cur_rt->backbuf && cur_rt->w != 960;
+    case 4: return blend[0] && area > 100000 && cur_rt && !cur_rt->backbuf;
+    case 5: d->atest = 0; return 0;
+    case 6: return 1;
+    }
+    return 0;
+}
+#endif
+/* Triangulos con alfa 0 en sus tres vertices: con mezcla SRC_ALPHA no se ven, pero la GPU los pinta. En Practica,
+   un aviso ya desvanecido seguia costando ~20 ms (1066 letras, 8,9 millones de pixeles). 1: no queda nada. */
+static int drop_invisible(gdraw *d) {
+    static uint8_t *buf; enum { MAX = 200000 };
+    if (!blend[0] || blend[1] != 5 || (blend[2] != 6 && blend[2] != 2) || topo != 4 || d->sh || d->o_col < 0) return 0;
+    const uint8_t *c = d->verts + d->o_col + 3; uint32_t n = d->count / 3, st = d->stride, bad = 0;
+    for (uint32_t i = 0; i < n; i++, c += 3 * st) bad += !(c[0] | c[st] | c[2 * st]);
+    if (!bad) return 0;
+    if (bad == n) return 1;
+    if (bad < 40 || (n - bad) * 3 * st > MAX || (!buf && !(buf = malloc(MAX)))) return 0;
+    uint8_t *o = buf; c = d->verts + d->o_col + 3;
+    for (uint32_t i = 0; i < n; i++, c += 3 * st) if (c[0] | c[st] | c[2 * st]) { memcpy(o, d->verts + i * 3 * st, 3 * st); o += 3 * st; }
+    d->verts = buf; d->count = (n - bad) * 3;
+    return 0;
+}
 void vr_gfx_draw(const gdraw *d) {
     static const GLenum T[6] = {0, GL_POINTS, GL_LINES, GL_LINE_STRIP, GL_TRIANGLES, GL_TRIANGLE_STRIP};
     if (!ready) return;
     if (!d->count || !d->verts || topo < 1 || topo > 5 || !d->mvp) { n_skip++; return; }
+    gdraw vis = *d; d = &vis;
+    if (drop_invisible(&vis)) return;
     gtex *t = d->textured ? cur_tex[0] : NULL;
     if (d->sh) for (int i = 1; i < 3; i++) if (cur_tex[i] && !cur_tex[i]->id && cur_tex[i]->page) page_load(cur_tex[i]);
     if (t && !t->id && t->page) page_load(t);
     if (d->textured && (!t || !t->id)) { n_skip++; return; }
     if (!target(cur_rt)) { n_skip++; return; }
+#ifdef GFX_EXP
+    gdraw dx = *d; d = &dx;
+    if (exp_skip(&dx, t)) { n_skip++; return; }
+#endif
     glViewport(vp[0], ry(cur_rt, vp[1], vp[3]), vp[2], vp[3]);
     if (scissor_on) { glEnable(GL_SCISSOR_TEST); glScissor(sc[0], ry(cur_rt, sc[1], sc[3]), sc[2], sc[3]); } else glDisable(GL_SCISSOR_TEST);
     if (blend[0]) {
@@ -459,6 +509,9 @@ void vr_gfx_present(void) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     vglSwapBuffers(GL_FALSE);
     frame++;
+#ifdef GFX_EXP
+    { static uint64_t last; uint64_t now = sceKernelGetProcessTimeWide(); vr_list = now - last > 30000000u && now > 100000000u; if (vr_list) { last = now; vr_log("  lista de dibujos del fotograma %u:\n", (unsigned)frame); } }
+#endif
     if (frame % 8 == 0 && vglMemFree(VGL_MEM_VRAM) < VRAM_SPARE + (4u << 20) && !evict(30) && nspare) {  /* despues, una superficie guardada */
         nspare--; glDeleteFramebuffers(1, &spare[nspare].fbo); glDeleteTextures(1, &spare[nspare].id);
     }

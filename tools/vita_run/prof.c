@@ -84,5 +84,8 @@ void vr_prof_dump(uint32_t frames) {
                (int)tab[best].line, ms * sum / t);
         tab[best].line |= SEEN;
     }
+#ifdef GFX_EXP
+    { extern int vr_exp; extern const char *vr_exp_name(void); vr_log("  experimento hasta aqui: %s\n", vr_exp_name()); if (now > 215000000u) vr_exp++; }
+#endif
     memset(tab, 0, sizeof tab); total = 0; f0 = frames; last = sceKernelGetProcessTimeWide(); hold = 0;
 }
