@@ -123,6 +123,7 @@ void vr_gfx_init(void) {
 #define BUF (5u << 20)
 static uint8_t *page_buf, *zone, *zpal; static gtex *owner[NUNIT];
 static SceUID pack = -1; static struct { uint32_t page, w, h, off, n; } pidx[128]; static uint32_t npidx;
+static uint32_t zcol[NUNIT][256];  /* copia de las paletas: leer la CDRAM es lento */
 static uint32_t page_ids[256]; /* pagina de data.win -> huella (datacut.py) */
 static void *block(const char *nm, int type, uint32_t sz) {
     void *b = NULL; SceUID u = sceKernelAllocMemBlock(nm, type, sz, NULL);
@@ -183,6 +184,7 @@ static void params(gtex *t) {
 }
 void vr_gfx_tex_upload(gtex *t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *src, uint32_t pitch) {
     if (!ready || !t || !src || (t->fmt != 28 && t->fmt != 87)) return;
+    t->known = 0;
     static int n; int lg = n++ < 130;
     if (!w || !h || x + w > t->w || y + h > t->h || t->backbuf) {
         static int m; if (m++ < 20) vr_log("  subida fuera de limites: %u,%u %ux%u en una textura de %ux%u (pantalla %d)\n", (unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h, (unsigned)t->w, (unsigned)t->h, t->backbuf);
@@ -247,7 +249,7 @@ static void page_load(gtex *t) {
         if (r != 1024 + sz) { vr_log("  pagina %08x: no se puede leer\n", (unsigned)t->page); t->page = 0; return; }
     }
     uint64_t t1 = sceKernelGetProcessTimeWide();
-    memcpy(zone + (uint32_t)k * UNIT, page_buf, sz); memcpy(zpal + k * 1024, pal, 1024);
+    memcpy(zone + (uint32_t)k * UNIT, page_buf, sz); memcpy(zpal + k * 1024, pal, 1024); memcpy(zcol[k], pal, 1024); t->slot = k;
     for (uint32_t i = 0; i < n; i++) owner[(uint32_t)k + i] = t;
     npages++; t->used = frame;
     static const uint32_t dummy[64]; glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
@@ -340,6 +342,7 @@ void vr_gfx_topology(uint32_t t) { topo = t; }
 
 void vr_gfx_clear(gtex *t, const float *c) {
     if (!ready || !target(t)) return;
+    t->known = !t->backbuf && c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 0; t->box[0] = t->box[1] = 1e9f; t->box[2] = t->box[3] = -1e9f;
     glDisable(GL_SCISSOR_TEST); glColorMask(1, 1, 1, 1);
     glViewport(0, ry(t, 0, t->h), t->w, t->h);
     glClearColor(c[0], c[1], c[2], c[3]); glClear(GL_COLOR_BUFFER_BIT);
@@ -454,6 +457,79 @@ static void to_hsv(const float *c, float *o) {
     if (C > 0) { h = M == c[2] ? (c[0] - c[1]) / C + 4 : M == c[1] ? (c[2] - c[0]) / C + 2 : (c[1] - c[2]) / C; h /= 6; if (h < 0) h += 1; }
     o[0] = h; o[1] = C > 0 ? C / M : 0; o[2] = M; o[3] = c[3];
 }
+/* Cambio de color de los luchadores sin shader: las paginas tienen 256 colores, asi que se calcula en la CPU la paleta
+   ya cambiada, una vez por personaje y pagina, y se dibuja normal. Por pixel era lo que mas gastaba la GPU (hasta 70 ms
+   por fotograma). Misma cuenta que FAST_FS. NULL: no hay sitio, que lo haga el shader. */
+#define NPAL 128
+static uint8_t *pal_get(const gtex *t, const uint8_t *ucb) {
+    static uint8_t *mem; static struct { uint32_t key, page, used; } e[NPAL]; uint32_t key = 2166136261u; int k = 0;
+    if (!mem) { mem = vglAlloc(NPAL * 1024 + 64, VGL_MEM_VRAM); if (!mem) return NULL; mem = (uint8_t *)(((uintptr_t)mem + 63) & ~63u); }
+    for (int i = 0; i < 576; i += 4) { uint32_t v; memcpy(&v, ucb + i, 4); key = (key ^ v) * 16777619u; key ^= key >> 15; }
+    for (int i = 0; i < NPAL; i++) { if (e[i].key == key && e[i].page == t->page) { e[i].used = frame; return mem + i * 1024; } if (e[i].used < e[k].used) k = i; }
+    if (e[k].used && e[k].used + 4 >= frame) return NULL;
+    e[k].key = key; e[k].page = t->page; e[k].used = frame;
+    float bl[36], in[36], out[36], tl[36], ih[36], oh[36]; uint32_t np[256];
+    memcpy(bl, ucb, 144); memcpy(in, ucb + 144, 144); memcpy(out, ucb + 288, 144); memcpy(tl, ucb + 432, 144);
+    for (int i = 0; i < 9; i++) { to_hsv(in + 4 * i, ih + 4 * i); to_hsv(out + 4 * i, oh + 4 * i); }
+    for (int c = 0; c < 256; c++) {
+        uint32_t v = zcol[t->slot][c]; np[c] = v; if (!(v >> 24)) continue;
+        float px[4], h[4], r[4]; int hit = -1; for (int j = 0; j < 4; j++) px[j] = (float)(v >> 8 * j & 255) / 255.0f;
+        to_hsv(px, h); float d[4], dd[4];
+        for (int i = 0; i < 9; i++) {
+            int ok = 1; for (int j = 0; j < 4; j++) { dd[j] = h[j] - ih[4 * i + j]; if (!j) dd[0] -= __builtin_floorf(dd[0] + 0.5f); if (!(__builtin_fabsf(dd[j]) <= tl[4 * i + j] + 0.001f)) { ok = 0; break; } }
+            if (ok) { hit = i; memcpy(d, dd, 16); }  /* manda el ultimo que coincide */
+        }
+        if (hit < 0) continue;
+        float H = oh[4 * hit] + d[0], S = oh[4 * hit + 1] + d[1], V = oh[4 * hit + 2] + d[2], A = out[4 * hit + 3] + d[3]; H -= __builtin_floorf(H);
+        S = S < 0 ? 0 : S > 1 ? 1 : S; V = V < 0 ? 0 : V > 1 ? 1 : V; r[3] = A < 0 ? 0 : A > 1 ? 1 : A;
+        for (int j = 0; j < 3; j++) { float q = H + (j == 1 ? 0.6666667f : j == 2 ? 0.3333333f : 0); q = __builtin_fabsf((q - __builtin_floorf(q)) * 6 - 3) - 1; q = q < 0 ? 0 : q > 1 ? 1 : q; r[j] = V * (1 + (q - 1) * S); }
+        np[c] = 0; for (int j = 0; j < 4; j++) {
+            float o = out[4 * hit + j], q = o + (r[j] - o) * bl[4 * hit]; if (j == 3 && q > px[3]) q = px[3];
+            q = q < 0 ? 0 : q > 1 ? 1 : q; np[c] |= (uint32_t)(q * 255.0f + 0.5f) << 8 * j;
+        }
+    }
+    memcpy(mem + k * 1024, np, 1024);
+    static uint32_t n; if (++n % 64 == 1) vr_log("  paletas de personaje calculadas: %u\n", (unsigned)n);
+    return mem + k * 1024;
+}
+/* Superficies borradas a transparente: se apunta donde se dibuja y, al copiarlas, solo se copia ese trozo (las cuatro del
+   humo y el polvo ocupan la pantalla entera con casi nada dentro). */
+static void box_add(gtex *t, const gdraw *d) {
+    if (!t->known) return;
+    if (d->count > 600) { t->box[0] = t->box[1] = -1e9f; t->box[2] = t->box[3] = 1e9f; return; }
+    const float *m = d->mvp;
+    for (uint32_t i = 0; i < d->count; i++) {
+        float p[3]; memcpy(p, d->verts + i * d->stride + d->o_pos, 12);
+        float x = (p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12] + 1) * 0.5f * (float)vp[2] + (float)vp[0], y = (1 - p[0] * m[1] - p[1] * m[5] - p[2] * m[9] - m[13]) * 0.5f * (float)vp[3] + (float)vp[1];
+        if (x - 2 < t->box[0]) t->box[0] = x - 2;
+        if (y - 2 < t->box[1]) t->box[1] = y - 2;
+        if (x + 2 > t->box[2]) t->box[2] = x + 2;
+        if (y + 2 > t->box[3]) t->box[3] = y + 2;
+    }
+}
+static int box_crop(gdraw *d, const gtex *t) {  /* 1: no hay nada que copiar */
+    static uint8_t b[6 * 64] __attribute__((aligned(8))); float q[2][2], z[2][2]; int lo[2] = {0, 0}, hi[2] = {0, 0}; const uint32_t st = d->stride;
+    if (!t->known || d->sh || !blend[0] || blend[1] != 5 || (blend[2] != 6 && blend[2] != 2) || (blend[5] != 6 && blend[5] != 2) || blend[3] != 1 || cur_wrap || topo != 4 || d->o_tex < 0) return 0;
+    if (t->box[0] >= t->box[2]) return 1;
+    if (d->count != 6 || st > 64) return 0;
+    memcpy(b, d->verts, 6 * st);
+#define VP(i, a) (*(float *)(b + (i) * st + d->o_pos + 4 * (a)))
+#define VT(i, a) (*(float *)(b + (i) * st + d->o_tex + 4 * (a)))
+    for (int a = 0; a < 2; a++) {
+        for (int i = 1; i < 6; i++) { if (VT(i, a) < VT(lo[a], a)) lo[a] = i; if (VT(i, a) > VT(hi[a], a)) hi[a] = i; }
+        z[a][0] = VT(lo[a], a); z[a][1] = VT(hi[a], a); q[a][0] = VP(lo[a], a); q[a][1] = VP(hi[a], a);
+        if (!(z[a][0] < z[a][1])) return 0;
+        for (int i = 0; i < 6; i++) if (!((VT(i, a) == z[a][0] && VP(i, a) == q[a][0]) || (VT(i, a) == z[a][1] && VP(i, a) == q[a][1]))) return 0;  /* girado: entero */
+    }
+    for (int a = 0; a < 2; a++) {
+        float n = (float)(a ? t->h : t->w), u0 = __builtin_floorf(t->box[a]) / n, u1 = __builtin_ceilf(t->box[a + 2]) / n, k = (q[a][1] - q[a][0]) / (z[a][1] - z[a][0]);
+        if (u0 < z[a][0]) u0 = z[a][0];
+        if (u1 > z[a][1]) u1 = z[a][1];
+        if (u0 >= u1) return 1;
+        for (int i = 0; i < 6; i++) { int up = VT(i, a) == z[a][1]; float u = up ? u1 : u0; if (u != (up ? z[a][1] : z[a][0])) { VP(i, a) = q[a][0] + (u - z[a][0]) * k; VT(i, a) = u; } }
+    }
+    d->verts = b; return 0;
+}
 /* prepara el programa del juego; NULL: usar el basico; *skip: no dibujar */
 static const prog *gsh_use(const gdraw *d, int *skip) {
     struct gshader *g = d->sh; int special = 1;
@@ -543,7 +619,15 @@ void vr_gfx_draw(const gdraw *d) {
     if (d->sh) for (int i = 1; i < 3; i++) if (cur_tex[i]) { cur_tex[i]->used = frame; if (!cur_tex[i]->id && cur_tex[i]->page) page_load(cur_tex[i]); }
     if (t && !t->id && t->page) page_load(t);
     if (d->textured && (!t || !t->id)) { n_skip++; return; }
+    uint8_t *np = NULL; extern int vr_opt_fx(void);
+    if (d->sh && d->sh->hash == COLOR_REPLACE && t && t->page && d->ucb && d->ucb_size >= 720) {
+        int special; memcpy(&special, d->ucb + 688, 4);
+        if ((!special || d->sh->state < 0 || vr_opt_fx()) && (np = pal_get(t, d->ucb))) { vis.sh = NULL; vis.atest = vis.fog = 0; }
+    }
+    if (d->atest && d->aref < 0.002f && blend[0] && blend[1] == 5 && (blend[2] == 6 || blend[2] == 2) && (blend[5] == 6 || blend[5] == 2)) vis.atest = 0;  /* con alfa 0 la mezcla ya no cambia nada */
+    if (t && box_crop(&vis, t)) return;
     if (!target(cur_rt)) { n_skip++; return; }
+    box_add(cur_rt, d);
 #ifdef GFX_EXP
     gdraw dx = *d; d = &dx;
     if (exp_skip(&dx, t)) { n_skip++; return; }
@@ -582,7 +666,9 @@ void vr_gfx_draw(const gdraw *d) {
     if (!use_t) glDisableVertexAttribArray(2);
     else if (d->o_tex >= 0) { glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, d->stride, d->verts + d->o_tex); }
     else { glDisableVertexAttribArray(2); glVertexAttrib2f(2, 0, 0); }
+    if (np) { glBindTexture(GL_TEXTURE_2D, t->id); sceGxmTextureSetPalette(vglGetGxmTexture(GL_TEXTURE_2D), np); }
     glDrawArrays(T[topo], 0, d->count);
+    if (np) sceGxmTextureSetPalette(vglGetGxmTexture(GL_TEXTURE_2D), zpal + t->slot * 1024);
     n_draw++;
 }
 

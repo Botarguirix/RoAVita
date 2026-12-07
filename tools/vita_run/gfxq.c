@@ -44,6 +44,7 @@ static uint8_t *q; static volatile uint32_t head, tail;            /* posiciones
 static volatile int idle; static SceUID s_work, s_frame; SceUID vr_gfx_tid = -1;
 #define BAR() __asm__ volatile("dmb" ::: "memory")
 
+uint32_t vr_ops[16][2];
 uint32_t vr_q_us[2];  /* microsegundos del hilo: sin trabajo y presentando (espera a la GPU) */
 static void run(uint32_t op, uint8_t *b) {
     switch (op) {
@@ -71,7 +72,10 @@ static int worker(SceSize a, void *p) {
             idle = 0; continue;
         }
         BAR(); qh *h = (qh *)(q + tail % QSZ);
-        if (h->op != Q_WRAP) run(h->op, (uint8_t *)(h + 1));
+        if (h->op != Q_WRAP) { uint32_t t = sceKernelGetProcessTimeLow(), o = h->op; run(o, (uint8_t *)(h + 1)); t = sceKernelGetProcessTimeLow() - t;
+            static gtex *rt; static uint32_t key; 
+            if (o == Q_TARGET) { gtex *n = *(gtex **)(h + 1); if (n != rt) { rt = n; vr_ops[14][0]++; } }
+            key = o; vr_ops[key][0]++; vr_ops[key][1] += t; if (o == Q_DRAW && t > 1000) { gdraw *g = (gdraw *)(h + 1); static uint32_t lg; vr_ops[15][0]++; vr_ops[15][1] += t; if (lg++ % 97 == 0) vr_log("  dibujo lento: %u us, destino %ux%u, %u vertices, shader %d\n", (unsigned)t, rt ? (unsigned)rt->w : 0, rt ? (unsigned)rt->h : 0, (unsigned)g->count, g->sh != 0); } }
         BAR(); tail += h->size;
     }
     return 0;

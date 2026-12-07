@@ -98,6 +98,8 @@ void vr_prof_dump(uint32_t frames) {
            (unsigned)g_memo_n[0], (unsigned)g_memo_n[1], (unsigned)g_memo_n[2]);
     { extern uint32_t g_memo_dbg[4]; vr_log("  mando sin recordar: argc %u, tipo %u, resultado %u, valor %d\n", (unsigned)g_memo_dbg[0], (unsigned)g_memo_dbg[1], (unsigned)g_memo_dbg[2], (int)g_memo_dbg[3]); }
     clocks();
+    { extern uint32_t vr_ops[16][2]; static const char *const O[] = {"", "soltar", "subir", "destino", "textura", "vista", "recorte", "raster", "mezcla", "muestreo", "topo", "borrar", "dibujar", "presentar", "cambios de destino", "dibujos lentos"};
+      vr_log("  ordenes:"); for (int i = 1; i < 16; i++) { if (vr_ops[i][0]) vr_log(" %s %.1f (%.2f ms)", O[i], (double)vr_ops[i][0] / f, vr_ops[i][1] / 1000.0 / f); vr_ops[i][0] = vr_ops[i][1] = 0; } vr_log("\n"); }
     for (int j = 0; j < 5; j++) {
         int b = 0; for (int k = 1; k < 2048; k++) if (slot_n[k] > slot_n[b]) b = k;
         if (ms * slot_n[b] / t < 0.2) break;
@@ -121,7 +123,7 @@ void vr_prof_dump(uint32_t frames) {
     }
     memset(inc, 0, sizeof inc);
 #ifdef GFX_EXP
-    { extern int vr_exp; extern const char *vr_exp_name(void); vr_log("  experimento hasta aqui: %s\n", vr_exp_name()); if (now > 215000000u) vr_exp++; }
+    { extern int vr_exp; extern const char *vr_exp_name(void); vr_log("  experimento hasta aqui: %s\n", vr_exp_name()); if (now > 150000000u) vr_exp++; }
 #endif
     memset(tab, 0, sizeof tab); total = 0; f0 = frames; last = sceKernelGetProcessTimeWide(); hold = 0;
 }

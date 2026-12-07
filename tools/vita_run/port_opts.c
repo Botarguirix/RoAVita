@@ -39,6 +39,7 @@ int vr_opt_pad(uint32_t b) {
     text(); return 1;
 }
 void vr_opt_drawn(void) { draws++; }
+int vr_opt_fx(void) { return opt.fx; }
 void vr_opt_rates(unsigned *s, unsigned *d) { *s = f_steps; *d = f_draws; }
 
 /* banco de pruebas (existe ux0:data/rivals/banco.txt): la semilla del azar es fija hasta que aparecen los luchadores y

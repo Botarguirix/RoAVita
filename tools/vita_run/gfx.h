@@ -9,6 +9,8 @@ typedef struct {
     uint32_t page;              /* huella de la pagina convertida (texconv.py), o 0 */
     uint32_t used;              /* ultimo fotograma en que se uso */
     int linear, wrap;
+    int slot;                   /* trozo de la zona de paginas */
+    int known; float box[4];    /* superficie borrada a transparente: rectangulo donde se ha dibujado despues */
 } gtex;
 
 typedef struct {
