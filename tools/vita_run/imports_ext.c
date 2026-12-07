@@ -52,7 +52,8 @@ static uint64_t steam_false(uint32_t esp) { return ret_cdecl(esp, 0); }
 static uint64_t steam_void(uint32_t esp) { return ret_cdecl(esp, 0); }
 /* XINPUT_GAMEPAD desde sceCtrl. L es LB y R es RT (en el juego se pueden reasignar). 1167: no conectado */
 static int16_t axis(int v, int flip) {
-    v = (v - 128) * 258; if (flip) v = -v;
+    v -= 128; if (flip) v = -v;
+    v = v > 20 ? (v - 20) * 306 : v < -20 ? (v + 20) * 306 : 0;  /* holgura del stick: sin esto el cursor se movia solo */
     return (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
 }
 static void pad_read(uint8_t g[12]) {

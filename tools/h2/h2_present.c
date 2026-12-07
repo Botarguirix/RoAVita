@@ -147,6 +147,7 @@ static void prof_frame(LONG n) {
 
 static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UINT flags) {
     LONG n = InterlockedIncrement(&nframes);
+    if (n == 900) { extern uint32_t g_memo_n[3], g_memo_dbg[4]; h2_log("memo: %u %u %u, argc %u tipo %u resultado %u valor %d\n", g_memo_n[0], g_memo_n[1], g_memo_n[2], g_memo_dbg[0], g_memo_dbg[1], g_memo_dbg[2], (int)g_memo_dbg[3]); }
     if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas\n", n);
     keys_frame(sc, n); prof_frame(n);
     if (dump_every ? n % dump_every == 0 :

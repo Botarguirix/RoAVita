@@ -161,7 +161,7 @@ static uint32_t bpp_of(uint32_t fmt) {
 }
 
 static uint64_t com_call2(uint32_t slot, uint32_t esp);
-static uint64_t com_call(uint32_t slot, uint32_t esp) { int w = vr_where; vr_where = 4; uint64_t r = com_call2(slot, esp); vr_where = w; return r; }
+static uint64_t com_call(uint32_t slot, uint32_t esp) { extern volatile uint32_t vr_slot; vr_slot = slot; int w = vr_where; vr_where = 4; uint64_t r = com_call2(slot, esp); vr_where = w; return r; }
 static uint64_t com_call2(uint32_t slot, uint32_t esp) {
     const com_method *m = &com_methods[slot];
     int fi = slot_iface[slot];
@@ -369,3 +369,4 @@ IMP(dxgi, CreateDXGIFactory1) {
     ST32(ARG(1), obj_new(t, 0));
     RET(2, 0);
 }
+const char *vr_slot_name(uint32_t s) { return s < (uint32_t)com_nslot ? com_methods[s].name : "?"; }

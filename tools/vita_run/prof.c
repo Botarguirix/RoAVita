@@ -11,6 +11,9 @@
 #include "vr.h"
 
 volatile int vr_where;
+volatile uint32_t vr_slot;       /* metodo de Direct3D en marcha (com.c) */
+const char *vr_slot_name(uint32_t s);
+static uint16_t slot_n[2048];
 static const char *const W[] = {"juego", "dibujo", "pantalla", "registro", "Direct3D"};
 #define N 4096u
 #define SEEN 0x80000000u
@@ -24,6 +27,7 @@ static int sampler(SceSize a, void *b) {
         sceKernelDelayThread(1000);
         if (hold) continue;
         int w = vr_where; total++; count[w]++;
+        if (w == 4 && vr_slot < 2048) slot_n[vr_slot]++;
         if (w) continue;
         uint32_t p = LD32(D(0x604a560u)), nm = 0, ln = 0;
         if (ok_ptr(p)) { nm = LD32(p + 4); ln = LD32(p + 8) & ~SEEN; }
@@ -62,7 +66,14 @@ void vr_prof_dump(uint32_t frames) {
     extern uint32_t vr_pool_used(void); extern uint32_t g_memo_n[3];
     vr_log("; heap %u KiB; mando: %u recordados, %u calculados, %u sin recordar\n", (unsigned)(vr_pool_used() >> 10),
            (unsigned)g_memo_n[0], (unsigned)g_memo_n[1], (unsigned)g_memo_n[2]);
+    { extern uint32_t g_memo_dbg[4]; vr_log("  mando sin recordar: argc %u, tipo %u, resultado %u, valor %d\n", (unsigned)g_memo_dbg[0], (unsigned)g_memo_dbg[1], (unsigned)g_memo_dbg[2], (int)g_memo_dbg[3]); }
     clocks();
+    for (int j = 0; j < 5; j++) {
+        int b = 0; for (int k = 1; k < 2048; k++) if (slot_n[k] > slot_n[b]) b = k;
+        if (ms * slot_n[b] / t < 0.2) break;
+        vr_log("  Direct3D %5.2f ms %s\n", ms * slot_n[b] / t, vr_slot_name((uint32_t)b)); slot_n[b] = 0;
+    }
+    memset(slot_n, 0, sizeof slot_n);
     for (int j = 0; j < 45; j++) {
         uint32_t best = 0, bn = 0, sum = 0;
         for (uint32_t k = 0; k < N; k++) if (!(tab[k].line & SEEN) && tab[k].n > bn) { bn = tab[k].n; best = k; }

@@ -146,6 +146,10 @@ static void params(gtex *t) {
 void vr_gfx_tex_upload(gtex *t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *src, uint32_t pitch) {
     if (!ready || !t || !src || (t->fmt != 28 && t->fmt != 87)) return;
     static int n; int lg = n++ < 130;
+    if (!w || !h || x + w > t->w || y + h > t->h || t->backbuf) {
+        static int m; if (m++ < 20) vr_log("  subida fuera de limites: %u,%u %ux%u en una textura de %ux%u (pantalla %d)\n", (unsigned)x, (unsigned)y, (unsigned)w, (unsigned)h, (unsigned)t->w, (unsigned)t->h, t->backbuf);
+        return;
+    }
     if (w == t->w && h == t->h && pitch == w * 4 && w >= 256 && h >= 128) {
         const uint8_t *a = src, *z = a + 4 * (w * h - 1);  /* pagina lisa de datacut.py: 5A C3 <numero> */
         if (a[0] == 0x5A && a[1] == 0xC3 && !memcmp(a, z, 4) && !memcmp(a, a + 4 * (w * (h / 2) + w / 2), 4) && page_ids[a[2]]) {
@@ -157,7 +161,7 @@ void vr_gfx_tex_upload(gtex *t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, 
         if (o) { fclose(o); drop(t); t->page = f; return; }
         if (lg) vr_log("  textura %ux%u huella %08x: no es una pagina convertida\n", (unsigned)w, (unsigned)h, (unsigned)f);
     }
-    if (w * h > 1024u * 1024u) { vr_log("  textura %ux%u demasiado grande: no se sube\n", (unsigned)w, (unsigned)h); return; }
+    if (t->w * t->h > 1024u * 1024u) { vr_log("  textura %ux%u demasiado grande: no se sube\n", (unsigned)w, (unsigned)h); return; }
     GLenum ext = t->fmt == 87 ? GL_BGRA : GL_RGBA;
     if (!t->id) {
         glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
@@ -235,13 +239,14 @@ static int target(gtex *t) {  /* 0 si no se puede dibujar ahi */
         }
     if (!t->fbo) {
         if (!t->id) {
+            if (vglMemFree(VGL_MEM_VRAM) < 4 * t->w * t->h + (1u << 20)) { evict(1); static int m; if (m++ < 20) vr_log("  superficie %ux%u: no cabe\n", (unsigned)t->w, (unsigned)t->h); return 0; }
             glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_2D, t->id);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, t->w, t->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); params(t);
         }
         glGenFramebuffers(1, &t->fbo); glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->id, 0);
         static int n;
-        if (n++ < 40) vr_log("  superficie %ux%u: estado %x, CDRAM libre %u KiB\n", (unsigned)t->w, (unsigned)t->h,
+        if (n++ < 40) vr_log("  superficie %ux%u en %p: estado %x, CDRAM libre %u KiB\n", (unsigned)t->w, (unsigned)t->h, (glBindTexture(GL_TEXTURE_2D, t->id), vglGetTexDataPointer(GL_TEXTURE_2D)),
                              (unsigned)glCheckFramebufferStatus(GL_FRAMEBUFFER), (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10));
     }
     glBindFramebuffer(GL_FRAMEBUFFER, t->fbo);
@@ -452,7 +457,9 @@ void vr_gfx_present(void) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     vglSwapBuffers(GL_FALSE);
     frame++;
-    if (frame % 8 == 0 && vglMemFree(VGL_MEM_VRAM) < VRAM_SPARE + (4u << 20)) evict(30);
+    if (frame % 8 == 0 && vglMemFree(VGL_MEM_VRAM) < VRAM_SPARE + (4u << 20) && !evict(30) && nspare) {  /* despues, una superficie guardada */
+        nspare--; glDeleteFramebuffers(1, &spare[nspare].fbo); glDeleteTextures(1, &spare[nspare].id);
+    }
     if (frame <= 3 || frame % 60 == 0) {
         uint64_t t = sceKernelGetProcessTimeWide();
         vr_log("fotograma %u a los %u ms (%u ms desde el aviso anterior): %u dibujos, %u saltados, error GL %x\n", (unsigned)frame,
