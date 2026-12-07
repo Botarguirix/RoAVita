@@ -22,13 +22,13 @@ echo "== compilado en $(( $(date +%s) - t0 )) s; .o $(ls $O/*.o | wc -l); fallos
 grep ^FALLO "$LOG" | head -5
 H="-O1 -fno-strict-aliasing -Wall -Wno-unused-function -DX86_TLS=__thread -DX86_TRACE_ON -I tools"
 gcc $H -c tools/h2/h2.c -o $W/h2.o && gcc $H -c tools/h2/h2_present.c -o $W/h2_present.o && gcc $H -c tools/vita_run/pool.c -o $W/pool.o && gcc $H -c tools/h2/h2_d3dlog.c -o $W/h2_d3dlog.o && gcc -c tools/h2/h2_asm.S -o $W/h2_asm.o &&
-gcc $H -c tools/imgload.c -o $W/imgload.o && gcc $H -w -c tools/rt_native.c -o $W/rt_native.o &&
+gcc $H -c tools/imgload.c -o $W/imgload.o && gcc $H -w -c tools/rt_native.c -o $W/rt_native.o && gcc $H -w -c tools/rt_text.c -o $W/rt_text.o &&
 gcc $H -w -DH2_IMPORTS -c $W/dispatch.c -o $W/dispatch.o &&
 gcc $H -w -c $W/h2_imports.c -o $W/h2_imports.o && gcc $H -w -c $W/h2_entries.c -o $W/h2_entries.o || exit 1
 # solo los objetos con su .c (al reorganizar funciones entre archivos quedan .o huerfanos)
 for o in $O/*.o; do [ -e "$W/c/$(basename "$o" .o).c" ] || rm -f "$o"; done
 ls $W/c/*.c | sed "s#^$W/c/#$O/#; s#\.c\$#.o#" > $W/objs.txt
 t0=$(date +%s)
-gcc -o $W/rivals_h2.exe -Wl,-Map=$W/rivals_h2.map -Wl,--large-address-aware $W/h2.o $W/h2_present.o $W/pool.o $W/h2_d3dlog.o $W/h2_asm.o $W/imgload.o $W/rt_native.o \
+gcc -o $W/rivals_h2.exe -Wl,-Map=$W/rivals_h2.map -Wl,--large-address-aware $W/h2.o $W/h2_present.o $W/pool.o $W/h2_d3dlog.o $W/h2_asm.o $W/imgload.o $W/rt_native.o $W/rt_text.o \
     $W/dispatch.o $W/h2_imports.o $W/h2_entries.o @$W/objs.txt -ld3d11 -ldxguid -lwinmm 2>&1 | head -30
 echo "== enlace $(( $(date +%s) - t0 )) s: $(ls -la $W/rivals_h2.exe 2>/dev/null | awk '{print $5}') bytes" | tee -a "$LOG"

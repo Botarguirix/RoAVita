@@ -18,9 +18,9 @@ Port experimental de **Rivals of Aether** para PlayStation Vita. El código del 
 |---|---|
 | Arranque | ✅ Unos 2 minutos hasta el título |
 | Pantalla de título | ✅ 58–60 fps |
-| Menús y selección de personaje | 🔶 Se ven y responden a los botones; 14–24 fps |
+| Menús y selección de personaje | 🔶 Se ven y responden a los botones; 17–27 fps |
 | Combate de demostración de 4 personajes | 🔶 Completo en pantalla, a 22–28 fps (un escenario medido) |
-| Partida de Práctica | 🔶 Se juega con los botones, a 25–31 fps (probada sin rival) |
+| Partida de Práctica | 🔶 Se juega con los botones, a 35–42 fps (probada sin rival) |
 | Sonido y música | ⬜ |
 | Juego en línea y Workshop de Steam | Fuera del proyecto |
 | Juego entre Vitas (ad hoc, LAN, Internet) | ⬜ Al final del proyecto |
@@ -119,9 +119,9 @@ Comprobados en la consola: START, ✕, ○, □ y la cruceta. Sticks, L, R, △ 
 |---|---|
 | Boot | ✅ About 2 minutes to the title screen |
 | Title screen | ✅ 58–60 fps |
-| Menus and character select | 🔶 Drawn and responding to the buttons; 14–24 fps |
+| Menus and character select | 🔶 Drawn and responding to the buttons; 17–27 fps |
 | 4-character demo fight | 🔶 Fully drawn, 22–28 fps (one stage measured) |
-| Practice match | 🔶 Playable with the buttons, 25–31 fps (tested without an opponent) |
+| Practice match | 🔶 Playable with the buttons, 35–42 fps (tested without an opponent) |
 | Sound and music | ⬜ |
 | Steam online play and Workshop | Out of scope |
 | Vita-to-Vita play (ad hoc, LAN, Internet) | ⬜ At the end of the project |

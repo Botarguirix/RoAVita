@@ -119,7 +119,7 @@ def main():
     w(f"#define TEXT_LO 0x{lo:x}u")
     w(f"#define NPG {npg}u")
     w(f"static const uint32_t K[{len(ents)}] = {{" + ",".join(f"0x{a:x}" for a in ents) + "};")
-    w(f"static const xfn F[{len(ents)}] = {{" + ",".join(f"f_{a:x}" for a in ents) + "};")
+    w(f"static xfn F[{len(ents)}] = {{" + ",".join(f"f_{a:x}" for a in ents) + "};")
     w(f"static const uint{16 if len(ents) < 65536 else 32}_t PG[NPG + 1] = {{" + ",".join(map(str, pg)) + "};")
     w("""/* cache directa de las llamadas indirectas (solo en la Vita: un hilo) */
 #ifdef __vita__
@@ -148,6 +148,10 @@ xfn dispatch(uint32_t a) {
     g_dispatch_miss = a;
     return dispatch_miss;
 }""" % (PAGE, PAGE))
+    w("""/* cambiar una funcion por otra en las llamadas indirectas (antes de usarlas) */
+void dispatch_override(uint32_t a, xfn f) {
+    for (uint32_t i = 0; i < sizeof K / sizeof K[0]; i++) if (K[i] == a) F[i] = f;
+}""")
     # externas rt_XXXX
     ne = nt = 0
     es = set(ents)

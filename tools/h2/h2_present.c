@@ -145,9 +145,20 @@ static void prof_frame(LONG n) {
     }
 }
 
+/* tabla de funciones integradas de GameMaker (nombre y direccion sin reubicar) a builtins.txt */
+#include "../x86rt.h"
+static void h2_builtins(void) {
+    char p[MAX_PATH + 24]; snprintf(p, sizeof p, "%s/../builtins.txt", frames_dir);
+    uint32_t tab = LD32(D(0x6063B90u)); FILE *f = tab ? fopen(p, "w") : NULL;
+    for (uint32_t i = 0; f && i < 4000; i++) {
+        const char *c = P(tab + i * 0x4Cu); if (IsBadReadPtr(c, 0x4C) || c[0] < 32 || c[0] > 126) break;
+        uint32_t w[3]; memcpy(w, c + 0x40, 12); fprintf(f, "%u %.63s %x %x %x\n", i, c, w[0] - g_delta, w[1], w[2]);
+    }
+    if (f) fclose(f);
+}
 static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UINT flags) {
     LONG n = InterlockedIncrement(&nframes);
-    if (n == 900) { extern uint32_t g_memo_n[3], g_memo_dbg[4]; h2_log("memo: %u %u %u, argc %u tipo %u resultado %u valor %d\n", g_memo_n[0], g_memo_n[1], g_memo_n[2], g_memo_dbg[0], g_memo_dbg[1], g_memo_dbg[2], (int)g_memo_dbg[3]); }
+    if (n == 300) h2_builtins();
     if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas\n", n);
     keys_frame(sc, n); prof_frame(n);
     if (dump_every ? n % dump_every == 0 :

@@ -63,7 +63,8 @@ void vr_prof_dump(uint32_t frames) {
     double ms = (double)(now - last) / 1000.0 / f;
     vr_log("medidor: %u fotogramas, %.1f ms cada uno:", (unsigned)f, ms);
     for (int i = 0; i < 5; i++) { vr_log(" %s %.1f", W[i], ms * count[i] / t); count[i] = 0; }
-    extern uint32_t vr_pool_used(void); extern uint32_t g_memo_n[3];
+    extern uint32_t vr_pool_used(void); extern uint32_t g_memo_n[3], g_text_n[3];
+    vr_log("; textos %u reutilizados, %u completos, %u transparentes", (unsigned)g_text_n[0] / f, (unsigned)g_text_n[1] / f, (unsigned)g_text_n[2] / f); memset(g_text_n, 0, sizeof g_text_n);
     vr_log("; heap %u KiB; mando: %u recordados, %u calculados, %u sin recordar\n", (unsigned)(vr_pool_used() >> 10),
            (unsigned)g_memo_n[0], (unsigned)g_memo_n[1], (unsigned)g_memo_n[2]);
     { extern uint32_t g_memo_dbg[4]; vr_log("  mando sin recordar: argc %u, tipo %u, resultado %u, valor %d\n", (unsigned)g_memo_dbg[0], (unsigned)g_memo_dbg[1], (unsigned)g_memo_dbg[2], (int)g_memo_dbg[3]); }

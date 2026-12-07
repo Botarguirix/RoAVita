@@ -144,6 +144,9 @@ static inline uint64_t rtn_5628560(uint32_t esp, uint32_t ecx, uint32_t edx) { r
 #endif
 #define RTN_POP_5628550 0
 #define RTN_POP_5628560 0
+/* 0x5672630(primitiva, textura, paso, n): reserva de vertices del motor (rt_text.c) */
+uint64_t rtn_5672630(uint32_t esp, uint32_t ecx, uint32_t edx);
+#define RTN_POP_5672630 0
 /* gml_Script_get_controller_type_direct(mando): pasa a minusculas y busca palabras en la descripcion del
    mando, varias veces por fotograma. Se recuerda el resultado y se recalcula una de cada 128 veces. */
 uint64_t rtn_ce5390(uint32_t esp, uint32_t ecx, uint32_t edx);

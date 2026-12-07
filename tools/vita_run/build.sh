@@ -14,6 +14,7 @@ python3 "$REPO/tools/dispatch.py" "$RV/roa.exe" "$RV/funciones.tsv" "$C/externas
 CF="${EXP:+-DGFX_EXP} -O1 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -I $REPO/tools -I $C"
 arm-vita-eabi-gcc $CF -w -c "$W/dispatch.c" -o "$W/dispatch.o"
 arm-vita-eabi-gcc $CF -w -c "$REPO/tools/rt_native.c" -o "$W/rt_native.o"
+arm-vita-eabi-gcc $CF -w -c "$REPO/tools/rt_text.c" -o "$W/rt_text.o"
 arm-vita-eabi-gcc $CF -Wall -c "$REPO/tools/imgload.c" -o "$W/imgload.o"
 arm-vita-eabi-gcc $CF -Wall -c "$REPO/tools/vita_run/main.c" -o "$W/main.o"
 # capa nativa: tools/vita_run/imports_*.c sustituyen a los stubs debiles de dispatch.c
@@ -27,7 +28,7 @@ done
 ls "$C"/*.c | sed "s#^$C/#$O/#; s#\.c\$#.o#" > "$W/objs.txt"
 n=$(wc -l < "$W/objs.txt"); m=$(xargs ls 2>/dev/null < "$W/objs.txt" | wc -l)
 [ "$n" = "$m" ] || { echo "faltan .o: $m de $n (tools/build_all.sh sin terminar?)"; exit 1; }
-arm-vita-eabi-gcc -L"$RV/vitaGL" -Wl,-q,--wrap=sceGxmBeginScene,--wrap=sceGxmCreateRenderTarget -o "$W/rivals.elf" "$W/main.o" $IMPS "$W/imgload.o" "$W/rt_native.o" "$W/dispatch.o" @"$W/objs.txt" \
+arm-vita-eabi-gcc -L"$RV/vitaGL" -Wl,-q,--wrap=sceGxmBeginScene,--wrap=sceGxmCreateRenderTarget -o "$W/rivals.elf" "$W/main.o" $IMPS "$W/imgload.o" "$W/rt_native.o" "$W/rt_text.o" "$W/dispatch.o" @"$W/objs.txt" \
     -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShaccCg_stub -lSceKernelDmacMgr_stub \
     -lSceGxm_stub -lSceDisplay_stub -lSceCommonDialog_stub -lSceAppMgr_stub -lSceSysmodule_stub -lSceCtrl_stub -lScePower_stub \
     -lSceLibKernel_stub -lSceKernelThreadMgr_stub -lSceSysmem_stub -lSceIofilemgr_stub -lstdc++ -lm 2>&1 | grep -v "^$" | head -20
@@ -35,6 +36,8 @@ arm-vita-eabi-size "$W/rivals.elf" | tail -1
 vita-elf-create "$W/rivals.elf" "$W/rivals.velf" > "$W/velf.log"
 vita-make-fself -c -a 0x2808000000000000 "$W/rivals.velf" "$W/eboot.bin"
 vita-mksfoex -s TITLE_ID=RIVRUN001 -d ATTRIBUTE2=12 "Rivals (traducido)" "$W/param.sfo"
-vita-pack-vpk -s "$W/param.sfo" -b "$W/eboot.bin" "$W/rivals_run.vpk"
+LA=(); L="$REPO/work/livearea"  # imagenes del usuario (livearea.py); sin ellas, las de vitasdk
+[ -f "$L/template.xml" ] && LA=(-a "$L/icon0.png=sce_sys/icon0.png" -a "$L/pic0.png=sce_sys/pic0.png" -a "$L/bg.png=sce_sys/livearea/contents/bg.png"     -a "$L/startup.png=sce_sys/livearea/contents/startup.png" -a "$L/template.xml=sce_sys/livearea/contents/template.xml")
+vita-pack-vpk -s "$W/param.sfo" -b "$W/eboot.bin" "${LA[@]}" "$W/rivals_run.vpk"
 echo "== vpk $(du -h "$W/rivals_run.vpk" | cut -f1) en $(( $(date +%s) - t0 )) s: $W/rivals_run.vpk"
 echo "   en la Vita: copiar RivalsofAether.exe a ux0:data/rivals/; el registro sale en ux0:data/rivals/run.txt"
