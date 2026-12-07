@@ -35,6 +35,7 @@ static int user_free(void) {
 int __real_sceGxmCreateRenderTarget(const SceGxmRenderTargetParams *p, SceGxmRenderTarget **rt);
 int __wrap_sceGxmCreateRenderTarget(const SceGxmRenderTargetParams *p, SceGxmRenderTarget **rt) {
     int a = user_free(), r = __real_sceGxmCreateRenderTarget(p, rt);
+    if (r && p->scenesPerFrame > 1) { SceGxmRenderTargetParams q = *p; q.scenesPerFrame = 1; r = __real_sceGxmCreateRenderTarget(&q, rt); }  /* sin RAM: el mas barato */
     vr_log("  destino de GPU %ux%u: %08x, RAM libre %d -> %d KiB\n", (unsigned)p->width, (unsigned)p->height, (unsigned)r, a, user_free());
     return r;
 }
@@ -92,6 +93,7 @@ static void mem_log(const char *w) {
 
 void vr_gfx_init(void) {
     mem_log("antes de vitaGL");
+    vglSetupRenderTargetScenesNum(2, 4);  /* con 1, volver a una superficie en el mismo fotograma espera a la GPU (14-19 ms) */
     vglSetCircularPoolSize(12u << 20);  /* vertices sueltos, entre 3 fotogramas */
     vglSetParamBufferSize(6u << 20);  /* escenas pequenas: el juego dibuja pocos miles de vertices */
     /* devuelve GL_TRUE si ha tenido que cambiar la resolucion, no si ha ido bien */

@@ -18,9 +18,9 @@ Port experimental de **Rivals of Aether** para PlayStation Vita. El código del 
 |---|---|
 | Arranque | ✅ Unos 2 minutos hasta el título |
 | Pantalla de título | ✅ 58–60 fps |
-| Menús y selección de personaje | 🔶 Se ven y responden a los botones; 12–20 fps |
+| Menús y selección de personaje | 🔶 Se ven y responden a los botones; 14–24 fps |
 | Combate de demostración de 4 personajes | 🔶 Completo en pantalla, a 8–21 fps según el escenario |
-| Combate iniciado por el jugador | ⬜ Sin probar |
+| Partida de Práctica | 🔶 Se juega con los botones, a 19–20 fps (probada sin rival) |
 | Sonido y música | ⬜ |
 | Juego en línea y Workshop de Steam | Fuera del proyecto |
 | Juego entre Vitas (ad hoc, LAN, Internet) | ⬜ Al final del proyecto |
@@ -72,7 +72,7 @@ Las direcciones del código están fijadas para ese `.exe`: con otra build no fu
 
 ### Compilar
 
-Aún no hay un proceso de un solo comando. Los pasos del traductor están en [docs/TRADUCTOR.md](docs/TRADUCTOR.md); después, en WSL:
+Aún no hay un proceso de un solo comando. El port usa una copia propia de vitaGL (`tools/vita_run/vitagl.sh`). Los pasos del traductor están en [docs/TRADUCTOR.md](docs/TRADUCTOR.md); después, en WSL:
 
 ```bash
 bash tools/build_all.sh 4        # traduce y compila el juego (la primera vez, unas 2 horas)
@@ -90,7 +90,7 @@ La Vita se presenta al juego como un mando de Xbox; se pueden reasignar en el me
 | START / SELECT | Start / Back |
 | Cruceta y sticks | Igual |
 
-Comprobados en la consola: START, ✕ y abajo. El resto, sin probar.
+Comprobados en la consola: START, ✕, ○, □ y la cruceta. Sticks, L, R, △ y SELECT, sin probar.
 
 ### Documentación
 
@@ -119,9 +119,9 @@ Comprobados en la consola: START, ✕ y abajo. El resto, sin probar.
 |---|---|
 | Boot | ✅ About 2 minutes to the title screen |
 | Title screen | ✅ 58–60 fps |
-| Menus and character select | 🔶 Drawn and responding to the buttons; 12–20 fps |
+| Menus and character select | 🔶 Drawn and responding to the buttons; 14–24 fps |
 | 4-character demo fight | 🔶 Fully drawn, 8–21 fps depending on the stage |
-| Player-started match | ⬜ Untested |
+| Practice match | 🔶 Playable with the buttons, 19–20 fps (tested without an opponent) |
 | Sound and music | ⬜ |
 | Steam online play and Workshop | Out of scope |
 | Vita-to-Vita play (ad hoc, LAN, Internet) | ⬜ At the end of the project |
@@ -145,4 +145,4 @@ Steam App ID **383980**, version 2.1.9.1, build **18481652**; hashes in the Span
 
 ### Building and controls
 
-There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RT, START/SELECT = Start/Back. Only START, ✕ and D-pad down have been checked on the console so far.
+There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RT, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far.

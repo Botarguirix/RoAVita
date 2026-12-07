@@ -87,7 +87,7 @@ static uint32_t heap_live;  /* bytes vivos pedidos al heap (registro de reservas
 /* anade al heap un bloque del sistema de 16 MiB (o lo que haga falta), o el mayor que quepa */
 /* La GPU pide RAM normal al sistema por cada destino de dibujo (sceGxmCreateRenderTarget): el heap le deja
    siempre GPU_RESERVE. Reserva un bloque y lo devuelve si no queda eso libre (solo en la RAM normal). */
-#define GPU_RESERVE (6u << 20)
+#define GPU_RESERVE (14u << 20)  /* unas 15-20 superficies con 4 escenas cada una */
 static SceUID sys_block(const char *name, int type, uint32_t sz) {
     SceUID uid = sceKernelAllocMemBlock(name, type, sz, NULL);
     if (uid >= 0 && (type == SCE_KERNEL_MEMBLOCK_TYPE_USER_RW || type == SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_GAME_RW)) {
