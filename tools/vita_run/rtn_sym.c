@@ -1,0 +1,21 @@
+/* rtn_XXXX que rt_native.h define en linea: con simbolo propio, para las llamadas cortas del traductor (X86_CALL1, x86rt.h) */
+#include "rt_native.h"
+#define SYM(a) uint64_t sym_##a(uint32_t esp, uint32_t ecx, uint32_t edx) __asm__("rtn_" #a); uint64_t sym_##a(uint32_t esp, uint32_t ecx, uint32_t edx) { return rtn_##a(esp, ecx, edx); }
+SYM(2e7c500)
+SYM(2e7d490)
+SYM(2e7f4e0)
+SYM(2e809a0)
+SYM(2e82590)
+SYM(2e83db0)
+SYM(2e85690)
+SYM(2e86d20)
+SYM(2e89790)
+SYM(2e8aad0)
+SYM(2e8bf50)
+SYM(2e8d0b0)
+SYM(2e8e050)
+SYM(2e8f120)
+SYM(2e90270)
+SYM(2e92630)
+SYM(2eef830)
+SYM(2ef1bf0)

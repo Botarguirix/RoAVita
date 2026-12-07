@@ -88,6 +88,84 @@ class Fn:
         self.lo, self.hi = ins[0][0], (hi if hi else ins[-1][0] + 16)
         self.labels, self.unimpl = set(), collections.Counter()
         self.swtargets = {}
+        self.gml = ABI.get(start, (None, 3, "r"))[2] == "g"
+        self.deadslots()
+
+    def deadslots(self):
+        """Escrituras de la pila que nadie lee en el port: el estado de excepciones de C++ (+8 del nodo que se engancha en
+        fs:0; los manejadores no se traducen) y el numero de linea de GML (+8 del nodo de 0x604a560; con -DX86_LINES se
+        conserva, para medir). Solo si todas las apariciones de la casilla son `mov casilla, inmediato`."""
+        self.dead = {}
+        if not ABI: return
+        last = {}
+        for a, op, x in self.ins[:400]:
+            m = re.match(r"^(e[a-z]{2}),\[(e[sb][ip])([+-])0x([0-9a-f]+)\]$", x) if op == "lea" else None
+            if m: last[m.group(1)] = (m.group(2), int(m.group(3) + m.group(4), 16)); continue
+            m = re.match(r"^(?:DWORD PTR )?(fs:0x0|ds:0x604a560),(e[a-z]{2})$", x) if op == "mov" else None
+            if m and m.group(2) in last:
+                b, o = last[m.group(2)]; o += 8
+                self.dead.setdefault(f"[{b}{'+' if o >= 0 else '-'}0x{abs(o):x}]", "EH" if m.group(1) == "fs:0x0" else "LN")
+            elif x[:3] in last and op not in ("cmp", "test", "push"): last.pop(x[:3], None)
+        if not self.dead: return
+        for a, op, x in self.ins:
+            for k in [k for k in self.dead if k in x]:
+                if not (op == "mov" and re.match(r"^(BYTE|DWORD) PTR " + re.escape(k) + r",(0x[0-9a-f]+|\d+)$", x)): del self.dead[k]
+        self.firstline = {k: next((a for a, op, x in self.ins if k in x), None) for k in self.dead}
+
+    def at(self, addr):
+        if not hasattr(self, "idx"): self.idx = {a: i for i, (a, _, _) in enumerate(self.ins)}
+        return self.idx[addr]
+
+    def args(self, i):
+        """pushes seguidos antes de la llamada i, sin otra llamada ni salto por medio"""
+        n = 0
+        for j in range(i - 1, max(i - 30, -1), -1):
+            _, op, x = self.ins[j]
+            if op == "call" or op.startswith("j") or op == "ret" or x.startswith("esp,"): break
+            n += op == "push"
+        return n
+
+    def cleanup(self, i):
+        """K si tras la llamada i viene `add esp, K` antes de otro push, llamada o salto; 0 si no"""
+        for _, op, x in self.ins[i + 1:i + 12]:
+            m = re.match(r"^esp,(0x[0-9a-f]+|\d+)$", x)
+            if op == "add" and m: return int(m.group(1), 0)
+            if op in ("call", "push", "pop", "ret") or op.startswith("j") or "esp" in x: break
+        return 0
+
+    def yyref(self, i):
+        """La llamada i es InternalGetYYVarRef(id) (`push id; call [vtabla+4]`): (posicion del push, id)"""
+        x = self.ins[i][2]; ok = re.match(r"^DWORD PTR \[e[a-z]{2}\+0x4\]$", x) is not None; push = None
+        for j in range(i - 1, max(i - 7, -1), -1):
+            _, op, y = self.ins[j]
+            if op == "call" or op.startswith("j") or "esp" in y: break
+            if push is None and op == "push":
+                if not re.match(r"^(0x[0-9a-f]+|\d+)$", y) or int(y, 0) >= 0x100000: return None
+                push = j
+            elif op == "push": return None
+            if op == "mov" and not ok and re.match(rf"^{x},DWORD PTR \[e[a-z]{{2}}\+0x4\]$", y): ok = True
+            elif not ok and y.startswith(x + ","): return None
+        return (push, int(self.ins[push][2], 0)) if ok and push is not None and not self.cleanup(i) else None
+
+    def novars(self, i):
+        """`mov R,[S+4]; test R,R; je/jne` antes de pedir una variable: S+4 es la tabla directa de variables, que este juego
+        nunca crea (comprobado en el arnes: X86_NULL); siempre se va por yyref()."""
+        m = re.match(r"^(e[a-z]{2}),DWORD PTR \[(e[a-z]{2})\+0x4\]$", self.ins[i][2])
+        if not m: return False
+        r, o = m.groups(); j = i + 1
+        while j < min(i + 4, len(self.ins)) and self.ins[j][1] in ("mov", "lea") and not re.search(rf"\b({r}|{o}),", self.ins[j][2]): j += 1
+        if j + 1 >= len(self.ins) or self.ins[j][1:] != ("test", f"{r},{r}") or self.ins[j + 1][1] not in ("je", "jne"): return False
+        t = self.ins[j + 1][2]
+        if not re.match(r"^0x[0-9a-f]+$", t): return False
+        self.at(self.ins[0][0]); k = self.idx.get(int(t, 16)) if self.ins[j + 1][1] == "je" else j + 2
+        if k is None: return False
+        vt = False
+        for q in range(k, min(k + 9, len(self.ins))):
+            _, op, x = self.ins[q]
+            if op == "mov" and re.match(rf"^e[a-z]{{2}},DWORD PTR \[{o}\]$", x): vt = True
+            if op == "call": return vt and self.yyref(q) is not None
+            if op == "ret" or op.startswith("j"): return False
+        return False
 
     def swcount(self, addr, reg):
         """Numero de casos de `jmp [reg*4+tabla]`: MSVC lo precede de `cmp reg, N; ja default`.
@@ -338,6 +416,13 @@ class Fn:
             vals = ", ".join(str(b) for b in g.pe.d[o:o + n])
             return (f"{{ static const uint8_t t[{n}] = {{{vals}}}; uint32_t i = {reg}; "
                     f"if (i >= {n}u) TRAP(0x{addr:x}); {self.wr(A[0], 't[i]', 32, addr, nxt)} }}")
+        if op == "mov" and self.gml and ABI and A[0] in R32 and A[1].endswith("+0x4]") and self.novars(self.at(addr)):
+            return f"{A[0]} = X86_NULL({self.rd(A[1], 32, addr, nxt)}, 0x{addr:x}u);"
+        if op == "mov" and self.dead and "[" in A[0]:
+            k = A[0][A[0].index("["):]
+            if k in self.dead:
+                if self.dead[k] == "EH": return ";"
+                if addr != self.firstline[k]: return f"X86_LN({self.ea(A[0], addr, nxt)}, {int(A[1], 0)}u);"
         if op == "mov" or op == "movzx" or op == "movsx":
             w = self.width(A[0], A[1])
             ws = self.width(A[1]) if op != "mov" else w
@@ -345,6 +430,13 @@ class Fn:
             if op == "movsx": v = f"(uint32_t)(int32_t)(int{ws}_t){v}"
             return self.wr(A[0], v, w, addr, nxt)
         if op == "lea": return f"{A[0]} = {self.ea(A[1], addr, nxt)};"
+        if op == "push" and self.gml and ABI and re.match(r"^(0x[0-9a-f]+|\d+)$", a):  # el id que se lleva yyref()
+            i = self.at(addr)
+            for j in range(i + 1, min(i + 7, len(self.ins))):
+                if self.ins[j][1] == "call" and not self.ins[j][2].startswith("0x"):
+                    r = self.yyref(j) if self.args(j) else None
+                    if r and r[0] == i and not (self.cleanup(j) == 4 * self.args(j)): return ";"
+                if self.ins[j][1] in ("call", "push") or self.ins[j][1].startswith("j"): break
         if op == "push":
             return f"{{ uint32_t v = {self.rd(A[0], 32, addr, nxt)}; esp -= 4; ST32(esp, v); }}"
         if op == "pop":
@@ -509,11 +601,21 @@ class Fn:
             tgt = self.rd(t, 32, addr, nxt)
             return f"{{ uint32_t t = {tgt}; esp += 0; g_esp = esp; return dispatch(t)(esp, ecx, edx); }}"
         if op == "call":
-            t = A[0]
-            if re.match(r"^0x[0-9a-f]+$", t):
-                return g.callexpr(int(t, 16))
+            t = A[0]; i = self.at(addr); cx, dx = "ecx", "edx"; pop = None
+            direct = re.match(r"^0x[0-9a-f]+$", t)
+            if direct and int(t, 16) in ABI:
+                pop, use, _ = ABI[int(t, 16)]
+                if not use & 1: cx = "U_"
+                if not use & 2: dx = "U_"
+            if self.gml and ABI:  # codigo de clang: convenio normal (edx nunca; ecx solo con thiscall, que limpia su pila)
+                dx = "U_"; n = self.args(i); k = self.cleanup(i)
+                if not direct and n:
+                    if k == 4 * n: pop = 0
+                    elif self.yyref(i): return (f"{{ eax = yyref({self.rd(t, 32, addr, nxt)}, ecx, 0x{self.yyref(i)[1]:x}u, esp); }}")
+                if pop == 0 and k and k == 4 * n: cx = "U_"
+            if direct: return g.callexpr(int(t, 16), False, pop, cx, dx)
             return (f"{{ uint32_t t = {self.rd(t, 32, addr, nxt)}; esp -= 4; uint64_t r = "
-                    f"dispatch(t)(esp, ecx, edx); eax = (uint32_t)r; edx = (uint32_t)(r >> 32); esp = g_esp; }}")
+                    f"dispatch(t)(esp, {cx}, {dx}); eax = (uint32_t)r; edx = (uint32_t)(r >> 32); {ESP(pop, addr)} }}")
         if op == "ret":
             n = int(A[0], 0) if A else 0
             fe = "g_ebp = ebp; " if self.start in FRAME_HELPERS else ""
@@ -871,7 +973,7 @@ class Fn:
         out = [f"uint64_t f_{self.start:x}(uint32_t esp, uint32_t ecx, uint32_t edx) {{",
                "  uint32_t eax = 0, ebx = 0, esi = 0, edi = 0, ebp = 0;",
                "  uint32_t zf = 0, cf = 0, sf = 0, of = 0, pf = 0; (void)pf;" + ((" X86_GET_REGS();" if self.start in CONT or self.start in EBP_IN or self.start in REGS_OUT else " eax = g_r[0];" if self.start in EAX_THRU else "")),
-               "  X128 " + ", ".join(f"x{i} = {{{{0}}}}" for i in range(8)) + ";"
+               "  uint32_t U_; X128 " + ", ".join(f"x{i} = {{{{0}}}}" for i in range(8)) + ";"
                + (" x0 = g_xmm[0]; x1 = g_xmm[1];" if self.start in XMM_IN else ""),
                f"  X86_TRACE(0x{self.start:x}u);"]
         if self.start in LOGRET:  # depuracion: argumentos al entrar (h2.c)
@@ -937,6 +1039,12 @@ class Fn:
                 d = B["eax"] | B["ebx"] | B["ecx"] | B["edx"]
             elif op == "call":
                 u = B["ecx"] | B["edx"] | regs(A[0] if A else "")
+                if ABI:
+                    c_ = body[i][1]
+                    if "yyref(" in c_: u &= ~B["edx"]
+                    m_ = re.search(r"\(esp, (ecx|U_), (edx|U_)\)", c_)
+                    if m_ and "X86_PUT_REGS" not in c_:
+                        u = regs(A[0] if A else "") | (B["ecx"] if m_.group(1) == "ecx" else 0) | (B["edx"] if m_.group(2) == "edx" else 0)
                 d = B["eax"] | B["ecx"] | B["edx"] | ALLF | ALLX
             elif op == "ret":
                 u = B["eax"] | B["edx"]
@@ -1090,10 +1198,11 @@ class Fn:
         for k, c in enumerate(chunks):
             out.append(f"static uint32_t c_{self.start:x}_{k}({S} *s, uint32_t pc) {{")
             out.append("  uint32_t " + ", ".join(f"{r} = 0" for r in REGS) + ";")
-            out.append("  X128 " + ", ".join(f"{x} = {{{{0}}}}" for x in XR) + ";")
+            out.append("  uint32_t U_; X128 " + ", ".join(f"{x} = {{{{0}}}}" for x in XR) + ";")
+            out.append("  esp = s->esp;")
             ents = sorted(entries[k] | {c[0][0]})
             out.append("  switch (pc) { " + " ".join(
-                f"case {ID[a]}: " + " ".join(f"{r} = s->{r};" for r in names(a)) + f" goto L{a:x};"
+                f"case {ID[a]}: " + " ".join(f"{r} = s->{r};" for r in names(a) if r != "esp") + f" goto L{a:x};"
                 for a in ents) + " default: return 0u; }")
             for addr, line in c:
                 if addr in self.labels or addr in ents:
@@ -1178,6 +1287,27 @@ if os.environ.get("X86C_EBP_IN") and os.path.exists(os.environ["X86C_EBP_IN"] + 
 EBP_IN = set()
 if os.environ.get("X86C_EBP_IN"):
     EBP_IN = {int(l, 16) for l in open(os.environ["X86C_EBP_IN"]) if l.strip()}
+# convenio real de cada funcion (abi.py): direccion -> (bytes del ret o None, registros que lee: 1 ecx 2 edx, g/r)
+ABI = {}
+if os.environ.get("X86C_ABI"):
+    for l in open(os.environ["X86C_ABI"]):
+        f_ = l.split(); a_ = int(f_[0], 16)
+        ABI[a_] = (None if f_[1] == "-" else int(f_[1]), int(f_[2]), f_[4])
+        if f_[3] == "n":
+            for s_ in (EBP_IN, REGS_OUT, XMM_IN, XMM_OUT, EAX_THRU): s_.discard(a_)
+
+
+def short_calls(src):
+    """Llamadas que no pasan ecx o edx (U_): por un prototipo mas corto (protos.h), sin poner esos registros a 0"""
+    src = re.sub(r"= (\w+)\(esp, U_, U_\);", r"= X86_CALL1(\1, esp);", src)
+    src = re.sub(r"= (\w+)\(esp, ecx, U_\);", r"= X86_CALL2(\1, esp, ecx);", src)
+    src = src.replace("dispatch(t)(esp, U_, U_)", "X86_DISP1(t, esp)").replace("dispatch(t)(esp, ecx, U_)", "X86_DISP2(t, esp, ecx)")
+    return src
+
+
+def ESP(pop, at):
+    """esp tras una llamada: conocido (X86_ESP lo comprueba en el arnes de PC) o el que deje en g_esp"""
+    return "esp = g_esp;" if pop is None else f"esp += {4 + pop}; X86_ESP(0x{at:x}u);"
 
 
 class Gen:
@@ -1194,14 +1324,14 @@ class Gen:
         self.externs = set()
         self.nnative = 0
 
-    def callexpr(self, tv, tail=False):
+    def callexpr(self, tv, tail=False, pop=None, cx="ecx", dx="edx"):
         if tv == COOKIE:
             return "esp += 4; g_esp = esp; return eax | ((uint64_t)edx << 32);" if tail else "{ }"
         name = f"f_{tv:x}" if tv in self.entries else f"rt_{tv:x}"
         if tv not in self.entries: self.externs.add(name)
         if tv in NATIVE and not tail:  # runtime nativo (rt_native.h): sin hueco de vuelta ni g_esp
             self.nnative += 1
-            return (f"{{ uint64_t r = rtn_{tv:x}(esp, ecx, edx); eax = (uint32_t)r; "
+            return (f"{{ uint64_t r = {'rtn_401680_c' if tv == 0x401680 and ABI else f'rtn_{tv:x}'}(esp, {cx}, {dx}); eax = (uint32_t)r; "
                     f"edx = (uint32_t)(r >> 32); esp += RTN_POP_{tv:x}; }}")
         if tv in NATIVE_TAIL:  # esp apunta a la direccion de vuelta; los argumentos van detras
             return f"uint64_t r = rtn_{tv:x}(esp + 4, ecx, edx); g_esp = esp + 4 + RTN_POP_{tv:x}; return r;"
@@ -1214,8 +1344,9 @@ class Gen:
         fe = " ebp = g_ebp;" if tv in FRAME_HELPERS else ""  # la auxiliar monta el marco de quien llama
         if tv in XMM_OUT: fe += " x0 = g_xmm[0];"  # devuelve el double en xmm0 (__ltod3)
         if tv in REGS_OUT: fe += " ebx = g_r[1]; esi = g_r[2]; edi = g_r[3]; ecx = g_r[10];"  # __aulldvrm
-        return (f"{{ {pe}esp -= 4; uint64_t r = {name}(esp, ecx, edx); eax = (uint32_t)r; "
-                f"edx = (uint32_t)(r >> 32); esp = g_esp;{fe} }}")
+        if tv in EBP_IN or tv in CONT or tv in REGS_OUT or tv in FRAME_HELPERS: pop = None
+        return (f"{{ {pe}esp -= 4; uint64_t r = {name}(esp, {cx}, {dx}); eax = (uint32_t)r; "
+                f"edx = (uint32_t)(r >> 32); {ESP(pop, tv)}{fe} }}")
 
     def run(self, out):
         ents = sorted(self.entries)

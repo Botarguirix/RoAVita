@@ -1,11 +1,11 @@
 #!/bin/bash
 # Enlaza el juego traducido con el lanzador de la Vita y hace la VPK privada RIVRUN001 (WSL).
-# Requisitos: ~/rv/all_c y los .o de tools/build_all.sh (O_DIR, por defecto ~/rv/all_o2), vitasdk.
+# Requisitos: ~/rv/all_c y los .o de tools/build_all.sh (O_DIR, por defecto ~/rv/all_o3), vitasdk.
 # Uso (WSL, desde la raiz del repo): bash tools/vita_run/build.sh
 # Todo lo que sale (dispatch.c, elf, vpk) deriva del juego: se queda en ~/rv/vita_run, nunca en el repo.
 set -eu
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-RV=~/rv; C=$RV/all_c; O=${O_DIR:-$RV/all_o2}; W=$RV/vita_run
+RV=~/rv; C=$RV/all_c; O=${O_DIR:-$RV/all_o3}; W=$RV/vita_run
 VS=${VITASDK:-$HOME/vitasdk}; export PATH="$VS/bin:$PATH"
 mkdir -p "$W"
 [ -f "$RV/vitaGL/libvitaGL.a" ] || { echo "error: falta ~/rv/vitaGL (bash tools/vita_run/vitagl.sh)"; exit 1; }
@@ -23,7 +23,7 @@ arm-vita-eabi-gcc $CF -Wall -c "$REPO/tools/vita_run/main.c" -o "$W/main.o"
 [ -f "$REPO/work/vita_com/com_tables.c" ] || { echo "falta work/vita_com/com_tables.c: ejecutar gen_com.py en Windows"; exit 1; }
 arm-vita-eabi-gcc $CF -Wall -I "$REPO/tools/vita_run" -c "$REPO/work/vita_com/com_tables.c" -o "$W/com_tables.o"
 IMPS="$W/com_tables.o"
-for f in "$REPO"/tools/vita_run/com.c "$REPO"/tools/vita_run/pool.c "$REPO"/tools/vita_run/trace.c "$REPO"/tools/vita_run/prof.c "$REPO"/tools/vita_run/gfx.c "$REPO"/tools/vita_run/gfxq.c "$REPO"/tools/vita_run/port_opts.c "$REPO"/tools/vita_run/imports_*.c; do
+for f in "$REPO"/tools/vita_run/com.c "$REPO"/tools/vita_run/pool.c "$REPO"/tools/vita_run/trace.c "$REPO"/tools/vita_run/rtn_sym.c "$REPO"/tools/vita_run/prof.c "$REPO"/tools/vita_run/gfx.c "$REPO"/tools/vita_run/gfxq.c "$REPO"/tools/vita_run/port_opts.c "$REPO"/tools/vita_run/imports_*.c; do
   b=$(basename "$f" .c); arm-vita-eabi-gcc $CF -Wall -c "$f" -o "$W/$b.o"; IMPS="$IMPS $W/$b.o"
 done
 ls "$C"/*.c | sed "s#^$C/#$O/#; s#\.c\$#.o#" > "$W/objs.txt"

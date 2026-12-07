@@ -109,6 +109,9 @@ static inline uint64_t rtn_5556250(uint32_t esp, uint32_t ecx, uint32_t edx) {
 }
 #endif
 #define rtn_401680 rtn_401680_slow
+/* la misma, marcada como poco probable: el codigo GML solo la llama si el temporal tiene algo que soltar, y asi el
+   compilador aparta esa parte del camino habitual */
+uint64_t rtn_401680_c(uint32_t esp, uint32_t ecx, uint32_t edx) X86_AS(rtn_401680_slow) __attribute__((cold));
 #define rtn_401870 rtn_401870_slow
 #define rtn_408350 rtn_408350_slow
 #define rtn_453880 rtn_453880_slow

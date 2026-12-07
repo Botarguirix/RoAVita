@@ -42,6 +42,22 @@ FN(5553410) {
     return orig_5553410(esp, ecx, edx);
 }
 
+/* lo que el traductor pone en lugar de `push id; call [vtabla+4]` (x86rt.h). Las de global se recuerdan: sus RValue no se
+   mueven. Son miles por fotograma. */
+uint32_t yyref(uint32_t t, uint32_t self, uint32_t id, uint32_t esp) {
+    static uint32_t gself, gv[16384];
+    if (self == gself && id < 16384 && gv[id]) return gv[id];
+    if (t == D(0x5553410u)) {
+        uint32_t m = LD32(self + 0x2C), i;
+        if (m && (i = hfind(m, id)) != 0xFFFFFFFFu) {
+            uint32_t v = LD32(LD32(m + 16) + i * 12u);
+            if (id < 16384 && self == LD32(D(0x604a8d8u))) { if (self != gself) { memset(gv, 0, sizeof gv); gself = self; } gv[id] = v; }
+            return v;
+        }
+    }
+    ST32(esp - 4, id); return (uint32_t)dispatch(t)(esp - 8, self, 0);
+}
+
 /* numeros: YYGetInt64(RValue *), YYGetInt32(RValue *, i) y YYGetFloat(RValue *, i) */
 static inline int d2l(double v, int64_t *r) {
     if (v > -2147483000.0 && v < 2147483000.0) { *r = (int32_t)v; return 1; }

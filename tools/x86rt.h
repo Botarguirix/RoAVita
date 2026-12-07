@@ -22,7 +22,12 @@ extern X86_TLS uint32_t g_ftop, g_fsw;
 #define g_st0 ST(0)
 #define FPUSH(v) do { double v_ = (v); g_ftop = (g_ftop - 1u) & 7u; g_fpr[g_ftop] = v_; } while (0)
 #define FPOP() (g_ftop = (g_ftop + 1u) & 7u)
-extern uint32_t g_delta;           /* imagen cargada en (direccion original + g_delta); ver imgload.c */
+#ifndef X86_DELTA_RW
+extern const uint32_t g_delta;     /* constante para quien la lee: no cambia tras cargar la imagen (imgload.c la escribe) */
+#else
+extern uint32_t g_delta;
+#endif
+                                   /* imagen cargada en (direccion original + g_delta); ver imgload.c */
 extern X86_TLS uint32_t g_fs[16];  /* bloque fs: [0] cadena SEH, [6] el propio bloque, [12] PEB */
 extern X86_TLS uint32_t g_fpucw;   /* palabra de control x87 (redondeo de fistp); MSVC la deja en 0x27F */
 extern X86_TLS uint32_t g_r[11];  /* registros y flags que se pasan a una continuacion (X86C_CONT de x86c.py) */
@@ -45,6 +50,46 @@ extern volatile int g_x86_lock;    /* cerrojo global de las instrucciones lock/x
 #define X86_ATOMIC_BEGIN() while (__atomic_exchange_n(&g_x86_lock, 1, __ATOMIC_ACQUIRE)) {}
 #define X86_ATOMIC_END() __atomic_store_n(&g_x86_lock, 0, __ATOMIC_RELEASE)
 xfn dispatch(uint32_t guest_code_addr);
+/* variable `id` de una instancia o de global: lo que hacia `call [vtabla+4]` (rt_engine.c); t: esa funcion */
+uint32_t yyref(uint32_t t, uint32_t self, uint32_t id, uint32_t esp);
+/* tabla directa de variables de una instancia: en este juego siempre es nula (el arnes de PC lo vigila) */
+#ifdef X86_TRACE_ON
+uint32_t h2_null(uint32_t v, uint32_t at);
+#define X86_NULL(v, at) h2_null(v, at)
+#else
+#define X86_NULL(v, at) 0u
+#endif
+/* esp conocido tras una llamada: en el arnes de PC se compara con el que deja la funcion */
+#ifdef X86_TRACE_ON
+void h2_badesp(uint32_t at, uint32_t esp, uint32_t real);
+#define X86_ESP(at) do { if (esp != g_esp) { h2_badesp(at, esp, g_esp); esp = g_esp; } } while (0)
+#else
+#define X86_ESP(at) ((void)0)
+#endif
+/* llamadas sin ecx o sin edx (x86c.py, short_calls). En la Vita, otro prototipo para el mismo simbolo: esos registros no se
+   tocan. En el PC (cdecl) quien recibe puede escribir en el hueco de sus argumentos: se pasan todos. */
+#define X86_STR2(a) #a
+#define X86_STR(a) X86_STR2(a)
+#define X86_AS(f) __asm__(X86_STR(__USER_LABEL_PREFIX__) #f)
+#ifdef __vita__
+#define X86_SHORT(n, f) uint64_t n##_1(uint32_t) X86_AS(f); uint64_t n##_2(uint32_t, uint32_t) X86_AS(f);
+#define X86_CALL1(f, a) f##_1(a)
+#define X86_CALL2(f, a, b) f##_2(a, b)
+#define X86_DISP1(t, a) ((uint64_t (*)(uint32_t))dispatch(t))(a)
+#define X86_DISP2(t, a, b) ((uint64_t (*)(uint32_t, uint32_t))dispatch(t))(a, b)
+#else
+#define X86_SHORT(n, f)
+#define X86_CALL1(f, a) f(a, 0, 0)
+#define X86_CALL2(f, a, b) f(a, b, 0)
+#define X86_DISP1(t, a) dispatch(t)(a, 0, 0)
+#define X86_DISP2(t, a, b) dispatch(t)(a, b, 0)
+#endif
+/* numero de linea de GML: solo para medir (-DX86_LINES) */
+#if defined(X86_LINES) || defined(X86_TRACE_ON)
+#define X86_LN(a, v) ST32(a, v)
+#else
+#define X86_LN(a, v) ((void)0)
+#endif
 void TRAP(uint32_t at);
 void UNIMPL(uint32_t at);
 

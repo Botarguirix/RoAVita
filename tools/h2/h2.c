@@ -565,3 +565,11 @@ int main(int argc, char **argv) {
     WaitForSingleObject(th, INFINITE);
     return 0;
 }
+/* esp que el traductor daba por conocido y no coincide (abi.py): nunca deberia salir */
+void h2_badesp(uint32_t at, uint32_t esp, uint32_t real) {
+    static uint32_t n; if (n++ < 60) h2_log("PILA: tras llamar a %x se esperaba %08x y es %08x\n", (unsigned)at, (unsigned)esp, (unsigned)real);
+}
+uint32_t h2_null(uint32_t v, uint32_t at) {  /* X86_NULL: tampoco deberia salir */
+    static uint32_t n; if (v && n++ < 20) h2_log("VARIABLES: tabla directa %08x en %x\n", (unsigned)v, (unsigned)at);
+    return v;
+}

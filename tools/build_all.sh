@@ -1,11 +1,11 @@
 #!/bin/bash
 # Compilacion completa del juego traducido para ARM (roadmap 1.8). Corre en WSL, sobre el disco de WSL.
 # Requisitos en ~/rv: roa.exe, zdis_all.txt, funciones.tsv (ver docs/TRADUCTOR.md, 1.3/1.4).
-# Uso (WSL): bash tools/build_all.sh [procesos=4]   (-O1: medido el 03-12 en la Vita, no es mas lento que -O2)
+# Uso (WSL): bash tools/build_all.sh [procesos=4]   (GML con -Os, motor con -O2)
 # El C y los .o derivan del juego: se quedan en ~/rv, nunca en el repo.
 set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-RV=~/rv; C=$RV/all_c; O=${O_DIR:-$RV/all_o}; LOG=$RV/build_all.log
+RV=~/rv; C=$RV/all_c; O=${O_DIR:-$RV/all_o3}; LOG=$RV/build_all.log
 NP=${1:-4}
 VS=${VITASDK:-$HOME/vitasdk}; export PATH="$VS/bin:$PATH"
 command -v arm-vita-eabi-gcc >/dev/null || { echo "falta arm-vita-eabi-gcc (VITASDK=$VS)"; exit 1; }
@@ -15,7 +15,8 @@ echo "== inicio $(date '+%F %T'), $NP procesos, $(free -m | awk '/Mem/{print $7}
 # Traduccion con los mismos analisis que el arnes de PC (H2): registros que reciben/devuelven las
 # funciones (ebp_in.py) y continuaciones (funcs.py). Sin ellos el C es el de antes de H2 y falla.
 [ -s "$RV/ebp_in.txt" ] || python3 "$REPO/tools/ebp_in.py" "$RV/zdis_all.txt" "$RV/funciones.tsv" "$RV/ebp_in.txt"
-export X86C_EBP_IN=$RV/ebp_in.txt X86C_CONT=$RV/funciones.tsv.cont X86C_LOGRET=${X86C_LOGRET:-}
+[ -s "$RV/abi.txt" ] && [ ! "$REPO/tools/abi.py" -nt "$RV/abi.txt" ] || python3 "$REPO/tools/abi.py" "$RV/roa.exe" "$RV/zdis_all.txt" "$RV/funciones.tsv" "$RV/abi.txt"
+export X86C_ABI=$RV/abi.txt X86C_EBP_IN=$RV/ebp_in.txt X86C_CONT=$RV/funciones.tsv.cont X86C_LOGRET=${X86C_LOGRET:-}
 t0=$(date +%s)
 NEW=$RV/all_c_nuevo; rm -rf "$NEW"
 python3 "$REPO/tools/x86all.py" "$RV/roa.exe" "$RV/zdis_all.txt" "$RV/funciones.tsv" "$NEW" gml,rt 8 2>&1 | grep -v "^  sin traducir" | tee -a "$LOG"
@@ -31,13 +32,15 @@ rm -rf "$NEW"
 [ "$(find "$REPO/tools/x86rt.h" -newer "$O/.stamp" 2>/dev/null)" ] && rm -f "$O"/*.o
 echo "== traduccion: $(( $(date +%s) - t0 )) s, $(ls "$C"/*.c | wc -l) archivos, $nc cambian" | tee -a "$LOG"
 
-CF="-O1 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -w -I $REPO/tools -I $C"
+CF="-mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -w -I $REPO/tools -I $C"
 export CF O LOG
 one() {
   f=$1; b=$(basename "$f" .c)
   [ -s "$O/$b.o" ] && return 0
   s=$(date +%s.%N)
-  if out=$(arm-vita-eabi-gcc $CF -c "$f" -o "$O/$b.o.tmp" 2>&1); then
+  # GML: por tamano (manda la cache de instrucciones); motor y CRT (desde 0x5520000): por velocidad
+  a=$(grep -oEm1 '^uint64_t f_[0-9a-f]+\(uint32_t esp' "$f" | sed 's/.*f_//; s/(.*//'); OPT=-Os; case $b in t*) [ -n "$a" ] && [ $((16#$a)) -ge $((0x5520000)) ] && OPT=-O2;; esac
+  if out=$(arm-vita-eabi-gcc $OPT $CF -c "$f" -o "$O/$b.o.tmp" 2>&1); then
     mv "$O/$b.o.tmp" "$O/$b.o"
     printf "ok %s %.1f\n" "$b" "$(echo "$(date +%s.%N) - $s" | bc)" >> "$LOG"
   else
