@@ -168,7 +168,14 @@ uint64_t rtn_5577260_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
         if (ka == K_STRING || kb == K_STRING) {
             /* S/S y string con numero tienen su propio caso; string con otra cosa cae en el generico */
             int other = ka == K_STRING ? kb : ka;
-            if (other == K_STRING || NUM(other) || other == K_INT32 || other == K_INT64) RTN_FALLBACK(rt_5577260);
+            if (other == K_STRING) {  /* los dos, texto: strcmp; nulo equivale a vacio (miles por fotograma en los switch de GML) */
+                uint32_t ra = LD32(a), rb = LD32(b), x = ra ? LD32(ra) : 0, y = rb ? LD32(rb) : 0;
+                if (x == y) r = 0;
+                else if (x && y) { r = strcmp(P(x), P(y)); r = r < 0 ? -1 : r > 0; }
+                else r = LD8(x ? x : y) ? ra != rb : 0;
+                return (uint32_t)r | ((uint64_t)(uint32_t)r << 32);
+            }
+            if (NUM(other) || other == K_INT32 || other == K_INT64) RTN_FALLBACK(rt_5577260);
             r = ka ? 1 : -1;
         } else RTN_FALLBACK(rt_5577260);
     }

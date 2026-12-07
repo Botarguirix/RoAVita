@@ -389,6 +389,21 @@ FN(5570390) {
     g_esp = esp + 8; return r;
 }
 
+/* with (objeto): apunta sus instancias activas en {self, other, tabla, fin} y deja en *self la ultima. El motor las pasaba por
+   una lista enlazada, tres escrituras en cada instancia. Con instancias recien creadas o pendientes, la original. */
+FN(554a320) {
+    int32_t id = (int32_t)LD32(esp + 16); uint32_t it = LD32(esp + 4), ps = LD32(esp + 8), po = LD32(esp + 12), o, n = 0, in, k, last = 0;
+    if (id < 0 || id >= 100000 || (int32_t)LD32(D(0x6071a58u)) > 0 || (int32_t)LD32(D(0x6071a30u)) > 0) return orig_554a320(esp, ecx, edx);
+    ST32(it, LD32(ps)); ST32(it + 4, LD32(po)); ST32(it + 8, 0); ST32(it + 12, 0); o = obj_find((uint32_t)id);
+    if (o) for (k = LD32(o + 0x44); k && (in = LD32(k + 8)); k = LD32(k)) n += !(LD32(in + 0x74) & 3);
+    if (n) {
+        uint32_t t = yalloc(esp, 4 * n); ST32(it + 8, t); ST32(po, LD32(it));
+        for (k = LD32(o + 0x44); k && (in = LD32(k + 8)); k = LD32(k)) if (!(LD32(in + 0x74) & 3)) { ST32(t, last); t += 4; last = in; }
+        ST32(ps, last); ST32(it + 12, t);
+    }
+    g_esp = esp + 4; return n;
+}
+
 #ifdef __vita__
 /* MemoryManager::Alloc(n, archivo, linea, a cero): hasta 512 bytes salen de siete listas de bloques iguales
    {.., .., primero, usados, libres} cada 0x14 bytes. Sin bloques libres, la original reserva mas. */
