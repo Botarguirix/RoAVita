@@ -2,16 +2,26 @@
 
 Para seguir el port en otra PC sin repetir la compilación (casi 2 h en el portátil). En la sesión nueva de Claude, abrir la carpeta del repo y decir: **«lee docs/TRASPASO.md y sigue»**.
 
-## Dónde estamos (visto en la .42, PCH-1101, 444 MHz)
+## Dónde estamos (07-12, 19:30; visto en la .42, PCH-1101, 444 MHz)
 
 | Prueba | Resultado |
 |---|---|
 | Título | 60 fps |
-| Práctica sin rival (1 dibujo de cada 2 si va lento) | 60 pasos por segundo sostenidos, 41–59 dibujos |
-| Combate de 4 de la demostración (igual, todos los efectos) | 45–48 pasos por segundo en buena parte, 34 en el peor tramo |
-| Menús y selección | 34–38 pasos, 17–19 dibujos |
+| Práctica sin rival | 60 pasos por segundo, 43–59 imágenes; en «30 fijos», 60 y 30 |
+| Combate de 4, versión estable (`all_o3`) | 38–46 pasos por segundo con 1 dibujo de cada 2 |
+| Combate de 4, con 66 archivos tratados por `cold.py` | 43–59 pasos (una sola prueba, otro combate) |
+| Menús y selección | 34–38 pasos, 17–19 imágenes |
 
-Objetivo del usuario: **60 fps con 4 jugadores**, y modos con más de 10 personajes. Aprobó saltarse dibujos como opción elegible (SELECT + START). Falta: en combate la lógica gasta 15–27 ms por paso y el presupuesto total es 16,7.
+**Meta actual del usuario: combates de 4 a 30 fps estables y velocidad normal** (2 pasos y 1 dibujo en 33 ms; la versión estable gasta 44–49). Después, 60. Menú **MODS** con SELECT + START: FPS 60, 30 fijos o automático; efectos; contador.
+
+## ⚠️ Lo primero al retomar: la versión `all_o4`
+`cold.py` aparta los bloques que nunca se ejecutan (83 % del juego), según la cobertura de 919 golpes y Práctica en el PC. En los 66 archivos de prueba, cada luchador bajó un 10–15 %. **Aplicado a 1836 archivos (`all_o4`), el combate fue mucho peor en la Vita (46–151 ms por imagen) y no sé por qué.** Lo que se sabe:
+- Todos los scripts salen unas 3 veces más lentos por igual, y empeora durante el combate. El título va bien.
+- No es falta de memoria. El código crece 7 MB (motor y GML con `-O2` en vez de `-Os`).
+- En dos de las tres pruebas algo puso la GPU a 111 MHz durante la partida (¿perfil `main` de PSVshell, o alguien con la consola?), y en la última el juego entró solo en los menús. Las medidas no son de fiar: **mirar las líneas `relojes:` del registro y repetir sin tocar la consola.**
+- Falta saber si cada luchador tarda más o si se calcula varias veces por paso (`NetworkAdvanceFrame`): `work/tmp/ex.py` añade cronómetros con número de llamadas.
+
+Para probarla: `O_DIR=~/rv/all_o4 bash tools/vita_run/build.sh`. Alternativas: compilar lo frío con `-Os`, o tratar solo los scripts de combate. Por defecto se usa `all_o3`.
 
 ## Lo hecho, en orden
 1. **Traductor** x86 → C (`x86c.py`), arnés de PC (`tools/h2`) y capa de la Vita (`tools/vita_run`): arranca, menús, Práctica y combates de 4.
@@ -23,6 +33,8 @@ Objetivo del usuario: **60 fps con 4 jugadores**, y modos con más de 10 persona
    - Colores de los luchadores por paleta en la CPU, no por píxel en la GPU.
    - vitaGL liberaba superficies en las que la GPU aún dibujaba: era la causa de los cierres al empezar partida (`vitagl.sh`).
 5. **07-12, tarde: traductor más ligero.** `abi.py` averigua el convenio real de cada función. Las variables de GML van directas (`yyref`), sin estado de excepciones ni números de línea. GML con `-Os`, motor con `-O2`. `.text` de ARM: 62,9 MiB. La lógica de Práctica baja un 14 %.
+
+6. **07-12, noche:** menú MODS con 30 fps fijos; fuera el rastreador de depuración, los `trace()` y la búsqueda de mandos; `cold.py`.
 
 ## Siguiente
 0. **Comprobado el 07-12 (15:30):** `with (objeto)` y la comparación de textos en nativo (0 diferencias en 1,36 millones y 10 millones de llamadas) **no se notan en la Vita**: Práctica sigue con 8,1 ms de lógica. En un combate hay solo unas 20 000 llamadas a funciones por fotograma (`work/cuenta.sh`), así que quitar llamadas sueltas ya no rinde. Sospecha, sin demostrar: fallos de caché al recorrer mucho código distinto. Toca quitar trabajo entero (scripts que no hacen falta) o probar esa sospecha.
