@@ -10,6 +10,7 @@ typedef struct {
     uint32_t used;              /* ultimo fotograma en que se uso */
     int linear, wrap;
     int slot;                   /* trozo de la zona de paginas */
+    int pend; float pc[4];      /* borrado por hacer y su color */
     int known; float box[4];    /* superficie borrada a transparente: rectangulo donde se ha dibujado despues */
 } gtex;
 

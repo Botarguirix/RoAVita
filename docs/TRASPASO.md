@@ -65,6 +65,13 @@ Cuesta 7 MiB más de código. Se rehace con `tools/build_hot.py`. `-freorder-blo
 
 ⚠️ Agente: no repite una subida idéntica aunque el archivo se haya borrado, y rechaza pisar uno cambiado sin `--overwrite`. Comprobar el contenido bajándolo.
 
+**08-12, GPU en 1 contra 1 (✅ en la .42): de 45,8 a 57,5 imágenes/s de mediana, mismos combates.** Confirmado que era [GPU-bound]: 19–22 ms por imagen (cronómetro nuevo, `EXP=1 build.sh`: cada escena avisa al acabar y `vr_gpu_dump` lo reparte por superficie). Los 4 borrados por imagen de las superficies del humo (1024×768), casi siempre vacías ya, se saltan; además ahorran volver a entrar en la escena principal.
+- Lo que queda en la GPU: ~13 ms en 960×540, sobre todo los fondos (varias capas con mezcla mayores que la pantalla). Idea: marcar qué trozos de cada página son opacos o transparentes, y pintar los opacos sin mezcla.
+- Intercambiar la escena con su copia en vez de copiarla: no vale tal cual, el juego vuelve a pintar esa superficie sin borrarla.
+- Los tramos que siguen por debajo de 50 son [CPU-bound].
+- Los tiempos de GPU del título (16,7) incluyen la espera a la pantalla: no son trabajo.
+- Combate de 4: sin medir con este cambio.
+
 **PC de trabajo (`D:\Proyectos\RivalsVita`):** ya compila el VPK y el arnés de PC, con VitaSDK en `C:\vitasdk` y MSYS2 MINGW32. `SOLO_ENLACE=1 bash tools/h2/build.sh` enlaza sin mirar los 4471 objetos. El 08-12 la .42 rechazaba el certificado de esta PC (`unknown ca`): es intermitente: tras emparejarla volvió a pasar un rato y luego se arregló solo. Reintentar antes de volver a emparejar.
 
 ## Lo hecho, en orden

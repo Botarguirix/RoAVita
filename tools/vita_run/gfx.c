@@ -40,11 +40,51 @@ int __wrap_sceGxmCreateRenderTarget(const SceGxmRenderTargetParams *p, SceGxmRen
     vr_log("  destino de GPU %ux%u: %08x, RAM libre %d -> %d KiB\n", (unsigned)p->width, (unsigned)p->height, (unsigned)r, a, user_free());
     return r;
 }
+#ifdef GFX_EXP  /* cronometro de la GPU (EXP=1): cada escena de vitaGL avisa al acabar (query_fence); un hilo del nucleo 2 mira cuando.
+   Lo que tarda una escena: desde que acabo la anterior (o desde que se envio, si la GPU ya estaba libre) hasta su aviso. */
+#include <psp2/kernel/threadmgr.h>
+static volatile struct { uint32_t t, dim; } gt_q[256]; static volatile uint32_t gt_sent; static uint32_t gt_dim, gt_disp; static volatile uint32_t *gt_addr;
+static struct { uint32_t dim, n, us, max; } gt_tab[24]; static volatile uint32_t gt_busy; static SceUID gt_th = -1;
+static int gt_run(SceSize a, void *p) {
+    (void)a; (void)p; uint32_t done = *gt_addr, last = sceKernelGetProcessTimeLow();
+    for (;;) {
+        uint32_t d = *gt_addr, now = sceKernelGetProcessTimeLow();
+        if (d != done) {
+            uint32_t n = d - done;
+            for (uint32_t k = 1; k <= n && n < 200; k++) {  /* si acaban varias entre dos miradas, se reparten el rato */
+                uint32_t t = gt_q[(done + k) & 255].t, dim = gt_q[(done + k) & 255].dim, st = (int32_t)(t - last) > 0 ? t : last, us = (int32_t)(now - st) > 0 ? (now - st) / (n - k + 1) : 0, j = 0;
+                while (j < 23 && gt_tab[j].dim && gt_tab[j].dim != dim) j++;
+                gt_tab[j].dim = dim; gt_tab[j].n++; gt_tab[j].us += us; if (us > gt_tab[j].max) gt_tab[j].max = us;
+                gt_busy += us; last = st + us;
+            }
+            done = d; last = now;
+        }
+        sceKernelDelayThread(40);
+    }
+    return 0;
+}
+int __real_sceGxmEndScene(SceGxmContext *c, const SceGxmNotification *v, const SceGxmNotification *f);
+int __wrap_sceGxmEndScene(SceGxmContext *c, const SceGxmNotification *v, const SceGxmNotification *f) {
+    if (f && f->address) {
+        gt_q[f->value & 255].dim = gt_dim | gt_disp << 15; gt_q[f->value & 255].t = sceKernelGetProcessTimeLow(); gt_sent = f->value;
+        if (gt_th < 0) { gt_addr = f->address; gt_th = sceKernelCreateThread("gpu_tiempo", gt_run, 0x10000100 - 20, 16384, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL); sceKernelStartThread(gt_th, 0, NULL); }
+    }
+    return __real_sceGxmEndScene(c, v, f);
+}
+void vr_gpu_dump(uint32_t f) {
+    vr_log("  GPU: %.2f ms por imagen;", gt_busy / 1000.0 / f); gt_busy = 0;
+    for (int j = 0; j < 24; j++) if (gt_tab[j].n) { vr_log(" %ux%u%s x%.1f %.2f (max %.1f)", (unsigned)(gt_tab[j].dim >> 16), (unsigned)(gt_tab[j].dim & 0x7FFF), gt_tab[j].dim & 0x8000 ? " pantalla" : "", (double)gt_tab[j].n / f, gt_tab[j].us / 1000.0 / f, gt_tab[j].max / 1000.0); }
+    memset(gt_tab, 0, sizeof gt_tab); vr_log("%c", 10);
+}
+#endif
 int __real_sceGxmBeginScene(SceGxmContext *c, unsigned int f, const SceGxmRenderTarget *rt, const SceGxmValidRegion *v, SceGxmSyncObject *vs,
                             SceGxmSyncObject *fs, const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds);
 int __wrap_sceGxmBeginScene(SceGxmContext *c, unsigned int f, const SceGxmRenderTarget *rt, const SceGxmValidRegion *v, SceGxmSyncObject *vs,
                             SceGxmSyncObject *fs, const SceGxmColorSurface *cs, const SceGxmDepthStencilSurface *ds) {
     static int n; int r = __real_sceGxmBeginScene(c, f, rt, v, vs, fs, cs, ds);
+#ifdef GFX_EXP
+    { unsigned x0, y0, x1, y1; sceGxmColorSurfaceGetClip(cs, &x0, &y0, &x1, &y1); gt_dim = (x1 + 1) << 16 | (y1 + 1); gt_disp = fs != NULL; }
+#endif
     if (r && n++ < 20) vr_log("sceGxmBeginScene: error %08x (destino %p, color %p, profundidad %p)\n", (unsigned)r, (const void *)rt, (const void *)cs, (const void *)ds);
     return r;
 }
@@ -182,8 +222,10 @@ static void params(gtex *t) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     t->linear = 0; t->wrap = 0;
 }
+static void clear_now(gtex *t);
 void vr_gfx_tex_upload(gtex *t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *src, uint32_t pitch) {
     if (!ready || !t || !src || (t->fmt != 28 && t->fmt != 87)) return;
+    if (t->pend) clear_now(t);
     t->known = 0;
     static int n; int lg = n++ < 130;
     if (!w || !h || x + w > t->w || y + h > t->h || t->backbuf) {
@@ -340,12 +382,22 @@ void vr_gfx_blend(const uint32_t *d) { memcpy(blend, d + 2, 32); }
 void vr_gfx_sampler(const uint32_t *d) { cur_linear = (d[0] & 0x14) == 0x14; cur_wrap = d[1] == 1; }
 void vr_gfx_topology(uint32_t t) { topo = t; }
 
-void vr_gfx_clear(gtex *t, const float *c) {
-    if (!ready || !target(t)) return;
-    t->known = !t->backbuf && c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 0; t->box[0] = t->box[1] = 1e9f; t->box[2] = t->box[3] = -1e9f;
+/* Los borrados se dejan para cuando se use la superficie: la GPU gastaba 3,5 ms por imagen en borrar las cuatro del humo,
+   ya vacias. */
+static uint32_t n_noclear;
+static void clear_now(gtex *t) {
+    t->pend = 0; if (!target(t)) return;
     glDisable(GL_SCISSOR_TEST); glColorMask(1, 1, 1, 1);
     glViewport(0, ry(t, 0, t->h), t->w, t->h);
-    glClearColor(c[0], c[1], c[2], c[3]); glClear(GL_COLOR_BUFFER_BIT);
+    glClearColor(t->pc[0], t->pc[1], t->pc[2], t->pc[3]); glClear(GL_COLOR_BUFFER_BIT);
+}
+void vr_gfx_clear(gtex *t, const float *c) {
+    if (!ready || !t) return;
+    int zero = !t->backbuf && c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 0;
+    if (zero && t->known && t->box[0] >= t->box[2]) { n_noclear++; return; }  /* ya esta vacia (o a punto) */
+    t->known = zero; t->box[0] = t->box[1] = 1e9f; t->box[2] = t->box[3] = -1e9f;
+    memcpy(t->pc, c, 16); t->pend = 1;
+    if (t->backbuf) clear_now(t);
 }
 static GLenum factor(uint32_t f) {
     static const GLenum F[12] = {GL_ONE, GL_ZERO, GL_ONE, GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
@@ -618,6 +670,7 @@ void vr_gfx_draw(const gdraw *d) {
     gtex *t = d->textured ? cur_tex[0] : NULL;
     if (d->sh) for (int i = 1; i < 3; i++) if (cur_tex[i]) { cur_tex[i]->used = frame; if (!cur_tex[i]->id && cur_tex[i]->page) page_load(cur_tex[i]); }
     if (t && !t->id && t->page) page_load(t);
+    if (t && t->pend && !t->id) clear_now(t);
     if (d->textured && (!t || !t->id)) { n_skip++; return; }
     uint8_t *np = NULL; extern int vr_opt_fx(void);
     if (d->sh && d->sh->hash == COLOR_REPLACE && t && t->page && d->ucb && d->ucb_size >= 720) {
@@ -626,11 +679,15 @@ void vr_gfx_draw(const gdraw *d) {
     }
     if (d->atest && d->aref < 0.002f && blend[0] && blend[1] == 5 && (blend[2] == 6 || blend[2] == 2) && (blend[5] == 6 || blend[5] == 2)) vis.atest = 0;  /* con alfa 0 la mezcla ya no cambia nada */
     if (t && box_crop(&vis, t)) return;
+    for (int i = 0; i < 3; i++) if (cur_tex[i] && cur_tex[i] != cur_rt && (i ? d->sh != NULL : t != NULL)) {
+        if (cur_tex[i]->pend) clear_now(cur_tex[i]);
+    }
+    if (cur_rt && cur_rt->pend) clear_now(cur_rt);
     if (!target(cur_rt)) { n_skip++; return; }
     box_add(cur_rt, d);
 #ifdef GFX_EXP
     gdraw dx = *d; d = &dx;
-    if (exp_skip(&dx, t)) { n_skip++; return; }
+    if ((vr_list || vr_exp % 7) && exp_skip(&dx, t)) { n_skip++; return; }
 #endif
     glViewport(vp[0], ry(cur_rt, vp[1], vp[3]), vp[2], vp[3]);
     if (scissor_on) { glEnable(GL_SCISSOR_TEST); glScissor(sc[0], ry(cur_rt, sc[1], sc[3]), sc[2], sc[3]); } else glDisable(GL_SCISSOR_TEST);
@@ -715,8 +772,8 @@ void vr_gfx_present(void) {
     if (frame % 8 == 0 && vglMemFree(VGL_MEM_VRAM) < VRAM_SPARE) spare_free();
     if (frame <= 3 || frame % 60 == 0) {
         uint64_t t = sceKernelGetProcessTimeWide();
-        vr_log("fotograma %u a los %u ms (%u ms desde el aviso anterior): %u dibujos, %u saltados, error GL %x\n", (unsigned)frame,
-               (unsigned)(t / 1000), (unsigned)((t - t_last) / 1000), (unsigned)n_draw, (unsigned)n_skip, (unsigned)glGetError());
-        t_last = t; n_draw = n_skip = 0;
+        vr_log("fotograma %u a los %u ms (%u ms desde el aviso anterior): %u dibujos, %u saltados, %u borrados de menos, error GL %x\n", (unsigned)frame,
+               (unsigned)(t / 1000), (unsigned)((t - t_last) / 1000), (unsigned)n_draw, (unsigned)n_skip, (unsigned)n_noclear, (unsigned)glGetError());
+        t_last = t; n_draw = n_skip = n_noclear = 0;
     }
 }

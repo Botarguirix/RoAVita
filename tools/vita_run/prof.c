@@ -126,7 +126,7 @@ void vr_prof_dump(uint32_t frames) {
     }
     memset(inc, 0, sizeof inc);
 #ifdef GFX_EXP
-    { extern int vr_exp; extern const char *vr_exp_name(void); vr_log("  experimento hasta aqui: %s\n", vr_exp_name()); if (now > 150000000u) vr_exp++; }
+    { extern int vr_exp; extern const char *vr_exp_name(void); vr_log("  experimento hasta aqui: %s\n", vr_exp_name()); extern int rt_bench; extern void vr_gpu_dump(uint32_t); vr_gpu_dump(f); if (!rt_bench && now > 150000000u) vr_exp++; }
 #endif
     memset(tab, 0, sizeof tab); total = 0; f0 = frames; last = sceKernelGetProcessTimeWide(); hold = 0;
 }
