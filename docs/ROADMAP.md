@@ -118,7 +118,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 3.3 | D3D11 + DXGI (COM por vtable) → vitaGL | 🔶 | **06-12 (tarde), en la .42: se ven la carga y el título** con el shader básico (`gfx.c`); las 98 páginas de textura van convertidas a 8 bits (`texconv.py`, se leen al usarse: 1,4 s cada una, muy lento), fuente japonesa recortada de 16,2 a 2 MiB (`fontcut.py`, 2137 caracteres idénticos), volcados con `dump.py`. Faltan los 14 shaders del juego. Antes: **06-12, en la .42: vitaGL arranca dentro del juego y la pantalla responde** (azul de prueba, captura por el agente) y el juego sigue llegando a su bucle principal. Aún no dibuja nada del juego: faltan texturas, shaders, `Draw` y reconocer la vista del backbuffer (sale sin recurso). Lo que use el runtime: buffers, texturas, shaders, estados, `Present` |
 | 3.4 | Shaders: los 14 en GLSL ES → vitaGL con caché | 🔶 | **06-12, en la .42: luchadores, retratos y marcador a color.** Los shaders del juego usan las matrices traspuestas (por eso no se veía nada suyo). `shdrconv.py` saca el GLSL de `data.win` a `ux0:data/rivals/shdr/` y `gfx.c` lo compila al usarlo; el cambio de color tiene versión propia ligera (`special == 0`). Los otros 13, sin usarse aún en la consola. Precisión `lowp`/`mediump`/`highp` elegida y justificada por shader |
 | 3.5 | Entrada: XInput (cargada con `LoadLibrary`) → `sceCtrl` | 🔶 | 06-12, en la .42: Start, ✕ y abajo responden en título y menús (pulsados por el agente). Faltan sticks, L/R y el resto por probar. L = LB, R = RT |
-| 3.6 | Audio: la salida de la capa tipo OpenAL interna → `sceAudioOut` | ⬜ | < 1 ms por frame; mezcla en un hilo propio |
+| 3.6 | Audio: reproductor propio (`tools/vita_run/audio.c`) en lugar de las `audio_*` de GameMaker | 🔶 | **08-12, en la .42: mezcla y emite sin cortes; falta que alguien lo oiga.** Mediciones en TRASPASO. < 1 ms por frame; mezcla en un hilo propio |
 | 3.7 | Vídeo de introducción `rivals_intro_h264.mp4` | ⬜ | H.264 + AAC por hardware (`sceAvPlayer`) |
 | 3.8 | Steam, red (WS2_32, WININET), `GMSched`, `execute_shell`, etc. | ⬜ | Stubs que responden «sin conexión» |
 | 3.9 | Memoria: DMR 381 MiB, sonda al arrancar, informe en cada build | ⬜ |
@@ -130,7 +130,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 |---|---|---|---|
 | 4.1 | Texturas comprimidas (1099 MiB en RGBA) | 🔶 | Inventario hecho ([RECURSOS.md](RECURSOS.md)): 98 páginas compartidas entre personajes (solo 32 de un único prefijo); un personaje arrastra 150–200 MiB en RGBA. Reempaquetar por grupo de carga + DXT5/DXT1. Falta medir el área recortada |
 | 4.2 | Carga por combate: personajes + escenario + HUD | ⬜ | VRAM < 112 MiB; subidas a GPU repartidas entre frames (7–18 ms por 4 MB) |
-| 4.3 | `audiogroup*.dat` (~128 MB) y 149 OGG | ⬜ | Música en streaming; efectos en memoria con tope |
+| 4.3 | `audiogroup*.dat` (~128 MB) y 149 OGG | 🔶 | `tools/sndpack.py` → `sonido.pak`, 80,4 MB (efectos en ADPCM, música OGG). Música en streaming; efectos en memoria con tope |
 | 4.4 | Lectura de los datos desde `ux0:` sin bloquear | ⬜ | Hilo cargador en el núcleo 2 |
 
 ## 5. Rendimiento (H5, H6)

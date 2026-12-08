@@ -482,6 +482,47 @@ FN(d75710) {
     return r;
 }
 FN(3122870) { uint32_t res = LD32(esp + 12); res_clear(esp, res); g_esp = esp + 4; return res; }  /* trace(): mensajes de consola */
+/* ---- sonido: audio_* de GameMaker, en tools/vita_run/audio.c. (RValue &res, self, other, argc, RValue *args) */
+int vr_snd_play(int, int, int), vr_snd_play_at(int, const double *, double, double, double, int, int), vr_snd_play_on(int, int, int, int),
+    vr_snd_playing(int), vr_snd_exists(int), vr_snd_stream(const char *), vr_snd_unstream(int), vr_snd_emitter(void);
+double vr_snd_get_pitch(int), vr_snd_length(int), vr_snd_pos(int);
+void vr_snd_stop(int), vr_snd_stop_all(void), vr_snd_gain(int, float, int), vr_snd_pitch(int, float), vr_snd_set_pos(int, double), vr_snd_emitter_free(int),
+    vr_snd_emitter_pos(int, const double *), vr_snd_emitter_falloff(int, double, double, double), vr_snd_listener(const double *), vr_snd_model(int), vr_snd_call(uint32_t);
+const char *vr_snd_name(int);
+extern uint64_t sceKernelGetProcessTimeWide(void), f_5559460(uint32_t, uint32_t, uint32_t), f_5549730(uint32_t, uint32_t, uint32_t);
+static double ar(uint32_t esp, uint32_t i) {
+    if (i >= LD32(esp + 16)) return 0;
+    uint32_t v = LD32(esp + 20) + 16u * i, k = RV_KIND(v);
+    return k == K_REAL || k == K_BOOL ? LDD(v) : k == K_INT32 ? (double)(int32_t)LD32(v) : k == K_INT64 ? (double)(int64_t)LD64(v) : 0;
+}
+/* como YYGetInt32; lo que no es un numero (audio_play_sound de algo sin definir) no es ningun sonido */
+static int ai(uint32_t esp, uint32_t i) { if (i < LD32(esp + 16)) { uint32_t k = RV_KIND(LD32(esp + 20) + 16u * i); if (k != K_REAL && k != K_BOOL && k != K_INT32 && k != K_INT64) return -1; } double d = ar(esp, i); return d > -2e9 && d < 2e9 ? (int)d : -1; }
+static const double *a3(uint32_t esp, uint32_t i, double *v) { for (uint32_t k = 0; k < 3; k++) v[k] = ar(esp, i + k); return v; }
+static const char *astr(uint32_t esp) { uint32_t sp = (esp - 64u) & ~15u; ST32(sp, LD32(esp + 20)); ST32(sp + 4, 0); return P(call(f_5559460, sp, 0)); }
+#define SNDI(x) { uint64_t t = sceKernelGetProcessTimeWide(); double v[3]; (void)v; double r = (x); uint32_t res = LD32(esp + 4); ST32(res + 12, 0); STD(res, r); vr_snd_call((uint32_t)(sceKernelGetProcessTimeWide() - t)); g_esp = esp + 4; return 0; }
+#define SNDV(x) { uint64_t t = sceKernelGetProcessTimeWide(); double v[3]; (void)v; (x); vr_snd_call((uint32_t)(sceKernelGetProcessTimeWide() - t)); g_esp = esp + 4; return 0; }
+FN(56ad2c0) SNDI(vr_snd_play(ai(esp, 0), ai(esp, 2), ai(esp, 1)))
+FN(56ad320) SNDI(vr_snd_play_at(ai(esp, 0), a3(esp, 1, v), ar(esp, 4), ar(esp, 5), ar(esp, 6), ai(esp, 7), ai(esp, 8)))
+FN(56ad3c0) SNDI(vr_snd_play_on(ai(esp, 0), ai(esp, 1), ai(esp, 2), ai(esp, 3)))
+FN(56adae0) SNDV(vr_snd_stop(ai(esp, 0)))
+FN(56adaa0) SNDV(vr_snd_stop_all())
+FN(56ad140) SNDI(vr_snd_playing(ai(esp, 0)))
+FN(56acc50) SNDI(vr_snd_exists(ai(esp, 0)))
+FN(56ad900) SNDV(vr_snd_gain(ai(esp, 0), (float)ar(esp, 1), ai(esp, 2)))
+FN(56ada00) SNDV(vr_snd_pitch(ai(esp, 0), (float)ar(esp, 1)))
+FN(56ad060) SNDI(vr_snd_get_pitch(ai(esp, 0)))
+FN(56ad9d0) SNDI(vr_snd_length(ai(esp, 0)))
+FN(56ad090) SNDI(vr_snd_pos(ai(esp, 0)))
+FN(56ad8b0) SNDV(vr_snd_set_pos(ai(esp, 0), ar(esp, 1)))
+FN(56aca60) SNDI(vr_snd_stream(astr(esp)))
+FN(56acb20) SNDI(vr_snd_unstream(ai(esp, 0)))
+FN(56aca30) SNDI(vr_snd_emitter())
+FN(56ad420) SNDV(vr_snd_emitter_free(ai(esp, 0)))
+FN(56ad570) SNDV(vr_snd_emitter_pos(ai(esp, 0), a3(esp, 1, v)))
+FN(56ad4c0) SNDV(vr_snd_emitter_falloff(ai(esp, 0), ar(esp, 1), ar(esp, 2), ar(esp, 3)))
+FN(56ad700) SNDV(vr_snd_listener(a3(esp, 0, v)))
+FN(56adff0) SNDV(vr_snd_model(ai(esp, 0)))
+FN(56ad000) { uint32_t sp = (esp - 64u) & ~15u, res = LD32(esp + 4); ST32(sp, res); ST32(sp + 4, (uint32_t)(uintptr_t)vr_snd_name(ai(esp, 0))); call(f_5549730, sp, 0); g_esp = esp + 4; return 0; }
 #endif
 
 /* ---- banco de pruebas (rt_bench: banco.txt en la Vita, H2_BANCO en el PC): la demostracion repite siempre los mismos combates.

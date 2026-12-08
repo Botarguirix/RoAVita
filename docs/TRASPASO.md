@@ -48,6 +48,9 @@ Para medir: `work/medir.sh <vpk de la tarjeta | ->` y `work/tmp/pasos.py <regist
 
 Cuesta 7 MiB más de código. Se rehace con `tools/build_hot.py`. `-freorder-blocks-and-partition` no existe en arm-vita-eabi: el código frío no se aparta, solo se reordena. Juntar o encoger el código no da nada, así que la sospecha de la caché de instrucciones pierde fuerza. Los peores tramos con `all_o4` siguen en 15–17 ms por paso.
 
+**08-12, sonido (🔶 medido en la .42 a 444 MHz; nadie lo ha oído todavía).** `python tools/sndpack.py <carpeta del juego> work/sonido.pak` y copiar a `ux0:data/rivals/sonido.pak` (sin él, mudo). `audio.c` sustituye las 22 `audio_*` que usa el juego (FN en `rt_engine.c`, solo Vita; `audio_group_load` sigue siendo la original): mezclador y cargador en el núcleo 2, caché de efectos de 4 MiB, música en streaming. Banco 1 contra 1, 14 min: hilo del juego ≤ 0,105 ms por fotograma; mezcla 0,43 ms de media como mucho y 1,03 ms de pico por bloque de 11,6 ms; 11 voces; 0 cortes de música; img/s 56,8 de mediana (55,9 sin sonido, mismos combates). Con 4 luchadores: ≤ 0,46 ms por fotograma y 16 voces. Un efecto suele esperar < 10 ms a la tarjeta; al empezar combate, 100–270 ms. RAM: 4 MiB de caché + 128 KiB por música + el descompresor (total del juego sin medir). Por comprobar de oído: volumen, izquierda/derecha y el paso de la entrada al bucle de la música. Las prioridades de hilo de la Vita van de -32 a +31 alrededor de 0x10000100: -40 falla con 80028023.
+La hierba de Sylvanos (`wolf_grass_obj`) bajó un combate de 4 a 5 img/s [CPU-bound]: 37 de 192 ms en `wolf_grass_obj_Other_10`; pendiente.
+
 **08-12, 1 contra 1 (✅ medido en la .42, 444 MHz; máquina contra máquina, sin sonido).** `banco.txt` que empiece por `2` (en el PC, `H2_BANCO=2`) deja la demostración en los jugadores 1 y 3:
 
 | | 1 contra 1 | 4 luchadores |
@@ -94,7 +97,7 @@ Cuesta 7 MiB más de código. Se rehace con `tools/build_hot.py`. `-freorder-blo
 2. Menús: `draw` gasta 22–30 ms por dibujo.
 3. 1 contra 1 con rival y modos de más de 10 personajes, sin medir. La RAM va justa: en un combate de 4 se usa toda, también la contigua.
 4. ✔ `banco.txt` (Vita) y `H2_BANCO=1` (PC) repiten siempre los mismos combates (🖥️ 08-12; en la Vita, sin probar): el juego ponía la hora como semilla al empezar cada demo.
-5. Sonido, sticks, L, R y △ sin probar. Red entre Vitas: al final del proyecto.
+5. Sonido: oírlo (ver arriba). Sticks, L, R y △ sin probar. Red entre Vitas: al final del proyecto.
 
 ## Montar la otra PC
 Hace falta: Windows con WSL, VitaSDK en `~/vitasdk` (gcc 15.2), vitaGL en `~/vitadeps/vitaGL` (commit `e1473ff`), Python 3 con NumPy y Pillow y, para el arnés de PC, MSYS2 MINGW32. Además, el juego de Steam (App 383980, build 18481652).

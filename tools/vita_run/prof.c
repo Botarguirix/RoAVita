@@ -100,6 +100,7 @@ void vr_prof_dump(uint32_t frames) {
     vr_log("; heap %u KiB; mando: %u recordados, %u calculados, %u sin recordar\n", (unsigned)(vr_pool_used() >> 10),
            (unsigned)g_memo_n[0], (unsigned)g_memo_n[1], (unsigned)g_memo_n[2]);
     { extern uint32_t g_memo_dbg[4]; vr_log("  mando sin recordar: argc %u, tipo %u, resultado %u, valor %d\n", (unsigned)g_memo_dbg[0], (unsigned)g_memo_dbg[1], (unsigned)g_memo_dbg[2], (int)g_memo_dbg[3]); }
+    { extern void vr_snd_dump(uint32_t); vr_snd_dump(f); }
     clocks(); raise_clocks();
     { extern uint32_t vr_ops[16][2]; static const char *const O[] = {"", "soltar", "subir", "destino", "textura", "vista", "recorte", "raster", "mezcla", "muestreo", "topo", "borrar", "dibujar", "presentar", "cambios de destino", "dibujos lentos"};
       vr_log("  ordenes:"); for (int i = 1; i < 16; i++) { if (vr_ops[i][0]) vr_log(" %s %.1f (%.2f ms)", O[i], (double)vr_ops[i][0] / f, vr_ops[i][1] / 1000.0 / f); vr_ops[i][0] = vr_ops[i][1] = 0; } vr_log("\n"); }

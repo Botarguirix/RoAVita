@@ -126,7 +126,7 @@ static int game_thread(SceSize args, void *argp) {
     imp_init();
     { extern void rt_text_init(void); rt_text_init(); extern void vr_opt_init(void); vr_opt_init(); }
     { extern void vr_prof_init(void); vr_prof_init(); }
-    { extern void vr_gfx_init(void); vr_gfx_init(); extern void vr_gfxq_init(void); vr_gfxq_init(); }  /* vitaGL antes de que el heap tome la CDRAM */
+    { extern void vr_gfx_init(void); vr_gfx_init(); extern void vr_gfxq_init(void); vr_gfxq_init(); extern void vr_snd_init(void); vr_snd_init(); }  /* vitaGL antes de que el heap tome la CDRAM */
     /* pila emulada: la CRT la usa como la pila de un hilo de Windows; fs:[4]/[8] = sus limites */
     uint8_t *stk = malloc(EMU_STACK);
     if (!stk) { vr_log("sin memoria para la pila emulada\n"); fin(3); }
