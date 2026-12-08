@@ -44,7 +44,7 @@ void vr_opt_drawn(void) { draws++; }
 int vr_opt_fx(void) { return opt.fx; }
 void vr_opt_rates(unsigned *s, unsigned *d) { *s = f_steps; *d = f_draws; }
 
-/* banco de pruebas (existe ux0:data/rivals/banco.txt): ver rt_engine.c */
+/* banco de pruebas (existe ux0:data/rivals/banco.txt; si empieza por 2, 1 contra 1): ver rt_engine.c */
 extern int rt_bench;
 /* una vez por paso, antes de la logica (0x560d1f0 solo se llama desde el bucle principal) */
 extern uint64_t orig_560d1f0(uint32_t, uint32_t, uint32_t);
@@ -80,7 +80,7 @@ FX(3cc6ee0)  /* draw_clouds_fg2_Draw_0 */
 FX(38aa1e0)  /* wind_obj_Draw_0 */
 void vr_opt_init(void) {
     load();
-    { FILE *f = fopen("ux0:data/rivals/banco.txt", "r"); if (f) { fclose(f); rt_bench = 1; opt.skip = opt.fx = 0; vr_log("banco de pruebas: semilla fija\n"); } }
+    { FILE *f = fopen("ux0:data/rivals/banco.txt", "r"); if (f) { rt_bench = fgetc(f) == '2' ? 2 : 1; fclose(f); opt.skip = opt.fx = 0; vr_log("banco de pruebas: semilla fija\n"); } }
     text();
     dispatch_override(0x46c8250u, fx_46c8250);
     dispatch_override(0x46d0780u, fx_46d0780);

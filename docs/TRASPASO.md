@@ -48,6 +48,23 @@ Para medir: `work/medir.sh <vpk de la tarjeta | ->` y `work/tmp/pasos.py <regist
 
 Cuesta 7 MiB más de código. Se rehace con `tools/build_hot.py`. `-freorder-blocks-and-partition` no existe en arm-vita-eabi: el código frío no se aparta, solo se reordena. Juntar o encoger el código no da nada, así que la sospecha de la caché de instrucciones pierde fuerza. Los peores tramos con `all_o4` siguen en 15–17 ms por paso.
 
+**08-12, 1 contra 1 (✅ medido en la .42, 444 MHz; máquina contra máquina, sin sonido).** `banco.txt` que empiece por `2` (en el PC, `H2_BANCO=2`) deja la demostración en los jugadores 1 y 3:
+
+| | 1 contra 1 | 4 luchadores |
+|---|---|---|
+| imágenes/s (mediana) | 45,9 | 24,6 |
+| paso de partida (mediana) | 4,9 ms | 10,8 ms |
+| pasos de partida por segundo | 58,5 | 53,4 |
+
+- Por imagen, en 1 contra 1: lógica 9,7 ms, dibujo de GML 4,9, motor 2,2, órdenes 0,9 y **4,4 de espera**.
+- Dos imágenes en la cola en vez de una: sin ganancia (45,7). Descartado.
+- En muchos tramos el hilo de dibujo no para nunca (5,5 ms trabajando y 16 presentando, 45 imágenes/s). Con los tres búferes de vitaGL, eso apunta a **[GPU-bound]**, sin medir aún el tiempo de GPU. Los combates de 4 siguen [CPU-bound] (el hilo de dibujo está parado casi todo el tiempo).
+- A otro núcleo solo se pueden pasar 1,5–2,5 ms por imagen (órdenes y parte del motor).
+- Candidatas a nativo: `get_sword_spr` (2,3–2,8 ms por imagen con Clairen) y `get_ingame_sprite` (al cargar, hasta 4,4): cadenas larguísimas de comparaciones.
+- Nombres de las variables de GML: 7697 pares {nombre, id} en el `.exe`, desplazamiento 0x5b9b1d8.
+
+⚠️ Agente: no repite una subida idéntica aunque el archivo se haya borrado, y rechaza pisar uno cambiado sin `--overwrite`. Comprobar el contenido bajándolo.
+
 **PC de trabajo (`D:\Proyectos\RivalsVita`):** ya compila el VPK y el arnés de PC, con VitaSDK en `C:\vitasdk` y MSYS2 MINGW32. `SOLO_ENLACE=1 bash tools/h2/build.sh` enlaza sin mirar los 4471 objetos. El 08-12 la .42 rechazaba el certificado de esta PC (`unknown ca`): es intermitente: tras emparejarla volvió a pasar un rato y luego se arregló solo. Reintentar antes de volver a emparejar.
 
 ## Lo hecho, en orden

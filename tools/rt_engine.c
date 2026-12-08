@@ -499,7 +499,21 @@ static void bench_seed(uint32_t esp, uint32_t v) { uint32_t sp = (esp - 64u) & ~
 FN(5589ee0) { if (!rt_bench) return orig_5589ee0(esp, ecx, edx); bench_seed(esp, 20261207u + bench_k); set_real(LD32(esp + 4), 1); g_esp = esp + 4; return 0; }  /* randomize() */
 /* random_set_seed(): start_attract_mode pone la hora, que es lo que hacia distinto cada combate */
 FN(5589eb0) { if (!rt_bench) return orig_5589eb0(esp, ecx, edx); bench_seed(esp, 20261207u + bench_k); set_real(LD32(esp + 4), 0); g_esp = esp + 4; return 0; }
-FN(f0fb70) { if (rt_bench) { bench_n = 0; bench_seed(esp, 20261207u + ++bench_k); blog("banco: combate %u%c", (unsigned)bench_k, 10); } return orig_f0fb70(esp, ecx, edx); }  /* start_attract_mode */
+/* rt_bench 2: la demostracion, 1 contra 1. Elemento de un array global: {.., filas} y en cada fila {largo, RValue *} */
+static uint32_t bench_elem(uint32_t esp, uint32_t id, uint32_t i) {
+    uint32_t g = LD32(D(0x604a8d8u)), rv = yyref(LD32(LD32(g) + 4), g, id, (esp - 256u) & ~15u);
+    uint32_t arr = rv && RV_KIND(rv) == 2 ? LD32(rv) : 0, f = arr ? LD32(arr + 4) : 0;
+    return f && i < LD32(f) ? LD32(f + 4) + 16 * i : 0;
+}
+FN(f0fb70) {  /* start_attract_mode */
+    if (!rt_bench) return orig_f0fb70(esp, ecx, edx);
+    bench_n = 0; bench_seed(esp, 20261207u + ++bench_k); blog("banco: combate %u%c", (unsigned)bench_k, 10);
+    uint64_t r = orig_f0fb70(esp, ecx, edx); uint32_t ge = g_esp;
+    static const uint32_t ID[4] = {0x1281, 0x12d3, 0x1277, 0x12c5};  /* player_connected, player_team, player_ai, player_select */
+    for (int v = 0; v < 4; v++) { blog("  %x:", (unsigned)ID[v]); for (uint32_t i = 0; i < 8; i++) { uint32_t e = bench_elem(esp, ID[v], i); if (e) blog(" %d", RV_KIND(e) ? -99 : (int)LDD(e)); } blog("%c", 10); }
+    if (rt_bench == 2) for (uint32_t i = 2; i <= 4; i += 2) { uint32_t e = bench_elem(esp, 0x1281, i); if (e && !RV_KIND(e)) set_real(e, 0); }
+    g_esp = ge; return r;
+}
 FN(2b536d0) {  /* NetworkAdvanceFrame: un paso de partida */
     if (rt_bench && bench_k) {
         uint32_t o = obj_find(3), k, in; if (o && LD32(o + 0x4C)) bench_n++; else bench_n = 0;  /* desde que hay luchadores */
