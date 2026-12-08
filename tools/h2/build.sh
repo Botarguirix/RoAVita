@@ -2,6 +2,7 @@
 # Arnes de PC (H2), paso 2 en MSYS2 MINGW32 (gcc de 32 bits): compila work/h2/c y enlaza rivals_h2.exe.
 # Uso (Git Bash, desde la raiz del repo):
 #   MSYSTEM=MINGW32 CHERE_INVOKING=1 /c/msys64/usr/bin/bash -lc 'bash tools/h2/build.sh [procesos=6]'
+# SOLO_ENLACE=1: sin mirar los 4471 .o (tras cambiar solo rt_engine.c, rt_native.c o tools/h2).
 # Solo se recompila lo que cambia (el .c o x86rt.h son mas nuevos que el .o).
 set -u
 NP=${1:-6}
@@ -17,7 +18,7 @@ one() {
 }
 export -f one
 t0=$(date +%s)
-ls $W/c/*.c | xargs -P "$NP" -I{} bash -c 'one {}'
+[ -n "${SOLO_ENLACE:-}" ] || ls $W/c/*.c | xargs -P "$NP" -I{} bash -c 'one {}'
 echo "== compilado en $(( $(date +%s) - t0 )) s; .o $(ls $O/*.o | wc -l); fallos $(grep -c ^FALLO "$LOG")" | tee -a "$LOG"
 grep ^FALLO "$LOG" | head -5
 H="-O1 -fno-strict-aliasing -Wall -Wno-unused-function -DX86_TLS=__thread -DX86_TRACE_ON -I tools"
@@ -26,10 +27,10 @@ gcc $H -c tools/imgload.c -o $W/imgload.o && gcc $H -w -c tools/rt_native.c -o $
 gcc $H -w -DH2_IMPORTS -c $W/dispatch.c -o $W/dispatch.o &&
 gcc $H -w -c $W/h2_imports.c -o $W/h2_imports.o && gcc $H -w -c $W/h2_entries.c -o $W/h2_entries.o || exit 1
 # solo los objetos con su .c (al reorganizar funciones entre archivos quedan .o huerfanos)
-for o in $O/*.o; do [ -e "$W/c/$(basename "$o" .o).c" ] || rm -f "$o"; done
+[ -n "${SOLO_ENLACE:-}" ] || for o in $O/*.o; do [ -e "$W/c/$(basename "$o" .o).c" ] || rm -f "$o"; done
 ls $W/c/*.c | sed "s#^$W/c/#$O/#; s#\.c\$#.o#" > $W/objs.txt
 t0=$(date +%s)
-bash tools/engine_over.sh objcopy _ $W/c $W/objs.txt $W/over "559c640 559c800 d75710 3122870" || exit 1
+bash tools/engine_over.sh objcopy _ $W/c $W/objs.txt $W/over "559c640 d75710 3122870" || exit 1
 gcc -o $W/rivals_h2.exe -Wl,-Map=$W/rivals_h2.map -Wl,--large-address-aware $W/h2.o $W/h2_present.o $W/pool.o $W/h2_d3dlog.o $W/h2_asm.o $W/imgload.o $W/rt_native.o $W/rt_text.o $W/rt_engine.o \
     $W/dispatch.o $W/h2_imports.o $W/h2_entries.o @$W/objs.txt -ld3d11 -ldxguid -lwinmm 2>&1 | head -30
 echo "== enlace $(( $(date +%s) - t0 )) s: $(ls -la $W/rivals_h2.exe 2>/dev/null | awk '{print $5}') bytes" | tee -a "$LOG"

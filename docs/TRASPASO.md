@@ -14,14 +14,30 @@ Para seguir el port en otra PC sin repetir la compilación (casi 2 h en el port�
 
 **Meta actual del usuario: combates de 4 a 30 fps estables y velocidad normal** (2 pasos y 1 dibujo en 33 ms; la versión estable gasta 44–49). Después, 60. Menú **MODS** con SELECT + START: FPS 60, 30 fijos o automático; efectos; contador.
 
-## ⚠️ Lo primero al retomar: la versión `all_o4`
-`cold.py` aparta los bloques que nunca se ejecutan (83 % del juego), según la cobertura de 919 golpes y Práctica en el PC. En los 66 archivos de prueba, cada luchador bajó un 10–15 %. **Aplicado a 1836 archivos (`all_o4`), el combate fue mucho peor en la Vita (46–151 ms por imagen) y no sé por qué.** Lo que se sabe:
-- Todos los scripts salen unas 3 veces más lentos por igual, y empeora durante el combate. El título va bien.
-- No es falta de memoria. El código crece 7 MB (motor y GML con `-O2` en vez de `-Os`).
-- En dos de las tres pruebas algo puso la GPU a 111 MHz durante la partida (¿perfil `main` de PSVshell, o alguien con la consola?), y en la última el juego entró solo en los menús. Las medidas no son de fiar: **mirar las líneas `relojes:` del registro y repetir sin tocar la consola.**
-- Falta saber si cada luchador tarda más o si se calcula varias veces por paso (`NetworkAdvanceFrame`): `work/tmp/ex.py` añade cronómetros con número de llamadas.
+## ⚠️ Cómo mide el tiempo el juego (07-12, 20:40, PC de trabajo; visto en la .42)
+**En combate, Rivals recupera el tiempo solo.** `NetworkManager_Step_0` suma `delta_time` y llama a `NetworkAdvanceFrame` una vez por cada 16 666 µs, con un tope de 4 por paso de GameMaker. Consecuencias:
+- Los «pasos por segundo» del contador y de las tablas de este documento son pasos del motor, **no de la partida**. Contando llamadas a `controls_update`, la partida va a 56–60 pasos por segundo en casi todos los combates de 4 y baja a 50 en los peores.
+- Si un paso de partida cuesta `c` ms y lo fijo de cada imagen `O`, la imagen tarda `O / (1 − c/16,67)`: cada ms de `c` pesa mucho y, cerca de 16, se dispara hasta el tope.
+- Saltar dibujos paga dos veces lo fijo del motor. Con `c` de 9–10 ms: 27–31 imágenes por segundo dibujando siempre, 21–23 con 1 de cada 2. Con `c` de 12–16: 13–23 dibujando siempre (con 1 de cada 2 no se ha medido un combate tan pesado).
 
-Para probarla: `O_DIR=~/rv/all_o4 bash tools/vita_run/build.sh`. Alternativas: compilar lo frío con `-Os`, o tratar solo los scripts de combate. Por defecto se usa `all_o3`.
+**`all_o4` no es lenta.** Repetida sin tocar la consola: 1,4–1,8 ms por luchador y paso, igual o algo mejor que la otra (1,5–2,0; combates distintos). Los 46–151 ms de antes encajan con esa acumulación de pasos, más la GPU a 111 MHz.
+
+**GPU a 111 MHz:** `prof.c` solo pedía 222 si al arrancar leía menos, y a veces lee 222 un instante. Ahora se repite cada 10 s (🖥️ sin probar en la Vita).
+
+**Lo que hunde los combates pesados** (ms por paso de partida; los 4 luchadores juntos cuestan siempre 6,6–7,4):
+
+| Objeto | Coste | Funciones |
+|---|---|---|
+| Hierba de Sylvanos, `wolf_grass_obj` | 2,5–4,0 en `Other_10` | `39862e0` |
+| Burbujas de vapor, `steam_bubble_obj` | 3,0 en `Other_10` + 1,5 en `Other_11` | `39b0b30`, `39ae190` |
+
+**Siguiente:** versión nativa de esos eventos, comparada en el PC llamada a llamada. Después, que el modo de 30 fijos use el acumulador del juego y no el salto de dibujos.
+
+Para medir: `work/medir.sh <vpk de la tarjeta | ->` y `work/tmp/pasos.py <registro>` (necesita los cronómetros de `ex.py`). El VPK de `all_o4` es `rivals_run_1207_192139.vpk` y el anterior `rivals_run_1207_192953.vpk`, los dos en `ux0:data/rivals/`.
+
+**08-12:** `with` y `__with_sync` más rápidos en `rt_engine.c` (🖥️ comparados en el PC; falta medir en la Vita). Ojo: un `return` dentro de un `with` suelta su tabla con `YYFree` (`5558eb0`), no con el fin del `with`; `with_own` lo cubre.
+
+**PC de trabajo (`D:\Proyectos\RivalsVita`):** ya compila el VPK y el arnés de PC, con VitaSDK en `C:\vitasdk` y MSYS2 MINGW32. `SOLO_ENLACE=1 bash tools/h2/build.sh` enlaza sin mirar los 4471 objetos. El 08-12 la .42 rechazaba el certificado de esta PC (`unknown ca`): hay que volver a emparejarla.
 
 ## Lo hecho, en orden
 1. **Traductor** x86 → C (`x86c.py`), arnés de PC (`tools/h2`) y capa de la Vita (`tools/vita_run`): arranca, menús, Práctica y combates de 4.

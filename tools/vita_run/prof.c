@@ -70,13 +70,16 @@ static void tlb_test(void) {
     }
     vr_log(" (%u)\n", (unsigned)(x & 1));
 }
-void vr_prof_init(void) {
-    clocks();
+/* maximo oficial, sin bajar lo que el usuario haya subido. Se repite cada 10 s: al arrancar, la GPU a veces lee 222 un momento
+   (no se pedia) y luego se queda en 111 toda la partida (visto el 07-12) */
+static void raise_clocks(void) {
     if (scePowerGetArmClockFrequency() < 444) scePowerSetArmClockFrequency(444);
     if (scePowerGetBusClockFrequency() < 222) scePowerSetBusClockFrequency(222);
     if (scePowerGetGpuClockFrequency() < 222) scePowerSetGpuClockFrequency(222);
     if (scePowerGetGpuXbarClockFrequency() < 166) scePowerSetGpuXbarClockFrequency(166);
-    clocks(); tlb_test();
+}
+void vr_prof_init(void) {
+    clocks(); raise_clocks(); clocks(); tlb_test();
     SceUID t = sceKernelCreateThread("medidor", sampler, 0x10000100 - 32, 0x4000, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL);
     if (t >= 0) sceKernelStartThread(t, 0, NULL); else vr_log("medidor: sin hilo (%08x)\n", (unsigned)t);
 }
@@ -97,7 +100,7 @@ void vr_prof_dump(uint32_t frames) {
     vr_log("; heap %u KiB; mando: %u recordados, %u calculados, %u sin recordar\n", (unsigned)(vr_pool_used() >> 10),
            (unsigned)g_memo_n[0], (unsigned)g_memo_n[1], (unsigned)g_memo_n[2]);
     { extern uint32_t g_memo_dbg[4]; vr_log("  mando sin recordar: argc %u, tipo %u, resultado %u, valor %d\n", (unsigned)g_memo_dbg[0], (unsigned)g_memo_dbg[1], (unsigned)g_memo_dbg[2], (int)g_memo_dbg[3]); }
-    clocks();
+    clocks(); raise_clocks();
     { extern uint32_t vr_ops[16][2]; static const char *const O[] = {"", "soltar", "subir", "destino", "textura", "vista", "recorte", "raster", "mezcla", "muestreo", "topo", "borrar", "dibujar", "presentar", "cambios de destino", "dibujos lentos"};
       vr_log("  ordenes:"); for (int i = 1; i < 16; i++) { if (vr_ops[i][0]) vr_log(" %s %.1f (%.2f ms)", O[i], (double)vr_ops[i][0] / f, vr_ops[i][1] / 1000.0 / f); vr_ops[i][0] = vr_ops[i][1] = 0; } vr_log("\n"); }
     for (int j = 0; j < 5; j++) {
