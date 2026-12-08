@@ -22,7 +22,7 @@ Para seguir el port en otra PC sin repetir la compilación (casi 2 h en el port�
 
 **`all_o4` no es lenta.** Repetida sin tocar la consola: 1,4–1,8 ms por luchador y paso, igual o algo mejor que la otra (1,5–2,0; combates distintos). Los 46–151 ms de antes encajan con esa acumulación de pasos, más la GPU a 111 MHz.
 
-**GPU a 111 MHz:** `prof.c` solo pedía 222 si al arrancar leía menos, y a veces lee 222 un instante. Ahora se repite cada 10 s (🖥️ sin probar en la Vita).
+**GPU a 111 MHz:** `prof.c` solo pedía 222 si al arrancar leía menos, y a veces lee 222 un instante. Ahora se repite cada 10 s (✅ visto en la .42 el 08-12: 111 → 222).
 
 **Lo que hunde los combates pesados** (ms por paso de partida; los 4 luchadores juntos cuestan siempre 6,6–7,4):
 
@@ -35,9 +35,9 @@ Para seguir el port en otra PC sin repetir la compilación (casi 2 h en el port�
 
 Para medir: `work/medir.sh <vpk de la tarjeta | ->` y `work/tmp/pasos.py <registro>` (necesita los cronómetros de `ex.py`). El VPK de `all_o4` es `rivals_run_1207_192139.vpk` y el anterior `rivals_run_1207_192953.vpk`, los dos en `ux0:data/rivals/`.
 
-**08-12:** `with` y `__with_sync` más rápidos en `rt_engine.c` (🖥️ comparados en el PC; falta medir en la Vita). Ojo: un `return` dentro de un `with` suelta su tabla con `YYFree` (`5558eb0`), no con el fin del `with`; `with_own` lo cubre.
+**08-12:** `with` y `__with_sync` más rápidos en `rt_engine.c` (comparados en el PC; en la Vita, sin ganancia medible: 12,8 → 12,9 ms por paso de mediana). Ojo: un `return` dentro de un `with` suelta su tabla con `YYFree` (`5558eb0`), no con el fin del `with`; `with_own` lo cubre.
 
-**PC de trabajo (`D:\Proyectos\RivalsVita`):** ya compila el VPK y el arnés de PC, con VitaSDK en `C:\vitasdk` y MSYS2 MINGW32. `SOLO_ENLACE=1 bash tools/h2/build.sh` enlaza sin mirar los 4471 objetos. El 08-12 la .42 rechazaba el certificado de esta PC (`unknown ca`): hay que volver a emparejarla.
+**PC de trabajo (`D:\Proyectos\RivalsVita`):** ya compila el VPK y el arnés de PC, con VitaSDK en `C:\vitasdk` y MSYS2 MINGW32. `SOLO_ENLACE=1 bash tools/h2/build.sh` enlaza sin mirar los 4471 objetos. El 08-12 la .42 rechazaba el certificado de esta PC (`unknown ca`): es intermitente: tras emparejarla volvió a pasar un rato y luego se arregló solo. Reintentar antes de volver a emparejar.
 
 ## Lo hecho, en orden
 1. **Traductor** x86 → C (`x86c.py`), arnés de PC (`tools/h2`) y capa de la Vita (`tools/vita_run`): arranca, menús, Práctica y combates de 4.
