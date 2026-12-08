@@ -37,6 +37,17 @@ Para medir: `work/medir.sh <vpk de la tarjeta | ->` y `work/tmp/pasos.py <regist
 
 **08-12:** `with` y `__with_sync` más rápidos en `rt_engine.c` (comparados en el PC; en la Vita, sin ganancia medible: 12,8 → 12,9 ms por paso de mediana). Ojo: un `return` dentro de un `with` suelta su tabla con `YYFree` (`5558eb0`), no con el fin del `with`; `with_own` lo cubre.
 
+**08-12, `-O2` adoptada (✅ medida dos veces en la .42, 444 MHz) [CPU-bound].** Con `banco.txt` en `ux0:data/rivals/` la demostración repite los mismos combates de 4 entre pruebas, y así se compara de verdad (`AdvanceGameFrame` por paso, combates 1–5, con cronómetros):
+
+| Objetos | ms por paso | imágenes/s |
+|---|---|---|
+| `all_o3` (GML con `-Os`) | 12,22 | 19,5 |
+| `-Os -freorder-blocks-algorithm=stc` sobre `cold.py` | 12,17 | 20,8 |
+| `all_o3` con los 1836 archivos usados enlazados juntos (`HOT=`) | 12,21 | 19,4 |
+| **`all_o4`: esos 1836 con `cold.py` y `-O2`** | **11,34 y 11,35** | **23,8** |
+
+Cuesta 7 MiB más de código. Se rehace con `tools/build_hot.py`. `-freorder-blocks-and-partition` no existe en arm-vita-eabi: el código frío no se aparta, solo se reordena. Juntar o encoger el código no da nada, así que la sospecha de la caché de instrucciones pierde fuerza. Los peores tramos con `all_o4` siguen en 15–17 ms por paso.
+
 **PC de trabajo (`D:\Proyectos\RivalsVita`):** ya compila el VPK y el arnés de PC, con VitaSDK en `C:\vitasdk` y MSYS2 MINGW32. `SOLO_ENLACE=1 bash tools/h2/build.sh` enlaza sin mirar los 4471 objetos. El 08-12 la .42 rechazaba el certificado de esta PC (`unknown ca`): es intermitente: tras emparejarla volvió a pasar un rato y luego se arregló solo. Reintentar antes de volver a emparejar.
 
 ## Lo hecho, en orden

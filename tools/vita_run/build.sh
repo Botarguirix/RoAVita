@@ -1,11 +1,11 @@
 #!/bin/bash
 # Enlaza el juego traducido con el lanzador de la Vita y hace la VPK privada RIVRUN001 (WSL).
-# Requisitos: ~/rv/all_c y los .o de tools/build_all.sh (O_DIR, por defecto ~/rv/all_o3), vitasdk.
+# Requisitos: ~/rv/all_c y los .o de tools/build_hot.py (O_DIR, por defecto ~/rv/all_o4; sin ellos, O_DIR=~/rv/all_o3 de build_all.sh), vitasdk.
 # Uso (WSL, desde la raiz del repo): bash tools/vita_run/build.sh
 # Todo lo que sale (dispatch.c, elf, vpk) deriva del juego: se queda en ~/rv/vita_run, nunca en el repo.
 set -eu
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-RV=~/rv; C=$RV/all_c; O=${O_DIR:-$RV/all_o3}; W=$RV/vita_run
+RV=~/rv; C=$RV/all_c; O=${O_DIR:-$RV/all_o4}; W=$RV/vita_run
 VS=${VITASDK:-$HOME/vitasdk}; export PATH="$VS/bin:$PATH"
 mkdir -p "$W"
 [ -f "$RV/vitaGL/libvitaGL.a" ] || { echo "error: falta ~/rv/vitaGL (bash tools/vita_run/vitagl.sh)"; exit 1; }
@@ -27,6 +27,8 @@ for f in "$REPO"/tools/vita_run/com.c "$REPO"/tools/vita_run/pool.c "$REPO"/tool
   b=$(basename "$f" .c); arm-vita-eabi-gcc $CF -Wall -c "$f" -o "$W/$b.o"; IMPS="$IMPS $W/$b.o"
 done
 ls "$C"/*.c | sed "s#^$C/#$O/#; s#\.c\$#.o#" > "$W/objs.txt"
+# HOT=lista de .c usados (uno por linea): se enlazan primero, juntos
+[ -n "${HOT:-}" ] && awk -v C="$O/" 'NR==FNR{sub(/[.]c$/,".o"); h[C $0]=1; next} {if($0 in h) print; else r[++k]=$0} END{for(i=1;i<=k;i++) print r[i]}' "$HOT" "$W/objs.txt" > "$W/objs2.txt" && mv "$W/objs2.txt" "$W/objs.txt"
 n=$(wc -l < "$W/objs.txt"); m=$(xargs ls 2>/dev/null < "$W/objs.txt" | wc -l)
 [ "$n" = "$m" ] || { echo "faltan .o: $m de $n (tools/build_all.sh sin terminar?)"; exit 1; }
 bash "$REPO/tools/engine_over.sh" arm-vita-eabi-objcopy "" "$C" "$W/objs.txt" "$W/over" "578ee3e 5780fca" "560d1f0"
