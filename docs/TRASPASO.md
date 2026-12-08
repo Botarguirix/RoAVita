@@ -58,7 +58,7 @@ Para medir: `work/medir.sh <vpk de la tarjeta | ->` y `work/tmp/pasos.py <regist
 1. Mirar qué funciones del motor siguen arriba en un combate. Candidatas sin versión nativa: `f_554b070`, `f_554bc00` y `f_554be80` (leer y escribir `x`, `y`, `image_index`...), `f_554bc80`, `f_55442e0` y `f_55522e0`.
 2. Menús: `draw` gasta 22–30 ms por dibujo.
 3. 1 contra 1 con rival y modos de más de 10 personajes, sin medir. La RAM va justa: en un combate de 4 se usa toda, también la contigua.
-4. Que `banco.txt` repita siempre el mismo combate (aún no lo consigue).
+4. ✔ `banco.txt` (Vita) y `H2_BANCO=1` (PC) repiten siempre los mismos combates (🖥️ 08-12; en la Vita, sin probar): el juego ponía la hora como semilla al empezar cada demo.
 5. Sonido, sticks, L, R y △ sin probar. Red entre Vitas: al final del proyecto.
 
 ## Montar la otra PC

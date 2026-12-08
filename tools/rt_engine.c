@@ -484,6 +484,31 @@ FN(d75710) {
 FN(3122870) { uint32_t res = LD32(esp + 12); res_clear(esp, res); g_esp = esp + 4; return res; }  /* trace(): mensajes de consola */
 #endif
 
+/* ---- banco de pruebas (rt_bench: banco.txt en la Vita, H2_BANCO en el PC): la demostracion repite siempre los mismos combates.
+   El azar se fija al empezar cada combate y en cada paso de PARTIDA; por paso del motor no vale, porque en un paso del motor
+   caben de 0 a 4 de partida segun lo lento que vaya. Cada 300 pasos apunta donde estan los luchadores (deben coincidir). */
+int rt_bench; static uint32_t bench_n, bench_k;
+#ifdef __vita__
+#define blog vr_log
+#else
+#define blog h2_log
+#endif
+extern void blog(const char *, ...);
+extern uint64_t f_5604d80(uint32_t, uint32_t, uint32_t);
+static void bench_seed(uint32_t esp, uint32_t v) { uint32_t sp = (esp - 64u) & ~15u; ST32(sp, v); f_5604d80(sp - 4, 0, 0); }
+FN(5589ee0) { if (!rt_bench) return orig_5589ee0(esp, ecx, edx); bench_seed(esp, 20261207u + bench_k); set_real(LD32(esp + 4), 1); g_esp = esp + 4; return 0; }  /* randomize() */
+/* random_set_seed(): start_attract_mode pone la hora, que es lo que hacia distinto cada combate */
+FN(5589eb0) { if (!rt_bench) return orig_5589eb0(esp, ecx, edx); bench_seed(esp, 20261207u + bench_k); set_real(LD32(esp + 4), 0); g_esp = esp + 4; return 0; }
+FN(f0fb70) { if (rt_bench) { bench_n = 0; bench_seed(esp, 20261207u + ++bench_k); blog("banco: combate %u%c", (unsigned)bench_k, 10); } return orig_f0fb70(esp, ecx, edx); }  /* start_attract_mode */
+FN(2b536d0) {  /* NetworkAdvanceFrame: un paso de partida */
+    if (rt_bench && bench_k) {
+        uint32_t o = obj_find(3), k, in; if (o && LD32(o + 0x4C)) bench_n++; else bench_n = 0;  /* desde que hay luchadores */
+        bench_seed(esp, 20261207u + bench_k * 104729u + bench_n * 7919u);
+        if (bench_n && bench_n % 300 == 0) { blog("banco: combate %u paso %u:", (unsigned)bench_k, (unsigned)bench_n); for (k = LD32(o + 0x44); k && (in = LD32(k + 8)); k = LD32(k)) blog(" %d,%d", (int)LDF(in + 0xA0), (int)LDF(in + 0xA4)); blog("%c", 10); }
+    }
+    return orig_2b536d0(esp, ecx, edx);
+}
+
 #ifdef __vita__
 /* MemoryManager::Alloc(n, archivo, linea, a cero): hasta 512 bytes salen de siete listas de bloques iguales
    {.., .., primero, usados, libres} cada 0x14 bytes. Sin bloques libres, la original reserva mas. */
