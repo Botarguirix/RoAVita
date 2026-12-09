@@ -31,7 +31,7 @@ ls "$C"/*.c | sed "s#^$C/#$O/#; s#\.c\$#.o#" > "$W/objs.txt"
 [ -n "${HOT:-}" ] && awk -v C="$O/" 'NR==FNR{sub(/[.]c$/,".o"); h[C $0]=1; next} {if($0 in h) print; else r[++k]=$0} END{for(i=1;i<=k;i++) print r[i]}' "$HOT" "$W/objs.txt" > "$W/objs2.txt" && mv "$W/objs2.txt" "$W/objs.txt"
 n=$(wc -l < "$W/objs.txt"); m=$(xargs ls 2>/dev/null < "$W/objs.txt" | wc -l)
 [ "$n" = "$m" ] || { echo "faltan .o: $m de $n (tools/build_all.sh sin terminar?)"; exit 1; }
-bash "$REPO/tools/engine_over.sh" arm-vita-eabi-objcopy "" "$C" "$W/objs.txt" "$W/over" "578ee3e 5780fca" "560d1f0"
+OVER_SRC="$REPO/work/h2/ccold" OVER_CC="arm-vita-eabi-gcc -O2 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -w -I $REPO/tools -I $C" bash "$REPO/tools/engine_over.sh" arm-vita-eabi-objcopy "" "$C" "$W/objs.txt" "$W/over" "578ee3e 5780fca" "560d1f0"
 arm-vita-eabi-gcc -L"$RV/vitaGL" -Wl,-q${EXP:+,--wrap=sceGxmEndScene},--wrap=sceGxmBeginScene,--wrap=sceGxmCreateRenderTarget -o "$W/rivals.elf" "$W/main.o" $IMPS "$W/imgload.o" "$W/rt_native.o" "$W/rt_text.o" "$W/rt_engine.o" "$W/dispatch.o" @"$W/objs.txt" \
     -lvorbisfile -lvorbis -logg -lSceAudio_stub -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShaccCg_stub -lSceKernelDmacMgr_stub \
     -lSceGxm_stub -lSceDisplay_stub -lSceCommonDialog_stub -lSceAppMgr_stub -lSceSysmodule_stub -lSceCtrl_stub -lScePower_stub \

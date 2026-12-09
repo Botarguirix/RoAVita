@@ -30,7 +30,7 @@ gcc $H -w -c $W/h2_imports.c -o $W/h2_imports.o && gcc $H -w -c $W/h2_entries.c 
 [ -n "${SOLO_ENLACE:-}" ] || for o in $O/*.o; do [ -e "$W/c/$(basename "$o" .o).c" ] || rm -f "$o"; done
 ls $W/c/*.c | sed "s#^$W/c/#$O/#; s#\.c\$#.o#" > $W/objs.txt
 t0=$(date +%s)
-bash tools/engine_over.sh objcopy _ $W/c $W/objs.txt $W/over "559c640 d75710 3122870 56ad2c0 56ad320 56ad3c0 56adae0 56adaa0 56ad140 56acc50 56ad900 56ada00 56ad060 56ad9d0 56ad090 56ad8b0 56aca60 56acb20 56aca30 56ad420 56ad570 56ad4c0 56ad700 56adff0 56ad000" || exit 1
+OVER_CC="gcc $CF" bash tools/engine_over.sh objcopy _ $W/c $W/objs.txt $W/over "559c640 d75710 3122870 56ad2c0 56ad320 56ad3c0 56adae0 56adaa0 56ad140 56acc50 56ad900 56ada00 56ad060 56ad9d0 56ad090 56ad8b0 56aca60 56acb20 56aca30 56ad420 56ad570 56ad4c0 56ad700 56adff0 56ad000" || exit 1
 gcc -o $W/rivals_h2.exe -Wl,-Map=$W/rivals_h2.map -Wl,--large-address-aware $W/h2.o $W/h2_present.o $W/pool.o $W/h2_d3dlog.o $W/h2_asm.o $W/imgload.o $W/rt_native.o $W/rt_text.o $W/rt_engine.o \
     $W/dispatch.o $W/h2_imports.o $W/h2_entries.o @$W/objs.txt -ld3d11 -ldxguid -lwinmm 2>&1 | head -30
 echo "== enlace $(( $(date +%s) - t0 )) s: $(ls -la $W/rivals_h2.exe 2>/dev/null | awk '{print $5}') bytes" | tee -a "$LOG"

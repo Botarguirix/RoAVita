@@ -13,6 +13,17 @@ for a in $(sed -n 's/^FN(\([0-9a-f]*\)).*/\1/p' "$(dirname "$0")/rt_engine.c" | 
   echo "${U}f_$a ${U}orig_$a" >> "$OUT/$c.txt"
 done
 for t in "$OUT"/*.txt; do
-  b=$(basename "$t" .txt); o=$(grep "/$b\.o\$" "$L"); "$OC" --redefine-syms="$t" "$o" "$OUT/$b.o"; sed -i "s#^.*/$b\.o\$#$OUT/$b.o#" "$L"
+  b=$(basename "$t" .txt); o=$(grep "/$b\.o\$" "$L"); in=
+  # objcopy cambia tambien las llamadas hechas en el mismo archivo, que irian a la original: si las hay, se recompila (OVER_CC) con solo
+  # la definicion renombrada. No vale retocar el .o: al ver la funcion, gcc ya ha contado con lo que hace.
+  c="${OVER_SRC:-$C}/$b.c"; [ -f "$c" ] || c="$C/$b.c"; F=$(sed "s/ .*//; s/^${U}f_//" "$t")
+  for a in $F; do ! grep -v "^uint64_t f_$a(" "$c" | grep -qE "\bf_$a[,(]" || in=1; done
+  if [ -n "$in" ] && [ -n "${OVER_CC:-}" ]; then
+    S="$OUT.src"; mkdir -p "$S"; e=; for a in $F; do e="$e;s/^uint64_t f_$a(\(.*{\)/uint64_t orig_$a(\1/"; done
+    sed "$e" "$c" > "$S/$b.n"; [ -f "$S/$b.c" ] && [ "$(md5sum < "$S/$b.n")" = "$(md5sum < "$S/$b.c")" ] || cp "$S/$b.n" "$S/$b.c"
+    [ "$S/$b.o" -nt "$S/$b.c" ] || { $OVER_CC -c "$S/$b.c" -o "$S/$b.t" && mv "$S/$b.t" "$S/$b.o"; }
+    cp "$S/$b.o" "$OUT/$b.o"; echo "  $b recompilado: llama a funciones sustituidas"
+  else "$OC" --redefine-syms="$t" "$o" "$OUT/$b.o"; fi
+  sed -i "s#^.*/$b\.o\$#$OUT/$b.o#" "$L"
 done
 echo "funciones del motor sustituidas: $(cat "$OUT"/*.txt | wc -l) en $(ls "$OUT"/*.o | wc -l) objetos"
