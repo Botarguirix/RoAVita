@@ -555,7 +555,14 @@ FN(f0fb70) {  /* start_attract_mode */
     if (rt_bench == 2) for (uint32_t i = 2; i <= 4; i += 2) { uint32_t e = bench_elem(esp, 0x1281, i); if (e && !RV_KIND(e)) set_real(e, 0); }
     g_esp = ge; return r;
 }
+/* Si un paso de partida cuesta cerca de 16,7 ms, recuperar el tiempo (hasta 4 pasos por paso del motor) atrasa todavia mas y se
+   hunde a 5 imagenes por segundo. rt_adv_cap: pasos por imagen; los demas se pierden y la partida va algo mas lenta. 0: sin tope.
+   NetworkManager_Step_0 no usa el resultado. port_opts.c pone rt_adv_n a cero en cada imagen. */
+int rt_adv_cap, rt_adv_n; unsigned rt_adv_done, rt_adv_lost;
 FN(2b536d0) {  /* NetworkAdvanceFrame: un paso de partida */
+    rt_adv_n++;
+    if (rt_adv_cap && rt_adv_n > rt_adv_cap) { rt_adv_lost++; g_esp = esp + 4; return LD32(esp + 12); }
+    rt_adv_done++;
     if (rt_bench && bench_k) {
         uint32_t o = obj_find(3), k, in; if (o && LD32(o + 0x4C)) bench_n++; else bench_n = 0;  /* desde que hay luchadores */
         bench_seed(esp, 20261207u + bench_k * 104729u + bench_n * 7919u);
