@@ -4,6 +4,8 @@
      Usa la marca de draw_enable_drawevent de GameMaker (0x6066797).
    - Efectos: sin humo, polvo, nubes ni viento (no afectan a los golpes).
    - HUD: "a medio ritmo" rehace el marcador una imagen si y otra no (rt_text.c); la partida no cambia.
+   - FONDO: "sin fondo lejano" no dibuja el Draw Begin de los objetos de fondo de cada escenario (cielo y capas lejanas, rt_text.c);
+     escenario, plataformas y luchadores igual. La partida no cambia.
    - Contador: pasos de juego y dibujos por segundo.
    Se guardan en ux0:data/rivals/opciones.txt. El texto lo pinta gfx.c (vr_ui_text) al presentar. */
 #include <stdio.h>
@@ -16,19 +18,19 @@
 #define TOPE 2  /* pasos de partida por imagen, como mucho */
 #endif
 #define FILE_OPT "ux0:data/rivals/opciones.txt"
-static struct { int skip, fx, fps, hud; } opt = {1, 0, 1, 0};
-extern int rt_hud_half;
+static struct { int skip, fx, fps, hud, bg; } opt = {1, 0, 1, 0, 0};
+extern int rt_hud_half, rt_fondo;
 static int open_, row; char vr_ui_text[400]; volatile int vr_ui_ver;  /* texto a pintar; vacio: nada */
 static unsigned steps, draws, f_steps, f_draws;
-static const char *const V_SKIP[] = {"60", "AUTOMATICO 60-30", "AUTOMATICO 60-20", "30 FIJOS"}, *const V_FX[] = {"TODOS", "REDUCIDOS"}, *const V_ON[] = {"NO", "SI"}, *const V_HUD[] = {"ORIGINAL", "A MEDIO RITMO"};
+static const char *const V_SKIP[] = {"60", "AUTOMATICO 60-30", "AUTOMATICO 60-20", "30 FIJOS"}, *const V_FX[] = {"TODOS", "REDUCIDOS"}, *const V_ON[] = {"NO", "SI"}, *const V_HUD[] = {"ORIGINAL", "A MEDIO RITMO"}, *const V_BG[] = {"ORIGINAL", "SIN FONDO LEJANO"};
 
-static void load(void) { FILE *f = fopen(FILE_OPT, "r"); int a, b, c, d = 0; if (f) { if (fscanf(f, "%d %d %d %d", &a, &b, &c, &d) >= 3) { opt.skip = a >= 0 && a < 4 ? a : 1; opt.fx = b == 1; opt.fps = c == 1; opt.hud = d == 1; } fclose(f); } }
-static void save(void) { FILE *f = fopen(FILE_OPT, "w"); if (f) { fprintf(f, "%d %d %d %d\n", opt.skip, opt.fx, opt.fps, opt.hud); fclose(f); } }
+static void load(void) { FILE *f = fopen(FILE_OPT, "r"); int a, b, c, d = 0, e = 0; if (f) { if (fscanf(f, "%d %d %d %d %d", &a, &b, &c, &d, &e) >= 3) { opt.skip = a >= 0 && a < 4 ? a : 1; opt.fx = b == 1; opt.fps = c == 1; opt.hud = d == 1; opt.bg = e == 1; } fclose(f); } }
+static void save(void) { FILE *f = fopen(FILE_OPT, "w"); if (f) { fprintf(f, "%d %d %d %d %d\n", opt.skip, opt.fx, opt.fps, opt.hud, opt.bg); fclose(f); } }
 static void text(void) {
     char t[400]; int n = 0; t[0] = 0;
     if (opt.fps || open_) n += snprintf(t + n, sizeof t - n, "JUEGO %u FPS %u\n", f_steps, f_draws);
-    if (open_) snprintf(t + n, sizeof t - n, "\nMODS\n%c FPS: %s\n%c EFECTOS: %s\n%c HUD: %s\n%c CONTADOR: %s\n\nCRUCETA: CAMBIAR  SELECT+START: CERRAR\n",
-                        row == 0 ? '>' : ' ', V_SKIP[opt.skip], row == 1 ? '>' : ' ', V_FX[opt.fx], row == 2 ? '>' : ' ', V_HUD[opt.hud], row == 3 ? '>' : ' ', V_ON[opt.fps]);
+    if (open_) snprintf(t + n, sizeof t - n, "\nMODS\n%c FPS: %s\n%c EFECTOS: %s\n%c HUD: %s\n%c FONDO: %s\n%c CONTADOR: %s\n\nCRUCETA: CAMBIAR  SELECT+START: CERRAR\n",
+                        row == 0 ? '>' : ' ', V_SKIP[opt.skip], row == 1 ? '>' : ' ', V_FX[opt.fx], row == 2 ? '>' : ' ', V_HUD[opt.hud], row == 3 ? '>' : ' ', V_BG[opt.bg], row == 4 ? '>' : ' ', V_ON[opt.fps]);
     if (strcmp(t, vr_ui_text)) { strcpy(vr_ui_text, t); vr_ui_ver++; }
 }
 /* botones de la consola antes de darselos al juego (imports_ext.c); 1: el menu se los queda */
@@ -39,10 +41,10 @@ int vr_opt_pad(uint32_t b) {
     if (latch) { if (!(b & both)) latch = 0; return 1; }
     if (!open_) return 0;
     int d = now & SCE_CTRL_RIGHT ? 1 : now & SCE_CTRL_LEFT ? -1 : 0;
-    if (now & SCE_CTRL_DOWN) row = (row + 1) % 4;
-    if (now & SCE_CTRL_UP) row = (row + 3) % 4;
+    if (now & SCE_CTRL_DOWN) row = (row + 1) % 5;
+    if (now & SCE_CTRL_UP) row = (row + 4) % 5;
     if (d) { if (row == 0) { static const int O[4] = {0, 3, 1, 2}; int k = 0; while (O[k] != opt.skip) k++; opt.skip = O[(k + 4 + d) % 4]; }  /* 60, 30, automaticos */
-         else if (row == 1) opt.fx ^= 1; else if (row == 2) rt_hud_half = opt.hud ^= 1; else opt.fps ^= 1; }
+         else if (row == 1) opt.fx ^= 1; else if (row == 2) rt_hud_half = opt.hud ^= 1; else if (row == 3) rt_fondo = opt.bg ^= 1; else opt.fps ^= 1; }
     text(); return 1;
 }
 void vr_opt_drawn(void) { draws++; }
@@ -97,8 +99,13 @@ void vr_opt_init(void) {
 #else
       opt.hud = 0;
 #endif
-      vr_log("banco de pruebas: semilla fija, HUD %s\n", opt.hud ? "a medio ritmo" : "original"); } }
-    rt_hud_half = opt.hud;
+#ifdef FONDO_BANCO
+      opt.bg = 1;
+#else
+      opt.bg = 0;
+#endif
+      vr_log("banco de pruebas: semilla fija, HUD %s, fondo %s\n", opt.hud ? "a medio ritmo" : "original", opt.bg ? "sin fondo lejano" : "original"); } }
+    rt_hud_half = opt.hud; rt_fondo = opt.bg;
     text();
     dispatch_override(0x46c8250u, fx_46c8250);
     dispatch_override(0x46d0780u, fx_46d0780);

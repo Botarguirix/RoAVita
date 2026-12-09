@@ -127,9 +127,38 @@ static uint64_t hud_gui(uint32_t esp, uint32_t ecx, uint32_t edx) {
     GM(G_BLEND, 1, 0, 0, 0, 0);
     g_esp = esp + 4; return r;
 }
+
+/* Fondos de escenario fuera (opcion FONDOS del menu MODS en la Vita; H2_FONDO=1 en el PC): no se ejecutan los eventos de dibujo
+   de los objetos que pintan el fondo de cada escenario (draw_*_bgs y parecidos). Solo dibujan: la partida no cambia. */
+int rt_fondo;
+#define FONDO(a) extern uint64_t f_##a(uint32_t, uint32_t, uint32_t);     static uint64_t fo_##a(uint32_t esp, uint32_t ecx, uint32_t edx) { if (rt_fondo) { g_esp = esp + 4; return 0; } return f_##a(esp, ecx, edx); }
+FONDO(3dce440)  /* draw_abyss_bgs_Draw_72 */
+FONDO(452f810)  /* draw_boss_bgs_Draw_72 */
+FONDO(3eeabb0)  /* draw_cavern_bgs_Draw_72 */
+FONDO(3fc0d00)  /* draw_creatures_bgs_Draw_72 */
+FONDO(3fdc060)  /* draw_dungeons_bg_Draw_72 */
+FONDO(3e6ca20)  /* draw_fog_bg_Draw_72 */
+FONDO(3e82e10)  /* draw_guss_bg_Draw_72 */
+FONDO(3eccaa0)  /* draw_gusto_bg_Draw_72 */
+FONDO(3d866d0)  /* draw_holy_bgs_Draw_72 */
+FONDO(3d49c20)  /* draw_ice_bgs_Draw_72 */
+FONDO(3d614c0)  /* draw_mount_bgs_Draw_72 */
+FONDO(3c36c60)  /* draw_sfront_bgs_Draw_72 */
+FONDO(3d2a0d0)  /* draw_smoke_bgs_Draw_72 */
+FONDO(3d3ba00)  /* draw_smoke_bgs_custom_Draw_72 */
+FONDO(3bb58c0)  /* draw_tether_bgs_Draw_72 */
+FONDO(46ecf10)  /* draw_tut_bgs_Draw_72 */
+FONDO(3c2f640)  /* draw_tut_stage_bgs_Draw_72 */
+FONDO(3cef910)  /* draw_water_bg_Draw_72 */
+FONDO(3f5e770)  /* draw_wsair_bgs_Draw_72 */
+FONDO(3fb0fa0)  /* draw_wsearth_bgs_Draw_72 */
+FONDO(3f12100)  /* draw_wsfire_bgs_Draw_72 */
+FONDO(3f1e440)  /* draw_wswater_bgs_Draw_72 */
+FONDO(3d26940)  /* tree_level_bgs_Draw_72 */
+static void fondo_init(void) { dispatch_override(0x3bb58c0u, fo_3bb58c0); dispatch_override(0x3c2f640u, fo_3c2f640); dispatch_override(0x3c36c60u, fo_3c36c60); dispatch_override(0x3cef910u, fo_3cef910); dispatch_override(0x3d26940u, fo_3d26940); dispatch_override(0x3d2a0d0u, fo_3d2a0d0); dispatch_override(0x3d3ba00u, fo_3d3ba00); dispatch_override(0x3d49c20u, fo_3d49c20); dispatch_override(0x3d614c0u, fo_3d614c0); dispatch_override(0x3d866d0u, fo_3d866d0); dispatch_override(0x3dce440u, fo_3dce440); dispatch_override(0x3e6ca20u, fo_3e6ca20); dispatch_override(0x3e82e10u, fo_3e82e10); dispatch_override(0x3eccaa0u, fo_3eccaa0); dispatch_override(0x3eeabb0u, fo_3eeabb0); dispatch_override(0x3f12100u, fo_3f12100); dispatch_override(0x3f1e440u, fo_3f1e440); dispatch_override(0x3f5e770u, fo_3f5e770); dispatch_override(0x3fb0fa0u, fo_3fb0fa0); dispatch_override(0x3fc0d00u, fo_3fc0d00); dispatch_override(0x3fdc060u, fo_3fdc060); dispatch_override(0x452f810u, fo_452f810); dispatch_override(0x46ecf10u, fo_46ecf10); }
 void rt_text_init(void) {
-    dispatch_override(0x5581cd0u, t_draw); dispatch_override(0x5582200u, t_transformed); dispatch_override(0x41200f0u, hud_gui);
+    dispatch_override(0x5581cd0u, t_draw); dispatch_override(0x5582200u, t_transformed); dispatch_override(0x41200f0u, hud_gui); fondo_init();
 #ifndef __vita__
-    { const char *e = getenv("H2_HUD"); rt_hud_half = e && *e == '1'; }
+    { const char *e = getenv("H2_HUD"); rt_hud_half = e && *e == '1'; e = getenv("H2_FONDO"); rt_fondo = e && *e == '1'; }
 #endif
 }
