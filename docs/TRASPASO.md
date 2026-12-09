@@ -55,6 +55,8 @@ Cuesta 7 MiB más de código. Se rehace con `tools/build_hot.py`. `-freorder-blo
 
 **Reparto medido en la .42 con cronómetros (4 luchadores, antes de ese arreglo):** los luchadores (`oPlayer_Other_10`) gastan unos 2,1 ms por luchador y paso, y de eso 0,33 son `place_meeting` (18 llamadas de 18 µs). La hierba y el vapor, como mucho un 12 y un 21 % del tiempo de un tramo, y solo en algunos combates.
 
+**09-12, muestreo de scripts en combates de 4 (✅ en la .42, 444 MHz, 463 000 muestras de combate) [CPU-bound]: el reparto es plano.** Ningún script pasa del 6 % de tiempo propio: `state_update` 5,8 %, `AdvanceGameFrame` 5,2, `scr_movement` 3,8, `oPlayer_Other_10` 3,8, `ai_update` 3,0, `ai_get_target` 2,7, `get_sword_spr` 2,7 (real: no llama a otros scripts; es una cadena de unas 150 comparaciones `YYCompareVal`, solo para dibujar la espada de plasma), `oPlayer_Draw_0` 2,2. En total, los luchadores (`oPlayer_Other_10`) son el 38 % y la IA el 9,5 %. Las funciones integradas no salen en la pila: su tiempo cuenta como propio del script que las llama. Con este muestreo, la misma partida da 30,2 img/s de mediana y 19,8 ms de lógica por imagen. Para resumirlo: `work/tmp/smpsum.py <registro>`.
+
 **08-12, 1 contra 1 (✅ medido en la .42, 444 MHz; máquina contra máquina, sin sonido).** `banco.txt` que empiece por `2` (en el PC, `H2_BANCO=2`) deja la demostración en los jugadores 1 y 3:
 
 | | 1 contra 1 | 4 luchadores |
