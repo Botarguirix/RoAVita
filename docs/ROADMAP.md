@@ -1,64 +1,63 @@
 # Rivals of Aether PSVITA — Roadmap
 
-Actualizado: 2026-12-04 (el juego entero enlaza y la Vita .42 lo carga; runtime nativo fases 1–4; en el arnés de PC (H2) el juego traducido arranca, carga `data.win`, ejecuta GML y llega a la primera sala; repositorio en GitHub)
+Actualizado: 2026-12-09. El juego entero corre en la Vita .42: título, menús, selección, Práctica y combates de 1 contra 1 y de 4, con sonido propio. 1 contra 1 a ~57 imágenes/s; 4 luchadores a ~31 imágenes/s y la partida al 87 % de su velocidad. Detalle de cada medida: [TRASPASO.md](TRASPASO.md).
 
 Leyenda: ✅ verificado EN LA VITA · 🖥️ solo probado en PC · ⬜ pendiente · 🔶 en curso o a medias · ⚠️ estimación sin confirmar
 
-Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRADUCTOR.md](TRADUCTOR.md) (diseño y medidas del traductor) · [RUNTIME_NATIVO.md](RUNTIME_NATIVO.md) (ABI de YYC y funciones del runtime) · [RECURSOS.md](RECURSOS.md) (inventario de data.win).
+Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en otra PC) · [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRADUCTOR.md](TRADUCTOR.md) (diseño y medidas del traductor) · [RUNTIME_NATIVO.md](RUNTIME_NATIVO.md) (ABI de YYC y funciones del runtime) · [RECURSOS.md](RECURSOS.md) (inventario de data.win). Lo común a todos los ports: `_VitaComun\conocimiento\00_INDICE.md`.
 
 ## Alcanzables (lo que vas a poder ver, en orden)
 
 | # | Alcanzable | Cómo se demuestra | Estado |
 |---|---|---|---|
-| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | ✅ (todo traducido, compilado y enlazado: 92,65 MiB de código, 0 símbolos sin resolver; **la Vita .42 carga el módulo** y `dispatch()` responde, 03-12) |
-| H2 | **Rivals traducido corriendo en el PC** | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | 🔶 (04-12: **el C traducido dibuja la pantalla de título y el combate de demostración de 4 jugadores** en PC, ~36 fps con depuración; con teclas programadas (`H2_KEYS`) recorre menús, elige a Zetterburn, entra en la Sala de Práctica y el personaje corre, salta y ataca sin caerse. Falta: combate contra otro personaje y las huellas frente al original) |
-| H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ✅ (06-12, en la .42: **pantalla de título dibujada**, capturas a 140 y 160 s; 60 fps en los logos, **36 en el título**, con los relojes sin leer. Segunda prueba: 320 s sin cerrarse y **combate de demostración de 4 personajes en pantalla**, a 12–14 fps, con personajes en blanco o sin dibujar: la memoria se agota (GameMaker cuenta 242 MB; varias páginas de textura no caben) y faltan los shaders de color) |
-| H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | 🔶 (06-12, en la .42 y con los botones de la Vita: menú local y selección de personaje, Hodan elegido. **8 fps** con ~127 dibujos por fotograma; después: retratos y fondo a color, 14–24 fps; sin música) |
-| H5 | **Combate 1 contra 1 a 60 fps** (Zetterburn contra Orcane) | ms de lógica y de dibujo por paso, carga por núcleo, GIF | ⬜ |
-| H6 | Combates de 4 jugadores, todos los escenarios | Medición por escenario; sin bajar de 60 | ⬜ |
+| H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | ✅ 62,9 MiB de código ARM tras aligerar el traductor (07-12); la .42 lo carga y lo ejecuta |
+| H2 | Rivals traducido corriendo en el PC | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | 🖥️ Título, menús, Práctica y combates de 4 de la demostración. El banco (`H2_BANCO`, semilla fija) repite los mismos combates y sirve de comprobación tras cada cambio. Falta: huellas frente al juego original (2.2) |
+| H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ✅ 60 fps (07-12) |
+| H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | 🔶 Funcionan con los botones de la Vita, a 34–38 pasos y 17–19 imágenes/s (07-12) [CPU-bound]. Música: reproductor propio en marcha (3.6), falta que el usuario la escuche |
+| H5 | Combate 1 contra 1 a 60 fps | ms de lógica y de dibujo por paso, carga por núcleo | 🔶 08-12, en la .42 a 444 MHz, máquina contra máquina: **57,5 imágenes/s de mediana**, partida a 58,5 pasos/s. Lo que queda es GPU (fondos) [GPU-bound] |
+| H6 | Combates de 4 jugadores, todos los escenarios | Medición por escenario | 🔶 09-12, en la .42 a 444 MHz (banco de 4, 9 combates): **mediana 31,3 y media 33,0 imágenes/s; partida a 52,2 pasos/s (87 % de la velocidad)**, lógica 19,1 ms por imagen [CPU-bound]. Meta del usuario: 30 estables a velocidad normal, después 60 |
 | H7 | Juego offline completo (versus, historia, Abyss, tutoriales, entrenamiento) | Lista de comprobación de la sección 7 | ⬜ |
 | H8 | Entrega | Modelo de publicación decidido (ver 8.2) | ⬜ |
 
-**Decisión del 30-11:** el usuario eligió la ruta del **runtime nativo** (sección 9): las funciones del runtime de GameMaker más llamadas se reescriben en C optimizado para la Vita en vez de traducirse. Primer objetivo: 1 contra 1 a 60 fps.
+**Decisión del 30-11:** ruta del **runtime nativo** (sección 9): las funciones del runtime de GameMaker más llamadas se reescriben en C para la Vita. **Regla del 08-12 (común a los ports):** para llegar a 60 se puede recortar efectos y atajar lógica, sin tocar controles, daño, choques ni ritmo; cada recorte, opcional en el menú MODS con «Original» disponible.
 
-**Puerta de decisión tras H2 y H5:** si la lógica de un combate 1 contra 1 no baja de ~12 ms por paso en la Vita a 500 MHz, se replantea antes de seguir (ver «Riesgos»).
-
-## Qué falta (resumen, 04-12)
+## Qué falta (resumen, 09-12)
 
 ### A. En curso (Claude), en este orden
 
 | Punto | Qué falta |
 |---|---|
-| 1.6 Coma flotante | 🔶 Limpiar FZ por hilo en el port (`xmm0` de `__dtol3`/`__ltod3` ya hecho en H2; NaN ya probado: solo cambia el signo del NaN generado) |
-| 1.7 Excepciones | ⬜ Comprobar que no se lanzan en partida normal |
-| 9.3 Runtime nativo | 🔶 Fases 3 (arrays) y 4 (operadores, `YYCreateString`) hechas 🖥️. Siguen: variables integradas (necesitan 9.2: `CInstance`), concatenación de strings, `CallLegacyFunction` |
-| 9.2 ABI | 🔶 `CInstance`, `with`, tabla de funciones integradas |
-| 2.1–2.2 Arnés en PC (H2) | 🔶 04-12: el juego traducido **inicializa Steam, crea su ventana y el dispositivo Direct3D 11, carga `data.win` y ejecuta GML** (evento Create del primer objeto). Después, ya resuelto: `xmm0` a `__dtol3`, `fnstenv`/`fldenv` y los `double` que devuelven las funciones nativas en el st(0) real (extensión de Steam). **Llega a desempaquetar todas las texturas** y a la primera sala. Paraba en un error de GML del objeto `NetworkManager`: `string(300)` daba basura porque `__aulldvrm` (división de 64 bits de la CRT) devuelve el resto en `ebx:ecx` y el traductor lo perdía. Arreglado (las 199 funciones cuyo `ecx` lee quien llama devuelven también `ebx/ecx/esi/edi`); **comprobación en marcha**. Después: pantalla de título y huellas iguales al original |
+| 5.8 Recortes de efectos | 🔶 HUD a medio ritmo hecho ✅ (+1 img/s por tramo). Siguiente: los fondos del escenario (`draw_sfront_bgs`: 3,2 ms por imagen en su escenario, ~10 %), después `depth_of_five`/`depth_of_ten` y la espada de plasma de Clairen (`get_sword_spr`, ~3 %) |
+| 5.6 Combate de 4 a velocidad normal | 🔶 Faltan ~13 % de pasos de partida. El reparto ya es plano: ningún script pasa del 6 % ni ninguna función integrada del 5 % (TRASPASO, 09-12). Quedan pasos pequeños (2–5 % cada uno) y recortes |
+| 5.5 1 contra 1 a 60 | 🔶 La GPU: ~13 ms en los fondos. Idea: pintar sin mezcla las zonas opacas de cada página |
+| 2.2 Huellas frente al original | ⬜ Comparar posiciones y daño paso a paso con el juego de Steam |
 
-### B. Lo puede comprobar Claude en la Vita (.42; agente: capturas, entradas, archivos)
+### B. Lo puede comprobar Claude en la Vita (.42, compartida con 12 is Better Than 6: reservar y avisar)
 
 | Punto | Qué ver |
 |---|---|
-| 0.4 Relojes | Leerlos (objetivo 500/222 MHz) |
-| 0.6 `libshacccg.suprx` | Comprobar `ur0:data/` |
-| 1.2 Saltos entre trozos | Medir su coste en funciones gigantes |
-| 2.4 Proporción Vita/PC | Con código del runtime de GameMaker (persigue punteros) |
-| H3 en adelante | Capturas, GIF y mediciones de cada alcanzable |
+| H6 por escenario | Una medida por escenario (ahora el banco cubre 9 combates, no todos los escenarios) |
+| 7.x Modos | Recorrer versus, historia, Abyss, tutoriales y entrenamiento con el agente y capturas |
+| 3.9 Memoria | RAM y VRAM libres en cada build: ahora ~10 MiB de RAM y 6,3 MiB de CDRAM libres como mínimo en combates de 4 (09-12) |
+| 1.7 Excepciones | Comprobar que no se lanzan en partida normal |
 
 ### C. Necesita al usuario (a mano)
 
 | Punto | Qué hacer |
 |---|---|
-| 0.5 Overclock | **Subir los relojes a 500 MHz CPU / 222 MHz GPU con PSVshell.** Lo tienes que hacer tú; da más calor y puede acortar la vida del hardware |
-| 5.x Controles | Más adelante: comodidad del mapeo en la Vita (botones, L/R, panel trasero) |
+| 3.6 Sonido | **Escuchar un combate y decir cómo suena** (música y efectos): Claude no lo puede oír |
+| 3.5 / 5.x Controles | Jugar con el mando: sticks, L/R, comodidad del mapeo, y los menús MODS (SELECT + START) |
+| 0.5 Relojes | El juego pide 444/222 solo. 500 MHz: con PSVshell, lo haces tú (más calor y desgaste) |
+| Emparejamiento | Si la .42 rechaza el certificado de esta PC (`unknown ca`), revisarlo; Claude no toca la configuración |
 
 ### D. Decisiones abiertas
 
 | Punto | Estado |
 |---|---|
-| 6.4 Filtro «Togsvik» | Sin identificar: no aparece en ninguna búsqueda. No se implementa hasta saber qué es |
-| 8.2 Publicación | El C traducido deriva del juego: no puede ir en un VPK público. Propuesta: publicar solo las herramientas y que cada usuario genere su build con su propio `.exe` |
-| 7.6 Alcance | Steam, Workshop online y el matchmaking online de Steam quedan fuera. **Decisión del usuario (04-12): sí debe poder jugarse en red entre Vitas (ad hoc, LAN e Internet)**: sección 10, después de terminar el resto. Los personajes del Workshop ya descargados podrían ir más adelante (8.3) |
+| 5.8 Qué recortes se aceptan | Cada uno se propone con su ganancia medida y su cambio visible; el usuario decide |
+| 6.4 Filtro «Togsvik» | Sin identificar. No se implementa hasta saber qué es |
+| 8.2 Publicación | El C traducido deriva del juego: no puede ir en un VPK público. Propuesta: publicar solo las herramientas y que cada usuario genere su build con su `.exe` (como el convertidor de Momodora, `_VitaComun` 16) |
+| 7.6 Alcance | Steam, Workshop online y matchmaking de Steam quedan fuera. Juego en red entre Vitas (ad hoc, LAN, Internet): sí, al final (sección 10) |
 
 ### E. Ideas para después
 
@@ -66,6 +65,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 |---|---|
 | 8.3 Personajes y escenarios del Workshop (archivos locales) | ⬜ |
 | 8.4 Menú de trucos a partir de las herramientas de prueba | ⬜ |
+| Fuentes en el menú MODS (obligatorio en ports nuevos, `_VitaComun` 14) | ⬜ |
 
 ---
 
@@ -77,7 +77,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 0.1 Conexión del agente con la .42 (PCH-1101, firmware 3.65) | ✅ emparejada (`~/wsl-agent-momodora.sh`), nadie usando la consola |
 | 0.2 Plugins | ✅ cargados: DMR, CapUnlocker, PSVshell, kubridge, vita-agent |
 | 0.3 Espacio libre en `ux0:` | ✅ 8,4 GB |
-| 0.4 Relojes | ⬜ sin leer |
+| 0.4 Relojes | ✅ se leen cada 10 s; el juego pide 444/222 (decisión del usuario, 06-12) |
 | 0.5 Overclock a 500/222 | ⬜ lo hace el usuario |
 | 0.6 `libshacccg.suprx` (necesaria para vitaGL) | ⬜ comprobar en `ur0:data/` |
 | 0.7 Conexión del agente con la .42 en la PC de casa | ✅ emparejada el 03-12 (`~/wsl-agent-rivals42.sh`, config `~/vita-agent-config-rivals42`). PCH-1101, firmware real 3.65, 46 GB libres; plugins DMR, PSVshell, kubridge, CapUnlocker, NoNpDrm, reVita |
@@ -118,7 +118,7 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 3.3 | D3D11 + DXGI (COM por vtable) → vitaGL | 🔶 | **06-12 (tarde), en la .42: se ven la carga y el título** con el shader básico (`gfx.c`); las 98 páginas de textura van convertidas a 8 bits (`texconv.py`, se leen al usarse: 1,4 s cada una, muy lento), fuente japonesa recortada de 16,2 a 2 MiB (`fontcut.py`, 2137 caracteres idénticos), volcados con `dump.py`. Faltan los 14 shaders del juego. Antes: **06-12, en la .42: vitaGL arranca dentro del juego y la pantalla responde** (azul de prueba, captura por el agente) y el juego sigue llegando a su bucle principal. Aún no dibuja nada del juego: faltan texturas, shaders, `Draw` y reconocer la vista del backbuffer (sale sin recurso). Lo que use el runtime: buffers, texturas, shaders, estados, `Present` |
 | 3.4 | Shaders: los 14 en GLSL ES → vitaGL con caché | 🔶 | **06-12, en la .42: luchadores, retratos y marcador a color.** Los shaders del juego usan las matrices traspuestas (por eso no se veía nada suyo). `shdrconv.py` saca el GLSL de `data.win` a `ux0:data/rivals/shdr/` y `gfx.c` lo compila al usarlo; el cambio de color tiene versión propia ligera (`special == 0`). Los otros 13, sin usarse aún en la consola. Precisión `lowp`/`mediump`/`highp` elegida y justificada por shader |
 | 3.5 | Entrada: XInput (cargada con `LoadLibrary`) → `sceCtrl` | 🔶 | 06-12, en la .42: Start, ✕ y abajo responden en título y menús (pulsados por el agente). Faltan sticks, L/R y el resto por probar. L = LB, R = RT |
-| 3.6 | Audio: reproductor propio (`tools/vita_run/audio.c`) en lugar de las `audio_*` de GameMaker | 🔶 | **08-12, en la .42: mezcla y emite sin cortes; falta que alguien lo oiga.** Mediciones en TRASPASO. < 1 ms por frame; mezcla en un hilo propio |
+| 3.6 | Audio: reproductor propio (`tools/vita_run/audio.c`) en lugar de las `audio_*` de GameMaker | 🔶 | **08-12, en la .42: mezcla en el núcleo 2 y música en streaming, sin perder imágenes por segundo; falta que el usuario lo oiga.** Mediciones en TRASPASO. < 1 ms por frame; mezcla en un hilo propio |
 | 3.7 | Vídeo de introducción `rivals_intro_h264.mp4` | ⬜ | H.264 + AAC por hardware (`sceAvPlayer`) |
 | 3.8 | Steam, red (WS2_32, WININET), `GMSched`, `execute_shell`, etc. | ⬜ | Stubs que responden «sin conexión» |
 | 3.9 | Memoria: DMR 381 MiB, sonda al arrancar, informe en cada build | ⬜ |
@@ -141,8 +141,9 @@ Documentos: [VIABILIDAD.md](VIABILIDAD.md) (cifras del juego y riesgos) · [TRAD
 | 5.2 | Medición por paso: lógica, dibujo, audio | 🔶 | **08-12, en la .42 a 444 MHz: sin ganancia medible con los `with` nativos [CPU-bound].** Combate de 4, mediana por paso de partida 12,8 ms antes (22 tramos) y 12,9 después (27); medias 12,8 y 13,5. Combates distintos: la diferencia queda dentro de la variación (9–23 ms). 11 min sin cierres. Manda la lógica de los 4 luchadores, 8–9 ms por paso. Relojes cada 10 s ✅: la GPU arrancó a 111 MHz en las dos pruebas y pasó a 222. Detalle: `with` en nativo (de una instancia, varias, `self` y `other`), sin pedir memoria, y `__with_sync` sin el `with` ni el ordenado del motor. 0 diferencias con la original en 4 millones de `with` y 620 000 `__with_sync` (7 min de combate de 4, sin cierres). En el PC esos bucles eran ~23 % del paso de partida. La demo medida no tenía hierba. Antes: **07-12 (20:40), en la .42 a 444 MHz: en combate el juego recupera el tiempo solo (hasta 4 pasos de partida por paso del motor). Combate de 4 a 50–60 pasos de partida por segundo (los «pasos» de las medidas anteriores eran del motor) y 13–31 imágenes dibujando siempre [CPU-bound]: 9–16 ms por paso de partida; lo que sube es la hierba de Sylvanos (hasta 4,0) y las burbujas de vapor (4,5). Ver [TRASPASO.md](TRASPASO.md).** Antes: **07-12 (14:40), en la .42, traductor más ligero (`abi.py`, `yyref`, sin escrituras muertas; `.text` 62,9 MiB): Práctica a 60 pasos por segundo sostenidos con 1 dibujo de cada 2 (lógica −14 %); combate de 4 a 45–48 pasos en buena parte y 34 en el peor tramo [CPU-bound].** En el PC, Práctica idéntica y un combate de 4 sin avisos. Traspaso a otra PC: [TRASPASO.md](TRASPASO.md). Antes: **07-12 (09:45), en la .42 a 444 MHz: demostración de 4 con todos los efectos, 27,5–37,6 ms dibujando siempre (27–36 fps) y 34–44 pasos por segundo con 1 dibujo de cada 2 (combates distintos). Práctica sin rival, 46–54 fps. En combate ya solo manda la lógica [CPU-bound]: 16–24 ms por paso; el hilo de dibujo baja a unos 5.** (1) [VMEM-bound] Las páginas de textura se soltaban y releían sin parar (153 veces en un combate, ~95 ms cada una) porque la CDRAM se fragmentaba: zona fija de 48 MB y paquete LZ4 (`texpack.py`, `paginas.rvz`; una de 4 MB, 360 → 45–130 ms). (2) [CPU-bound] `place_meeting`/`instance_place`/`collision_line` sin el árbol R del motor: con la hierba de Sylvanos una búsqueda costaba 1,4 ms; ahora todas las de `place_meeting`/`instance_place`, 0,3 ms por fotograma (0 diferencias en 60 000 búsquedas, 4000 líneas y 168 000 cajas en el PC). (3) [GPU-bound] El cambio de color de los luchadores se hace con una paleta calculada en la CPU y no por píxel (la espera a la GPU llegaba a 70 ms en un combate por equipos). (4) Cierre al empezar partida: vitaGL liberaba superficies donde la GPU aún dibujaba (`vitagl.sh`). Queda: la GPU en el menú principal (18 fps), `banco.txt` aún no repite el combate, y la lógica, muy repartida: mejorar el traductor (pila en variables de C). Antes: **07-12 (04:40), en la .42: demostración de 4 personajes con todos los efectos, 36–46 ms por fotograma (20–28 fps) en un escenario donde también espera a la GPU; lógica 16–19 ms, sin los picos de 45 del combate anterior.** Nativos: `__with_sync`, `instance_loop`, arrays, listas y choque entre sprites (comparados con la original en el PC: 0 diferencias en 60 000 listas y 94 000 choques). **Fallo corregido (e735d57): desde 5aee88e los choques ignoraban las siluetas y usaban el rectángulo.** Shaders compilados en `ux0:data/rivals/shaders`. El TLB no limita (medido); los contadores de la CPU no están en una consola normal. `banco.txt` (semilla fija) no repite el combate: falta otra forma de comparar. Antes: **07-12 (00:18), en la .42 a 444 MHz: demostración de 4 personajes a 30 ms (32 fps) con efectos reducidos y dibujando siempre (lógica 21 + dibujo 4,5 + motor 2,8); con 1 dibujo de cada 2, unos 38 pasos y 19 dibujos por segundo; con 1 de cada 3, unos 41 y 14. Son escenarios distintos. Práctica sin rival, 18 ms (55 fps). Tres combates seguidos sin cierres. El límite es la lógica: ni sin dibujar llega a 60.** Opciones del port con SELECT + START (`port_opts.c`). Antes: **06-12 (21:35), en la .42: Práctica sin rival 24 ms (42 fps; 29 ms con la hierba de Sylvanos), menú local 71 → 52 ms, selección 68 → 61, escenarios 51 → 39.** `rt_text.c` reutiliza los vertices de cada texto (los bordes lo repiten 9–26 veces) y salta los de alfa 0; se engancha en la tabla de `dispatch()` sin recompilar el juego. [CPU-bound]: 21 ms de lógica en Práctica. `tools/h2/prof.py` da ya el reparto por función integrada. Siguiente: `__with_sync`/`instance_loop`, `instance_place`, fondos en mosaico. Antes: **06-12 (20:45), en la .42: Práctica sin rival 33 ms (30 fps); demostración de 4 a 35–46 ms (22–28 fps), sin recargar texturas ni fallos de memoria. Ya solo manda la lógica [CPU-bound]: 30–36 ms.** La GPU no la frenaba el fondo, sino un texto con borde ya invisible (1066 letras con alfa 0, 8,9 Mpx): `drop_invisible` en `gfx.c`. Ese texto aún cuesta 6,5 ms de CPU. Experimentos de GPU: `EXP=1 build.sh`. Antes: **06-12 (20:10), primera partida empezada por menú en la .42: Práctica con Sylvanos, sin rival, 52 ms (19–20 fps).** Lógica 29–38 ms [CPU-bound para 60] y, aparte, la GPU tarda ~50 ms por fotograma [GPU-bound para pasar de 20]: con 1 escena por superficie la espera salía en `Clear`; con 4, sale en el cambio de pantalla. Sospechoso: el fondo a pantalla completa con shader (`shd_tut_bg_new`/`shd_css_bg_new`). Memoria: vitaGL propia sin profundidad, 14 MB de RAM para la GPU, sin páginas recargadas en Práctica. Antes: **06-12 (noche):** `pool.c` ya no recorre listas enteras (había llegado a 1,5 s por fotograma). Demo de 4 en el puerto: 63–109 ms [CPU-bound + VMEM-bound]: lógica ~54 y hasta 41 de dibujo, por recargar páginas de textura que no caben en la VRAM. Selección 80 ms. El recuerdo del tipo de mando sigue sin acertar nunca (7 ms). Antes: **06-12, en la .42 (`prof.c`, 333 → 444 MHz con arreglos), ms por fotograma: título 27,8 → 16,8 (60 fps); demostración de 4 ~100 → ~48 (21 fps); selección de personaje 117 → 83 (12 fps).** [CPU-bound]: en la selección, 75 de 83 ms son lógica de GML y runtime; dibujo 5. Hecho: candados y `__security_check_cookie` fuera, caché de `dispatch`, `Map` sin reservar. Siguiente: texto con borde (11 ms), tipo de mando (7; arreglado, sin medir), `__with_sync` e `instance_loop` (10). Cada línea con [CPU-bound]/[GPU-bound]/… y su causa |
 | 5.3 | Cuatro núcleos | 🔶 | **07-12: el dibujo va en el núcleo 1 (`gfxq.c`); enviar los dibujos pasa de ~5 a ~0,5 ms en el hilo del juego.** Plan: 0: lógica · 1: dibujo/envío a GPU · 2: carga · 3: audio y vídeo (CapUnlocker). Informe de carga por núcleo |
 | 5.4 | NEON | ⬜ | Conversión de texturas, mezcla de audio y vértices; medir antes y después |
-| 5.5 | Combate 1 contra 1 a 60 fps | ⬜ | Puerta de decisión |
-| 5.6 | Combate de 4 a 60 fps | ⬜ | |
+| 5.5 | Combate 1 contra 1 a 60 fps | 🔶 | ✅ 08-12: 57,5 imágenes/s de mediana (de 45,8, sin los borrados de superficies vacías). Queda GPU en los fondos [GPU-bound] |
+| 5.6 | Combate de 4 a 30 estables y velocidad normal (después 60) | 🔶 | ✅ 09-12: mediana 31,3 img/s, partida a 52,2 pasos/s. Hecho: TOPE de 2 pasos por imagen (peor tramo de 6 a 16 img/s), funciones nativas también en llamadas del mismo archivo (lógica de 22,2 a 20,0 ms), HUD a medio ritmo. Reparto plano medido con muestreo (TRASPASO) |
+| 5.8 | Recortes opcionales (menú MODS, «Original» disponible) | 🔶 | ✅ EFECTOS REDUCIDOS (humo, polvo, nubes, viento) y ✅ HUD A MEDIO RITMO (09-12: media 32,4 → 33,0 img/s, partida 51,5 → 52,2 pasos/s; en el PC, partida idéntica y 2 de 44 imágenes con un destello una imagen tarde). Siguiente: fondos del escenario |
 | 5.7 | Tiempo para nuestros propios sistemas | ⬜ | Audio, cargas y vídeo usan el tiempo real transcurrido (delta time); la lógica del juego conserva su paso fijo original |
 
 ## 6. Gráficos
@@ -204,7 +205,7 @@ Rivals ya trae su propio código de red (rollback) y manda los paquetes a travé
 
 | Recurso | Riesgo | Qué se hace |
 |---|---|---|
-| **CPU** [CPU-bound] | **Proyección: 1 contra 1 ~20–45 ms, 4 jugadores ~35–80 ms por frame frente a 16,7 ms** (ver VIABILIDAD, «CPU»). Una de cada diez instrucciones llama al runtime | Medir en 2.3/2.4 antes de la capa nativa; 1.9; si no llega: reducir a 1 contra 1, o reescribir a mano en C las funciones del runtime más llamadas |
+| **CPU** [CPU-bound] | Medido (09-12, 444 MHz): 1 contra 1 a ~57 img/s; 4 luchadores a ~31 img/s con la partida al 87 %. El juego usa un solo núcleo para la lógica | Runtime nativo (9), traductor más ligero (1.9), recortes opcionales (5.8). 500 MHz con PSVshell daría ~12 % más, a decisión del usuario |
 | **RAM** [RAM-bound] | 92,25 MiB de código medidos (1.8) + heap del juego + audio | 1.9 y `-O1` pueden bajarlo; la sonda de 3.9 en cada build |
 | **VRAM** [VMEM-bound] | 1099 MiB de texturas | 4.1 y 4.2 |
 | Compilación | Funciones gigantes | 1.2 |
