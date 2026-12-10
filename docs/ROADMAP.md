@@ -27,7 +27,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 
 | Punto | Qué falta |
 |---|---|
-| 5.8 Recortes de efectos | 🔶 HUD a medio ritmo ✅ (+1 img/s por tramo) y sin fondo lejano ✅ (solo se nota en el escenario sfront: −2,1 ms). Siguiente: ocultar las capas de fondo de la sala que pinta el motor (los 1 contra 1 más lentos), `depth_of_five`/`depth_of_ten` y la espada de plasma de Clairen (`get_sword_spr`, ~3 %) |
+| 5.8 Recortes de efectos | 🔶 HUD a medio ritmo ✅ (+1 img/s por tramo) y sin fondo lejano ✅ (se nota en el escenario sfront, −2,1 ms, y en el del vapor en 1 contra 1, de 42 a 51 img/s). Siguiente: `depth_of_five`/`depth_of_ten` y la espada de plasma de Clairen (`get_sword_spr`, ~3 %) |
 | 5.6 Combate de 4 a velocidad normal | 🔶 Faltan ~13 % de pasos de partida. El reparto ya es plano: ningún script pasa del 6 % ni ninguna función integrada del 5 % (TRASPASO, 09-12). Quedan pasos pequeños (2–5 % cada uno) y recortes |
 | 5.5 1 contra 1 a 60 | 🔶 La GPU: ~13 ms en los fondos. Idea: pintar sin mezcla las zonas opacas de cada página |
 | 2.2 Huellas frente al original | ⬜ Comparar posiciones y daño paso a paso con el juego de Steam |
@@ -143,7 +143,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | 5.4 | NEON | ⬜ | Conversión de texturas, mezcla de audio y vértices; medir antes y después |
 | 5.5 | Combate 1 contra 1 a 60 fps | 🔶 | ✅ 08-12: 57,5 imágenes/s de mediana (de 45,8, sin los borrados de superficies vacías). Queda GPU en los fondos [GPU-bound] |
 | 5.6 | Combate de 4 a 30 estables y velocidad normal (después 60) | 🔶 | ✅ 09-12: mediana 31,3 img/s, partida a 52,2 pasos/s. Hecho: TOPE de 2 pasos por imagen (peor tramo de 6 a 16 img/s), funciones nativas también en llamadas del mismo archivo (lógica de 22,2 a 20,0 ms), HUD a medio ritmo. Reparto plano medido con muestreo (TRASPASO) |
-| 5.8 | Recortes opcionales (menú MODS, «Original» disponible) | 🔶 | ✅ EFECTOS REDUCIDOS (humo, polvo, nubes, viento) y ✅ HUD A MEDIO RITMO (09-12: media 32,4 → 33,0 img/s, partida 51,5 → 52,2 pasos/s; en el PC, partida idéntica y 2 de 44 imágenes con un destello una imagen tarde). ✅ SIN FONDO LEJANO (09-12: sfront de 24,9 a 22,8 ms por fotograma con 4 y de 53,4 a 56,3 img/s en 1 contra 1; el resto igual; partida idéntica en el PC). Siguiente: capas de fondo de la sala |
+| 5.8 | Recortes opcionales (menú MODS, «Original» disponible) | 🔶 | ✅ EFECTOS REDUCIDOS (humo, polvo, nubes, viento) y ✅ HUD A MEDIO RITMO (09-12: media 32,4 → 33,0 img/s, partida 51,5 → 52,2 pasos/s; en el PC, partida idéntica y 2 de 44 imágenes con un destello una imagen tarde). ✅ SIN FONDO LEJANO (09-12: sfront de 24,9 a 22,8 ms por fotograma con 4 y de 53,4 a 56,3 img/s en 1 contra 1; y escenario del vapor en 1 contra 1 de 42,0 a 50,6 img/s; el resto igual; partida idéntica en el PC). Las salas no tienen capas de fondo del motor |
 | 5.7 | Tiempo para nuestros propios sistemas | ⬜ | Audio, cargas y vídeo usan el tiempo real transcurrido (delta time); la lógica del juego conserva su paso fijo original |
 
 ## 6. Gráficos

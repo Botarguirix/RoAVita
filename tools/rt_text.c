@@ -155,7 +155,13 @@ FONDO(3fb0fa0)  /* draw_wsearth_bgs_Draw_72 */
 FONDO(3f12100)  /* draw_wsfire_bgs_Draw_72 */
 FONDO(3f1e440)  /* draw_wswater_bgs_Draw_72 */
 FONDO(3d26940)  /* tree_level_bgs_Draw_72 */
-static void fondo_init(void) { dispatch_override(0x3bb58c0u, fo_3bb58c0); dispatch_override(0x3c2f640u, fo_3c2f640); dispatch_override(0x3c36c60u, fo_3c36c60); dispatch_override(0x3cef910u, fo_3cef910); dispatch_override(0x3d26940u, fo_3d26940); dispatch_override(0x3d2a0d0u, fo_3d2a0d0); dispatch_override(0x3d3ba00u, fo_3d3ba00); dispatch_override(0x3d49c20u, fo_3d49c20); dispatch_override(0x3d614c0u, fo_3d614c0); dispatch_override(0x3d866d0u, fo_3d866d0); dispatch_override(0x3dce440u, fo_3dce440); dispatch_override(0x3e6ca20u, fo_3e6ca20); dispatch_override(0x3e82e10u, fo_3e82e10); dispatch_override(0x3eccaa0u, fo_3eccaa0); dispatch_override(0x3eeabb0u, fo_3eeabb0); dispatch_override(0x3f12100u, fo_3f12100); dispatch_override(0x3f1e440u, fo_3f1e440); dispatch_override(0x3f5e770u, fo_3f5e770); dispatch_override(0x3fb0fa0u, fo_3fb0fa0); dispatch_override(0x3fc0d00u, fo_3fc0d00); dispatch_override(0x3fdc060u, fo_3fdc060); dispatch_override(0x452f810u, fo_452f810); dispatch_override(0x46ecf10u, fo_46ecf10); }
+FONDO(3cc1a00)  /* firebg_anim_spr_Draw_72 */
+FONDO(3c7ede0)  /* grass_bg_anim_Draw_72 */
+FONDO(3c5a9a0)  /* plasma_bg_anim_Draw_72 */
+FONDO(3c44050)  /* poison_bg_anim_Draw_72 */
+FONDO(3c8f5a0)  /* steam_bg_anim_Draw_72 */
+FONDO(3cc42b0)  /* draw_ships_obj_Draw_72 */
+static void fondo_init(void) { dispatch_override(0x3cc1a00u, fo_3cc1a00); dispatch_override(0x3c7ede0u, fo_3c7ede0); dispatch_override(0x3c5a9a0u, fo_3c5a9a0); dispatch_override(0x3c44050u, fo_3c44050); dispatch_override(0x3c8f5a0u, fo_3c8f5a0); dispatch_override(0x3cc42b0u, fo_3cc42b0); dispatch_override(0x3bb58c0u, fo_3bb58c0); dispatch_override(0x3c2f640u, fo_3c2f640); dispatch_override(0x3c36c60u, fo_3c36c60); dispatch_override(0x3cef910u, fo_3cef910); dispatch_override(0x3d26940u, fo_3d26940); dispatch_override(0x3d2a0d0u, fo_3d2a0d0); dispatch_override(0x3d3ba00u, fo_3d3ba00); dispatch_override(0x3d49c20u, fo_3d49c20); dispatch_override(0x3d614c0u, fo_3d614c0); dispatch_override(0x3d866d0u, fo_3d866d0); dispatch_override(0x3dce440u, fo_3dce440); dispatch_override(0x3e6ca20u, fo_3e6ca20); dispatch_override(0x3e82e10u, fo_3e82e10); dispatch_override(0x3eccaa0u, fo_3eccaa0); dispatch_override(0x3eeabb0u, fo_3eeabb0); dispatch_override(0x3f12100u, fo_3f12100); dispatch_override(0x3f1e440u, fo_3f1e440); dispatch_override(0x3f5e770u, fo_3f5e770); dispatch_override(0x3fb0fa0u, fo_3fb0fa0); dispatch_override(0x3fc0d00u, fo_3fc0d00); dispatch_override(0x3fdc060u, fo_3fdc060); dispatch_override(0x452f810u, fo_452f810); dispatch_override(0x46ecf10u, fo_46ecf10); }
 void rt_text_init(void) {
     dispatch_override(0x5581cd0u, t_draw); dispatch_override(0x5582200u, t_transformed); dispatch_override(0x41200f0u, hud_gui); fondo_init();
 #ifndef __vita__
