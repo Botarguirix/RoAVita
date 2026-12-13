@@ -104,6 +104,7 @@ static void keys_frame(IDXGISwapChain *sc, LONG n) {
 /* H2_PROF="desde:hasta" (fotogramas): cada ms se para el hilo del juego y se guardan EIP y las direcciones de
    codigo que hay en su pila (las primeras son quien llama). Sale en prof.bin: 16 uint32 por muestra, relativos
    al exe. tools/h2/prof.py los junta por funcion con rivals_h2.map. */
+#define PROF_MAX 600000  /* 38 MB: el banco entero */
 static volatile LONG prof_on; static HANDLE prof_thr; static uint32_t (*prof_s)[16]; static volatile LONG prof_n;
 static DWORD WINAPI prof_run(LPVOID x) {
     uint8_t *base = (uint8_t *)GetModuleHandleA(NULL); (void)x;
@@ -112,7 +113,7 @@ static DWORD WINAPI prof_run(LPVOID x) {
     timeBeginPeriod(1);
     while (prof_on) {
         Sleep(1);
-        if (prof_n >= 60000) break;
+        if (prof_n >= PROF_MAX) break;
         SuspendThread(prof_thr);
         CONTEXT c; c.ContextFlags = CONTEXT_CONTROL;
         if (GetThreadContext(prof_thr, &c)) {
@@ -120,15 +121,15 @@ static DWORD WINAPI prof_run(LPVOID x) {
             o[0] = c.Eip - (uint32_t)base;
             if (VirtualQuery((void *)c.Esp, &m, sizeof m) && m.State == MEM_COMMIT) {
                 uint32_t *e = (uint32_t *)((uint8_t *)m.BaseAddress + m.RegionSize);
-                for (uint32_t *q = (uint32_t *)c.Esp; q < e && q < (uint32_t *)c.Esp + 1500 && k < 14; q++) {
+                for (uint32_t *q = (uint32_t *)c.Esp; q < e && q < (uint32_t *)c.Esp + 1500 && k < 13; q++) {
                     uint32_t r = *q - (uint32_t)base;
                     if (r > lo + 8 && r < hi && (base[r - 5] == 0xE8 || (base[r - 2] == 0xFF && (base[r - 1] & 0x38) == 0x10))) o[k++] = r;
                 }
             }
-            {   /* o[14], o[15]: nombres (sin reubicar) del script en marcha y del evento de objeto que lo empezo */
+            {   /* o[13]: linea; o[14], o[15]: nombres (sin reubicar) del script en marcha y del evento de objeto que lo empezo */
                 uint32_t q = LD32(D(0x604a560u)), top = q, root = 0; int g = 0;
                 for (; q && g < 200 && !IsBadReadPtr(P(q), 12); g++) { root = q; q = LD32(q); }
-                o[14] = top && root ? LD32(top + 4) - g_delta : 0; o[15] = root ? LD32(root + 4) - g_delta : 0;
+                o[14] = top && root ? LD32(top + 4) - g_delta : 0; o[13] = top && !IsBadReadPtr(P(top), 12) ? LD32(top + 8) : 0;  /* o[13]: su linea de GML */ o[15] = root ? LD32(root + 4) - g_delta : 0;
             }
             prof_n++;
         }
@@ -141,13 +142,14 @@ static void prof_frame(LONG n) {
     if (from < 0) { from = 0; if (e) sscanf(e, "%d:%d", &from, &to); }
     if (!from) return;
     if (n == from) {
-        prof_s = calloc(60000, 64);
+        prof_s = calloc(PROF_MAX, 64);
         DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &prof_thr, 0, FALSE, DUPLICATE_SAME_ACCESS);
         prof_on = 1; CloseHandle(CreateThread(NULL, 0, prof_run, NULL, 0, NULL));
-    } else if (n == to) {
-        prof_on = 0; Sleep(20); char p[MAX_PATH + 16]; snprintf(p, sizeof p, "%s/../prof.bin", frames_dir);
-        FILE *f = fopen(p, "wb"); if (f) { fwrite(prof_s, 64, prof_n, f); fclose(f); }
-        h2_log("prof: %ld muestras en %d fotogramas\n", prof_n, to - from);
+    } else if (n == to || (n > from && n < to && (n - from) % 6000 == 0)) {  /* tambien cada 6000: el arnes suele acabar por tiempo */
+        if (n == to) { prof_on = 0; Sleep(20); }
+        char p[MAX_PATH + 16]; snprintf(p, sizeof p, "%s/../prof.bin", frames_dir); LONG k = prof_n;
+        FILE *f = fopen(p, "wb"); if (f) { fwrite(prof_s, 64, k, f); fclose(f); }
+        h2_log("prof: %ld muestras en %d fotogramas\n", k, n - from);
     }
 }
 
@@ -168,7 +170,7 @@ static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UIN
     { static int a, c; extern void h2_leak(int); const char *e = getenv("H2_LEAK"); if (e && !a) sscanf(e, "%d:%d", &a, &c); if (a && n == a) h2_leak(0); if (a && n == c) h2_leak(1); }
     if (n % 300 == 0) h2_log("memoria de GameMaker en %ld: %u KiB en %u bloques\n", n, LD32(D(0x605b230u)) >> 10, LD32(D(0x605b23cu)));
     if (n % 600 == 0) { extern unsigned char g_cov[]; const char *e = getenv("H2_COV"); FILE *o = e ? fopen(e, "wb") : NULL; if (o) { fwrite(g_cov, 1, 32u << 20, o); fclose(o); } }
-    if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas\n", n);
+    if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas; muestras de prof %ld\n", n, prof_n);
     keys_frame(sc, n); prof_frame(n);
     if (dump_every ? n % dump_every == 0 :
         (n == 30 || n == 120 || n == 300 || n == 600 || (n % 900 == 0 && n <= 9000))) dump(sc, n);

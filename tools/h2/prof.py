@@ -26,7 +26,7 @@ def evento(a):
     return ""
 
 
-EV = [(evento(s[14]), evento(s[15])) for s in S]; S = [s[:14] for s in S]
+EV = [(evento(s[14]), evento(s[15])) for s in S]; LN = [s[13] for s in S]; S = [s[:13] for s in S]
 own, inc, idle, par = collections.Counter(), collections.Counter(), 0, collections.defaultdict(collections.Counter)
 for s in S:
     f = [fn(x) for x in s if x]
@@ -50,7 +50,8 @@ def bajo(nombre, n=14):
     print(f"--- bajo {nombre}: {100 * c / act:.1f} %: " + ", ".join(f"{a} {100 * b / max(c, 1):.0f}" for a, b in q.most_common(n)))
 
 
-for x in sys.argv[3:]: bajo(x)
+for x in sys.argv[3:]:
+    if not x.startswith("L:"): bajo(x)
 
 tipo = lambda e: "dibujo" if "_Draw_" in e else "(motor, sin evento)" if not e else "logica"
 act2 = [(fn(s[0]), e) for s, e in zip(S, EV) if fn(s[0]) != "(Windows)" and not fn(s[0]).startswith(("h2_", "imp_"))]
@@ -62,3 +63,9 @@ print("--- eventos de objeto mas caros (con todo lo que llaman):")
 for e, v in collections.Counter(e[1] for _, e in act2).most_common(32): print(f"{100 * v / len(act2):5.1f} %  {e or '(motor)'}")
 print("--- scripts mas caros (propio + integradas):")
 for e, v in collections.Counter(e[0] for _, e in act2).most_common(32): print(f"{100 * v / len(act2):5.1f} %  {e or '(motor)'}")
+
+L = [x[2:] for x in sys.argv[3:] if x.startswith("L:")]
+for pre in L:  # L:<prefijo de script>: muestras por linea de GML de los scripts que empiezan asi (la linea es la del script en marcha)
+    q = collections.Counter((e[0], l) for e, l in zip(EV, LN) if e[0].startswith(pre)); t = sum(q.values())
+    print(f"--- lineas de {pre}*: {100 * t / max(act, 1):.1f} % del juego, {t / fr:.2f} muestras por fotograma")
+    for (e, l), v in q.most_common(30): print(f"{100 * v / max(t, 1):5.1f} %  {e}:{l}")
