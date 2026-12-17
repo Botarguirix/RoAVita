@@ -10,22 +10,24 @@
 
 Port experimental de **Rivals of Aether** para PlayStation Vita. El código del juego (x86 de 32 bits, compilado con GameMaker YYC) se traduce en el PC a C y se compila para la Vita, junto a una capa propia que sustituye a Windows y a Direct3D 11. No es un emulador ni usa YoYo Loader. Todo se genera a partir de **tu propia copia de Steam**.
 
-**Estado: en desarrollo, todavía no es jugable. No hay descargas.** Title ID `RIVRUN001`. Ver [estado y roadmap](docs/ROADMAP.md).
+**Estado: en desarrollo.** Los combates ya corren enteros en la consola, pero aún no se ha probado el juego completo con el mando. **No hay VPK para descargar**: los *releases* solo llevan las herramientas y los documentos, y cada uno genera su VPK con su propia copia. Title ID `RIVRUN001`. Ver [estado y roadmap](docs/ROADMAP.md).
 
-### Estado (07-12-2026, visto en una PS Vita PCH-1101)
+### Estado (16-12-2026, visto en una PS Vita PCH-1101 a 444 MHz)
 
 | Parte | Estado |
 |---|---|
 | Arranque | ✅ Unos 2 minutos hasta el título |
-| Pantalla de título | ✅ 58–60 fps |
-| Menús y selección de personaje | 🔶 Se ven y responden a los botones; 17–27 fps |
-| Combate de demostración de 4 personajes | 🔶 Completo en pantalla, a 27–36 fps con todos los efectos |
-| Partida de Práctica | 🔶 Se juega con los botones, a 46–54 fps (probada sin rival) |
-| Sonido y música | ⬜ |
+| Pantalla de título | ✅ 60 fps |
+| Menús y selección de personaje | 🔶 Se ven y responden a los botones; 17–19 fps |
+| Partida de Práctica | 🔶 Se juega con los botones: la partida va a 60 pasos por segundo, 43–59 fps |
+| Combate de 1 contra 1 (máquina contra máquina) | 🔶 Unos 54 fps de media; la mitad del tiempo, 60 |
+| Combate de 4 luchadores (máquina contra máquina) | 🔶 42–55 fps según el escenario, con la partida al 93 % de su velocidad (con los recortes del menú MODS) |
+| Sonido y música | 🔶 Reproductor propio: suena en la consola sin cortes y gasta menos de 1 ms por imagen; falta que lo escuche una persona |
+| Modos de juego (versus, historia, Abyss, tutoriales) | ⬜ Sin probar |
 | Juego en línea y Workshop de Steam | Fuera del proyecto |
 | Juego entre Vitas (ad hoc, LAN, Internet) | ⬜ Al final del proyecto |
 
-Los fps son con la CPU a 444 MHz. El cuello de botella es la CPU; el objetivo son 60 fps.
+El cuello de botella es la CPU: la lógica del juego es GameMaker traducido y va en un solo núcleo. Metas: 30 fps estables con 4 luchadores y 60 en 1 contra 1.
 
 ### 🤖 Proyecto 100 % "vibecoded"
 
@@ -92,7 +94,16 @@ La Vita se presenta al juego como un mando de Xbox; se pueden reasignar en el me
 
 Comprobados en la consola: START, ✕, ○, □ y la cruceta. Sticks, L, R, △ y SELECT, sin probar.
 
-**Menú MODS: SELECT + START** durante el juego; cambia al momento y se guarda en la tarjeta. **FPS:** 60, 30 fijos (imagen más estable), o automático (60, y baja a 30 o 20 solo si va lento). La partida siempre se calcula a 60 pasos por segundo. **Efectos:** todos o reducidos (sin humo, polvo ni nubes). **Contador:** sí o no.
+**Menú MODS: SELECT + START** durante el juego. Los cambios se aplican al momento y se guardan en la tarjeta. Cada recorte se puede volver a «original»; ninguno cambia las reglas, el daño ni los controles.
+
+| Opción | Valores |
+|---|---|
+| FPS | 60 · 30 fijos (imagen más estable) · automático (60, y baja a 30 o 20 solo si va lento). La partida siempre se calcula a 60 pasos por segundo |
+| EFECTOS | todos · reducidos (sin humo, polvo ni nubes) · automático (los quita solo mientras el combate va cargado) |
+| HUD | original · a medio ritmo (el marcador se redibuja una imagen sí y otra no) |
+| FONDO | original · sin fondo lejano (cielo y fondos animados del escenario en negro) |
+| IA | original · a medio ritmo (cada máquina piensa una imagen sí y otra no) |
+| CONTADOR | sí · no |
 
 ### Documentación
 
@@ -113,22 +124,24 @@ Comprobados en la consola: START, ✕, ○, □ y la cruceta. Sticks, L, R, △ 
 
 **ULTRA AI VIBECODED!** Experimental port of **Rivals of Aether** to PlayStation Vita. The game's code (32-bit x86, built with GameMaker YYC) is statically translated to C on a PC and compiled for the Vita, together with a custom layer that replaces Windows and Direct3D 11. It is not an emulator and does not use YoYo Loader. Everything is generated from **your own Steam copy**.
 
-**Status: in development, not playable yet. There are no downloads.** See the [roadmap](docs/ROADMAP.md) (Spanish).
+**Status: in development.** Fights already run in full on the console, but the whole game has not been played with the buttons yet. **There is no VPK to download**: releases only contain the tools and documents, and everyone builds their own VPK from their own copy. See the [roadmap](docs/ROADMAP.md) (Spanish).
 
-### Status (2026-12-07, seen on a real PCH-1101)
+### Status (2026-12-16, seen on a real PCH-1101 at 444 MHz)
 
 | Part | Status |
 |---|---|
 | Boot | ✅ About 2 minutes to the title screen |
-| Title screen | ✅ 58–60 fps |
-| Menus and character select | 🔶 Drawn and responding to the buttons; 17–27 fps |
-| 4-character demo fight | 🔶 Fully drawn, 27–36 fps with all effects |
-| Practice match | 🔶 Playable with the buttons, 46–54 fps (tested without an opponent) |
-| Sound and music | ⬜ |
+| Title screen | ✅ 60 fps |
+| Menus and character select | 🔶 Drawn and responding to the buttons; 17–19 fps |
+| Practice match | 🔶 Playable with the buttons: the game runs at 60 steps per second, 43–59 fps |
+| 1-vs-1 fight (CPU vs CPU) | 🔶 About 54 fps on average; 60 half of the time |
+| 4-fighter fight (CPU vs CPU) | 🔶 42–55 fps depending on the stage, with the game at 93 % of its speed (with the MODS menu cuts) |
+| Sound and music | 🔶 Own player: plays on the console without gaps and costs under 1 ms per frame; not yet heard by a person |
+| Game modes (versus, story, Abyss, tutorials) | ⬜ Not tested |
 | Steam online play and Workshop | Out of scope |
 | Vita-to-Vita play (ad hoc, LAN, Internet) | ⬜ At the end of the project |
 
-Measured with the CPU at 444 MHz. The CPU is the bottleneck; the goal is 60 fps.
+The CPU is the bottleneck: the game logic is translated GameMaker code running on one core. Goals: a stable 30 fps with 4 fighters and 60 in 1 vs 1.
 
 ### 🤖 100 % vibecoded
 
@@ -147,4 +160,4 @@ Steam App ID **383980**, version 2.1.9.1, build **18481652**; hashes in the Span
 
 ### Building and controls
 
-There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RT, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **SELECT + START** opens the MODS menu (60, fixed 30 or automatic fps, reduced effects, counter).
+There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RT, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **SELECT + START** opens the MODS menu: fps (60, fixed 30, automatic), effects (all, reduced, automatic), half-rate HUD, no far background, half-rate CPU players, counter. Every cut can be set back to original and none changes the rules, damage or controls.

@@ -23,9 +23,9 @@ static struct { int skip, fx, fps, hud, bg, ai; } opt = {1, 0, 1, 0, 0, 0};
 extern int rt_hud_half, rt_fondo, rt_ai_half;
 static int open_, row; char vr_ui_text[400]; volatile int vr_ui_ver;  /* texto a pintar; vacio: nada */
 static unsigned steps, draws, f_steps, f_draws;
-static const char *const V_SKIP[] = {"60", "AUTOMATICO 60-30", "AUTOMATICO 60-20", "30 FIJOS"}, *const V_FX[] = {"TODOS", "REDUCIDOS"}, *const V_ON[] = {"NO", "SI"}, *const V_HUD[] = {"ORIGINAL", "A MEDIO RITMO"}, *const V_BG[] = {"ORIGINAL", "SIN FONDO LEJANO"}, *const V_AI[] = {"ORIGINAL", "A MEDIO RITMO"};
+static const char *const V_SKIP[] = {"60", "AUTOMATICO 60-30", "AUTOMATICO 60-20", "30 FIJOS"}, *const V_FX[] = {"TODOS", "REDUCIDOS", "AUTOMATICO"}, *const V_ON[] = {"NO", "SI"}, *const V_HUD[] = {"ORIGINAL", "A MEDIO RITMO"}, *const V_BG[] = {"ORIGINAL", "SIN FONDO LEJANO"}, *const V_AI[] = {"ORIGINAL", "A MEDIO RITMO"};
 
-static void load(void) { FILE *f = fopen(FILE_OPT, "r"); int a, b, c, d = 0, e = 0, g = 0; if (f) { if (fscanf(f, "%d %d %d %d %d %d", &a, &b, &c, &d, &e, &g) >= 3) { opt.skip = a >= 0 && a < 4 ? a : 1; opt.fx = b == 1; opt.fps = c == 1; opt.hud = d == 1; opt.bg = e == 1; opt.ai = g == 1; } fclose(f); } }
+static void load(void) { FILE *f = fopen(FILE_OPT, "r"); int a, b, c, d = 0, e = 0, g = 0; if (f) { if (fscanf(f, "%d %d %d %d %d %d", &a, &b, &c, &d, &e, &g) >= 3) { opt.skip = a >= 0 && a < 4 ? a : 1; opt.fx = b >= 0 && b <= 2 ? b : 0; opt.fps = c == 1; opt.hud = d == 1; opt.bg = e == 1; opt.ai = g == 1; } fclose(f); } }
 static void save(void) { FILE *f = fopen(FILE_OPT, "w"); if (f) { fprintf(f, "%d %d %d %d %d %d\n", opt.skip, opt.fx, opt.fps, opt.hud, opt.bg, opt.ai); fclose(f); } }
 static void text(void) {
     char t[400]; int n = 0; t[0] = 0;
@@ -45,11 +45,14 @@ int vr_opt_pad(uint32_t b) {
     if (now & SCE_CTRL_DOWN) row = (row + 1) % 6;
     if (now & SCE_CTRL_UP) row = (row + 5) % 6;
     if (d) { if (row == 0) { static const int O[4] = {0, 3, 1, 2}; int k = 0; while (O[k] != opt.skip) k++; opt.skip = O[(k + 4 + d) % 4]; }  /* 60, 30, automaticos */
-         else if (row == 1) opt.fx ^= 1; else if (row == 2) rt_hud_half = opt.hud ^= 1; else if (row == 3) rt_fondo = opt.bg ^= 1; else if (row == 4) rt_ai_half = opt.ai ^= 1; else opt.fps ^= 1; }
+         else if (row == 1) opt.fx = (opt.fx + 3 + d) % 3; else if (row == 2) rt_hud_half = opt.hud ^= 1; else if (row == 3) rt_fondo = opt.bg ^= 1; else if (row == 4) rt_ai_half = opt.ai ^= 1; else opt.fps ^= 1; }
     text(); return 1;
 }
 void vr_opt_drawn(void) { draws++; }
-int vr_opt_fx(void) { return opt.fx; }
+/* EFECTOS AUTOMATICO: se quitan solo mientras el combate va cargado (media de las ultimas imagenes por encima de 28 ms,
+   unas 35 por segundo) y vuelven por debajo de 22 ms. Fuera de combate, todos. */
+static int fx_auto; unsigned rt_fx_auto_on, rt_fx_auto_off;
+int vr_opt_fx(void) { return opt.fx == 1 || (opt.fx == 2 && fx_auto); }
 void vr_opt_rates(unsigned *s, unsigned *d) { *s = f_steps; *d = f_draws; }
 
 /* banco de pruebas (existe ux0:data/rivals/banco.txt; si empieza por 2, 1 contra 1): ver rt_engine.c */
@@ -65,6 +68,8 @@ uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
 #ifndef SIN_TOPE
     fight = rt_adv_n > 0; rt_adv_cap = opt.skip == 3 ? TOPE + 1 : TOPE;
 #endif
+    { static float ema = 16.7f; if (fight && dt > 0 && dt < 200000) { ema += (dt / 1000.0f - ema) * 0.1f; if (ema > 28.0f) fx_auto = 1; else if (ema < 22.0f) fx_auto = 0; } else if (!fight) { ema = 16.7f; fx_auto = 0; }
+      if (opt.fx == 2) { if (fx_auto) rt_fx_auto_on++; else rt_fx_auto_off++; } }
     if (!skipped) rt_adv_n = 0;
     debt += dt - 16667; if (debt < 0) debt = 0; if (debt > 33000) debt = 33000;
     int skip = (opt.skip == 3 ? !skipped : !fight && debt > 6000 && skipped < opt.skip) && LD32(D(0x60667a8u)) > 300;  /* no durante la carga */
@@ -79,7 +84,7 @@ uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
 /* efectos que se pueden quitar: evento de dibujo f(self, other) */
 void dispatch_override(uint32_t a, uint64_t (*f)(uint32_t, uint32_t, uint32_t));
 #define FX(a) extern uint64_t f_##a(uint32_t, uint32_t, uint32_t); \
-    static uint64_t fx_##a(uint32_t esp, uint32_t ecx, uint32_t edx) { if (opt.fx) { g_esp = esp + 4; return 0; } return f_##a(esp, ecx, edx); }
+    static uint64_t fx_##a(uint32_t esp, uint32_t ecx, uint32_t edx) { if (vr_opt_fx()) { g_esp = esp + 4; return 0; } return f_##a(esp, ecx, edx); }
 FX(46c8250)  /* smoke_bg_surface_Draw_0 */
 FX(46d0780)  /* smoke_fg_surface_Draw_0 */
 FX(46d81f0)  /* dust_bg_surface_Draw_0 */
@@ -110,7 +115,10 @@ void vr_opt_init(void) {
 #else
       opt.ai = 0;
 #endif
-      vr_log("banco de pruebas: semilla fija, HUD %s, fondo %s, IA %s\n", opt.hud ? "a medio ritmo" : "original", opt.bg ? "sin fondo lejano" : "original", opt.ai ? "a medio ritmo" : "original"); } }
+#ifdef FX_BANCO
+      opt.fx = FX_BANCO;
+#endif
+      vr_log("banco de pruebas: semilla fija, HUD %s, fondo %s, IA %s, efectos %s\n", opt.hud ? "a medio ritmo" : "original", opt.bg ? "sin fondo lejano" : "original", opt.ai ? "a medio ritmo" : "original", V_FX[opt.fx]); } }
     rt_hud_half = opt.hud; rt_fondo = opt.bg; rt_ai_half = opt.ai;
     text();
     dispatch_override(0x46c8250u, fx_46c8250);
