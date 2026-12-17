@@ -165,6 +165,6 @@ static void fondo_init(void) { dispatch_override(0x3cc1a00u, fo_3cc1a00); dispat
 void rt_text_init(void) {
     dispatch_override(0x5581cd0u, t_draw); dispatch_override(0x5582200u, t_transformed); dispatch_override(0x41200f0u, hud_gui); fondo_init();
 #ifndef __vita__
-    { const char *e = getenv("H2_HUD"); rt_hud_half = e && *e == '1'; e = getenv("H2_FONDO"); rt_fondo = e && *e == '1'; }
+    { const char *e = getenv("H2_HUD"); rt_hud_half = e && *e == '1'; e = getenv("H2_FONDO"); rt_fondo = e && *e == '1'; e = getenv("H2_IA"); { extern int rt_ai_half; rt_ai_half = e && *e == '1'; } }
 #endif
 }

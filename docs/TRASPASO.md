@@ -100,6 +100,11 @@ Cuesta 7 MiB más de código. Se rehace con `tools/build_hot.py`. `-freorder-blo
 
 **16-12, núcleo 1 para preparar vértices: sin medir en la Vita.** La cadena es `draw_sprite_ext` → `f_563a210` → `f_55ad2a0` (6 vértices con seno y coseno; `f_55ad9d0` para trozos). En el PC es ~3 % del tiempo del juego. Dos intentos de medida fallaron: saltar la función deja las texturas sin cargar (GameMaker las carga ahí dentro), y envolverla con `FN` también rompió el dibujo (millones de «Error attempting to draw sprite» en `run.txt`, 90 MB) sin llegar a contar llamadas: probablemente por la recompilación de `engine_over.sh` con `work/h2/ccold`. Sin resolver; deshecho.
 
+**16-12, recorte: IA a medio ritmo (✅ medido en la .61, 444 MHz, banco de 4, una pasada por versión, con «sin fondo lejano» en las dos) [CPU-bound].** Opción `IA` del menú MODS (ORIGINAL por defecto; 6.º número de `opciones.txt`; en el PC `H2_IA=1`). Código en `tools/rt_engine.c` (`FN(24042c0)`, `ai_update`). Cada máquina piensa un paso de partida sí y otro no, alternando por número de jugador. En los pasos sin pensar mantiene lo sostenido (direcciones, palanca, escudo) y suelta las 20 pulsaciones de un toque (`*_pressed`, `tap_jump_pressed`, sacadas de `ai_controls_reset` con `work/tmp/varids.py`). Las reglas no cambian; la máquina reacciona algo más despacio y sus contadores avanzan a la mitad (en el PC siguen peleando con normalidad; el primer combate dura algo más).
+- **Lógica de 13,3 a 11,2 ms por imagen** (juego 18,6 → 16,4); partida de 53,0 a 54,5 pasos/s; media 43,5 → 44,7 img/s por tramo; el combate 8, el peor, de 45 a 53 pasos/s. Ojo: con la opción los combates no son iguales (la máquina juega distinto), así que parte de la diferencia por combate es ruido; la bajada de la lógica sí es clara.
+- En partida real hay 1 jugador humano y 3 máquinas: ahí ganará unas tres cuartas partes de esto.
+- Registros: `work/vita_run_1216_ia{0,1}.txt`.
+
 ## Lo hecho, en orden
 1. **Traductor** x86 → C (`x86c.py`), arnés de PC (`tools/h2`) y capa de la Vita (`tools/vita_run`): arranca, menús, Práctica y combates de 4.
 2. **06-12:** shaders del juego, texturas de 8 bits, `data.win` recortado, textos reutilizados (`rt_text.c`).

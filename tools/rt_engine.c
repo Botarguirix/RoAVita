@@ -559,10 +559,28 @@ FN(f0fb70) {  /* start_attract_mode */
    hunde a 5 imagenes por segundo. rt_adv_cap: pasos por imagen; los demas se pierden y la partida va algo mas lenta. 0: sin tope.
    NetworkManager_Step_0 no usa el resultado. port_opts.c pone rt_adv_n a cero en cada imagen. */
 int rt_adv_cap, rt_adv_n; unsigned rt_adv_done, rt_adv_lost;
+/* IA a medio ritmo (opcion IA del menu MODS; H2_IA=1 en el PC): cada maquina piensa (ai_update) un paso de partida si y otro no,
+   alternando por numero de jugador. En los pasos sin pensar mantiene lo que tenia sostenido (direcciones, palanca, escudo...) y
+   suelta las pulsaciones de un toque (saltar, atacar...), que si no se repetirian. Las reglas no cambian; la maquina reacciona algo
+   mas despacio y sus contadores internos avanzan a la mitad. */
+int rt_ai_half; unsigned rt_game_steps, rt_ai_think, rt_ai_skip;
+static const uint16_t AI_PRESSED[] = {272, 3627, 5266, 1421, 6807, 3639, 5280, 1430, 6815, 3417, 323, 5832, 5627, 5980, 352, 3626, 5264, 1420, 6806, 6265};
+FN(24042c0) {  /* ai_update */
+    if (!rt_ai_half) return orig_24042c0(esp, ecx, edx);
+    uint32_t self = LD32(esp + 4), res = LD32(esp + 12), sp = (esp - 128u) & ~15u, t = LD32(LD32(self) + 4);
+    uint32_t pv = yyref(t, self, 4725, sp);  /* player */
+    int pl = pv && (RV_KIND(pv) == K_REAL || RV_KIND(pv) == K_BOOL) ? (int)LDD(pv) : 0;
+    if (((rt_game_steps + (unsigned)pl) & 1) == 0) { rt_ai_think++; return orig_24042c0(esp, ecx, edx); }
+    for (unsigned i = 0; i < sizeof AI_PRESSED / sizeof AI_PRESSED[0]; i++) {
+        uint32_t v = yyref(t, self, AI_PRESSED[i], sp);
+        if (v && (RV_KIND(v) == K_REAL || RV_KIND(v) == K_BOOL)) STD(v, 0.0);
+    }
+    rt_ai_skip++; res_clear(esp, res); g_esp = esp + 4; return res;
+}
 FN(2b536d0) {  /* NetworkAdvanceFrame: un paso de partida */
     rt_adv_n++;
     if (rt_adv_cap && rt_adv_n > rt_adv_cap) { rt_adv_lost++; g_esp = esp + 4; return LD32(esp + 12); }
-    rt_adv_done++;
+    rt_adv_done++; rt_game_steps++;
     if (rt_bench && bench_k) {
         uint32_t o = obj_find(3), k, in; if (o && LD32(o + 0x4C)) bench_n++; else bench_n = 0;  /* desde que hay luchadores */
         bench_seed(esp, 20261207u + bench_k * 104729u + bench_n * 7919u);
