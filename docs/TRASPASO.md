@@ -96,6 +96,10 @@ Cuesta 7 MiB más de código. Se rehace con `tools/build_hot.py`. `-freorder-blo
 
 **PC de trabajo (`D:\Proyectos\RivalsVita`):** ya compila el VPK y el arnés de PC, con VitaSDK en `C:\vitasdk` y MSYS2 MINGW32. `SOLO_ENLACE=1 bash tools/h2/build.sh` enlaza sin mirar los 4471 objetos. El 08-12 la .42 rechazaba el certificado de esta PC (`unknown ca`): es intermitente: tras emparejarla volvió a pasar un rato y luego se arregló solo. Reintentar antes de volver a emparejar.
 
+**16-12: la Vita PCH-1101 pasó de la .42 a la .61** (la misma consola y el mismo emparejamiento: solo se cambió `vita_ip` en `~/vita-agent-config-rivals/config.json`; copia en `config.json.bak42`). Reserva: `vita_reserva.sh tomar 61 ...`. Los guiones de `work/` ya usan la .61.
+
+**16-12, núcleo 1 para preparar vértices: sin medir en la Vita.** La cadena es `draw_sprite_ext` → `f_563a210` → `f_55ad2a0` (6 vértices con seno y coseno; `f_55ad9d0` para trozos). En el PC es ~3 % del tiempo del juego. Dos intentos de medida fallaron: saltar la función deja las texturas sin cargar (GameMaker las carga ahí dentro), y envolverla con `FN` también rompió el dibujo (millones de «Error attempting to draw sprite» en `run.txt`, 90 MB) sin llegar a contar llamadas: probablemente por la recompilación de `engine_over.sh` con `work/h2/ccold`. Sin resolver; deshecho.
+
 ## Lo hecho, en orden
 1. **Traductor** x86 → C (`x86c.py`), arnés de PC (`tools/h2`) y capa de la Vita (`tools/vita_run`): arranca, menús, Práctica y combates de 4.
 2. **06-12:** shaders del juego, texturas de 8 bits, `data.win` recortado, textos reutilizados (`rt_text.c`).
