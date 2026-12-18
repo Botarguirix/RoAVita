@@ -235,6 +235,26 @@ FN(34c7280) {
     array_new(sp, res, 0, 4, src); g_esp = esp + 4; return res;
 }
 
+/* is_gameplay_room(): solo lee una variable del motor (var_get de la id en 0x5faaff4, la sala) y la compara con numeros fijos.
+   Se guarda el resultado de la original por valor (0..1023); otro tipo de valor, la original. */
+extern uint64_t f_554b070(uint32_t, uint32_t, uint32_t);
+static uint8_t igr_k[1024]; static uint32_t igr_v[1024][4]; uint32_t g_igr_n[2];
+FN(2272980) {
+    uint32_t res = LD32(esp + 12), fr = (esp - 96u) & ~15u, tmp = fr, sp = fr - 64;
+    if (rv_heavy(res)) return orig_2272980(esp, ecx, edx);
+    ST32(tmp, 0); ST32(tmp + 4, 0); ST32(tmp + 8, 0); ST32(tmp + 12, 5);
+    ST32(sp, LD32(esp + 4)); ST32(sp + 4, LD32(D(0x5faaff4u))); ST32(sp + 8, 0x80000000u); ST32(sp + 12, tmp); f_554b070(sp - 4, 0, 0);
+    double v; int32_t r;
+    if (RV_KIND(tmp) != K_REAL || (v = LDD(tmp), !(v >= 0 && v < 1024)) || (r = (int32_t)v) != v) {
+        if (rv_heavy(tmp)) { ST32(sp, tmp); rtn_401680_slow(sp, 0, 0); }
+        return orig_2272980(esp, ecx, edx);
+    }
+    if (igr_k[r]) { memcpy(P(res), igr_v[r], 16); g_igr_n[0]++; g_esp = esp + 4; return res; }
+    uint64_t o = orig_2272980(esp, ecx, edx);
+    if (RV_KIND(res) == K_REAL) { memcpy(igr_v[r], P(res), 16); igr_k[r] = 1; } g_igr_n[1]++;
+    return o;
+}
+
 /* ---- choque preciso entre dos sprites (CSprite::precise_collision). Argumentos: fotograma, caja, x, y, escalas y
    angulo de A (ecx), y lo mismo de B. Con algun giro, la original. */
 static const uint8_t *col_mask(uint32_t s, int32_t f) {  /* NULL: macizo */
