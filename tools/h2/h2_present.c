@@ -171,6 +171,7 @@ static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UIN
     if (n % 300 == 0) h2_log("memoria de GameMaker en %ld: %u KiB en %u bloques\n", n, LD32(D(0x605b230u)) >> 10, LD32(D(0x605b23cu)));
     if (n % 600 == 0) { extern unsigned char g_cov[]; const char *e = getenv("H2_COV"); FILE *o = e ? fopen(e, "wb") : NULL; if (o) { fwrite(g_cov, 1, 32u << 20, o); fclose(o); } }
     if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas; muestras de prof %ld\n", n, prof_n);
+    if (n % 600 == 0) { extern uint32_t g_str_n[3]; h2_log("textos constantes: %u compartidos, %u creados, %u cambiados\n", g_str_n[0], g_str_n[1], g_str_n[2]); }
     keys_frame(sc, n); prof_frame(n);
     if (dump_every ? n % dump_every == 0 :
         (n == 30 || n == 120 || n == 300 || n == 600 || (n % 900 == 0 && n <= 9000))) dump(sc, n);

@@ -362,9 +362,30 @@ uint64_t rtn_441d70_slow(uint32_t esp, uint32_t ecx, uint32_t edx) { (void)ecx; 
    RefString = operator new(12); str = YYStrDup(s, &size) (0x5542260: strlen, Alloc(len+1),
    memcpy; NULL -> size 0 y str NULL; su candado esta vacio); refcount = 1; out = {RefString, kind 1}.
    No toca flags ni la palabra alta del valor. Si new devuelve 0, out->ptr = 0. */
+/* Textos constantes compartidos: los switch de texto y las comparaciones con literales crean, comparan y sueltan un texto
+   nuevo en cada caso (get_ingame_sprite: decenas por llamada). Si el origen esta en la imagen del .exe, se reutiliza un
+   RefString ya hecho: la tabla guarda una referencia propia (nunca llega a 0) y cada acierto suma una. Los literales estan
+   en .data (escribible): en cada acierto se comprueba que el texto sea el mismo; si no, se hace uno nuevo. */
+uint32_t g_str_n[3];  /* compartidos, creados, distintos */
+static struct { uint32_t src, s, len; } str_tab[4096];
 uint64_t rtn_554a750_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx;
     uint32_t out = LD32(esp), src = LD32(esp + 4);
+    uint32_t x = src - g_delta, slot = 0xFFFFFFFFu;
+    if (src && x >= 0x57bd000u && x < 0x62a1e44u) {
+        slot = (x * 2654435761u) >> 20;
+        if (str_tab[slot].src == src) {
+            uint32_t s = str_tab[slot].s, len = str_tab[slot].len;
+            if (!memcmp(P(LD32(s)), P(src), len + 1)) {
+                ST32(s + 4, LD32(s + 4) + 1); ST32(out, s); ST32(out + 0xC, K_STRING); g_str_n[0]++;
+                return out | ((uint64_t)edx << 32);
+            }
+            g_str_n[2]++;
+            /* el texto de origen cambio: se suelta la referencia de la tabla */
+            uint32_t t = (esp - 64u) & ~15u, rv = t + 32; ST32(rv, s); ST32(rv + 4, 0); ST32(rv + 8, 0); ST32(rv + 12, K_STRING);
+            ST32(t, rv); rtn_401680_slow(t, 0, 0); str_tab[slot].src = 0;
+        }
+    }
     uint32_t s = yy_new(esp - 16, 12);
     if (s) {
         uint32_t len = src ? (uint32_t)strlen((const char *)P(src)) : 0, p = 0;
@@ -372,6 +393,9 @@ uint64_t rtn_554a750_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
         if (src) { p = yy_alloc(esp - 16, len + 1); memcpy(P(p), P(src), len + 1); }
         ST32(s, p);
         ST32(s + 4, 1);
+        if (slot != 0xFFFFFFFFu && !str_tab[slot].src && p) {  /* hueco libre: la tabla se queda una referencia */
+            str_tab[slot].src = src; str_tab[slot].s = s; str_tab[slot].len = len; ST32(s + 4, 2); g_str_n[1]++;
+        }
     }
     ST32(out, s);
     ST32(out + 0xC, K_STRING);

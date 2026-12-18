@@ -402,6 +402,68 @@ FN(5570390) {
     g_esp = esp + 8; return r;
 }
 
+/* CDS_Map::FindNext(clave) (ds_map_find_next): la original busca la clave recorriendo el mapa desde el principio en cada llamada,
+   asi que recorrer un mapa entero cuesta n^2 comparaciones (get_sword_spr con pieles, entre otros). Aqui se recuerda donde
+   quedo el ultimo resultado: si la clave que llega es de texto (unicas en un mapa) y coincide con la del nodo recordado,
+   se sigue desde ahi. Si no, el mismo recorrido que la original. Cubos de 8 bytes {cabeza, ..}; nodo {.., siguiente, .., entrada};
+   entrada {clave RValue, valor RValue}. thiscall, ret 4. En el PC, H2_NEXTCMP=1 compara cada llamada con la original. */
+static uint32_t nx_map, nx_base, nx_max, nx_bi, nx_node; static uint32_t nx_hit, nx_miss;
+static int nx_eq(uint32_t sp, uint32_t key, uint32_t e) {
+    uint32_t c = sp + 32; memcpy(P(c), P(e), 12); ST32(c + 12, LD32(e + 12) & 0xFFFFFFu);
+    ST32(sp, key); ST32(sp + 4, c); memcpy(P(sp + 8), P(D(0x5fc38d8u)), 8); ST32(sp + 16, 0);
+    return !(uint32_t)rtn_5577260(sp, 0, 0);
+}
+static uint32_t nx_after(uint32_t base, uint32_t max, uint32_t bi, uint32_t n) {  /* entrada que sigue al nodo n del cubo bi; 0 si no hay */
+    n = LD32(n + 4);
+    while (!n) { if (++bi > max) return 0; n = LD32(base + 8u * bi); }
+    nx_bi = bi; nx_node = n; return LD32(n + 12);
+}
+static uint32_t nx_scan(uint32_t sp, uint32_t base, uint32_t max, uint32_t key) {  /* como la original */
+    uint32_t bi = 0, n = LD32(base);
+    while (!n) { if (++bi > max) return 0; n = LD32(base + 8u * bi); }
+    for (int hit = 0;;) {
+        for (; n; n = LD32(n + 4)) {
+            uint32_t e = LD32(n + 12);
+            if (!e) return 0;
+            if (hit) { nx_bi = bi; nx_node = n; return e; }
+            hit = nx_eq(sp, key, e);
+        }
+        do { if (++bi > max) return 0; n = LD32(base + 8u * bi); } while (!n);
+    }
+}
+static uint32_t nx_find(uint32_t esp, uint32_t map, uint32_t key) {
+    uint32_t sp = (esp - 96u) & ~15u, t = LD32(map), base = LD32(t), max = LD32(t + 4), r;
+    if (RV_KIND(key) == K_STRING && nx_map == map && nx_base == base && nx_max == max && nx_bi <= max) {
+        uint32_t n = LD32(base + 8u * nx_bi);
+        while (n && n != nx_node) n = LD32(n + 4);
+        uint32_t e = n ? LD32(n + 12) : 0;
+        if (e && nx_eq(sp, key, e)) {
+            nx_hit++; r = nx_after(base, max, nx_bi, n);
+            if (!r) nx_map = 0;
+            return r;
+        }
+    }
+    nx_miss++; nx_map = 0; r = nx_scan(sp, base, max, key);
+    if (r) { nx_map = map; nx_base = base; nx_max = max; }
+    return r;
+}
+#ifdef __vita__
+FN(5570620) { uint32_t r = nx_find(esp, ecx, LD32(esp + 4)); g_esp = esp + 8; return r; }
+#else
+#include <stdlib.h>
+void h2_log(const char *fmt, ...);
+FN(5570620) {
+    static int cmp = -1; if (cmp < 0) { const char *e = getenv("H2_NEXTCMP"); cmp = e && *e == '1'; }
+    uint32_t r = nx_find(esp, ecx, LD32(esp + 4));
+    if (cmp) {
+        static uint32_t n, bad; uint32_t o = (uint32_t)orig_5570620(esp, ecx, edx);
+        if (o != r && bad++ < 20) h2_log("FindNext distinto: nativa %x, original %x (clave tipo %u)\n", r, o, RV_KIND(LD32(esp + 4)));
+        if (++n % 200000 == 0) h2_log("FindNext: %u llamadas, %u distintas, %u aciertos de la cache, %u fallos\n", n, bad, nx_hit, nx_miss);
+    }
+    g_esp = esp + 8; return r;
+}
+#endif
+
 /* with: apunta las instancias activas en {self, other, tabla, fin} y deja en *self la ultima. El motor las pasaba por una lista
    enlazada (tres escrituras en cada instancia) y pedia memoria para la tabla; aqui las tablas van en una pila propia, porque
    los with se cierran en orden inverso. Un return dentro de un with suelta la tabla con YYFree (5558eb0), sin pasar por el fin:
