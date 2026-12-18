@@ -458,6 +458,7 @@ static uint32_t nx_find(uint32_t esp, uint32_t map, uint32_t key) {
 }
 #ifdef __vita__
 FN(5570620) { uint32_t r = nx_find(esp, ecx, LD32(esp + 4)); g_esp = esp + 8; return r; }
+FN(55854b0) { return orig_55854b0(esp, ecx, edx); }  /* en el PC fuerza la ventana */
 #else
 #include <stdlib.h>
 void h2_log(const char *fmt, ...);
