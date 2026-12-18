@@ -100,6 +100,10 @@ Cuesta 7 MiB más de código. Se rehace con `tools/build_hot.py`. `-freorder-blo
 
 **16-12, núcleo 1 para preparar vértices: sin medir en la Vita.** La cadena es `draw_sprite_ext` → `f_563a210` → `f_55ad2a0` (6 vértices con seno y coseno; `f_55ad9d0` para trozos). En el PC es ~3 % del tiempo del juego. Dos intentos de medida fallaron: saltar la función deja las texturas sin cargar (GameMaker las carga ahí dentro), y envolverla con `FN` también rompió el dibujo (millones de «Error attempting to draw sprite» en `run.txt`, 90 MB) sin llegar a contar llamadas: probablemente por la recompilación de `engine_over.sh` con `work/h2/ccold`. Sin resolver; deshecho.
 
+**17-12, atajo: reserva de arrays de 4 (🖥️ banco del PC: 27 de 27 posiciones iguales a la referencia; ⬜ Vita sin medir).** `__with_sync` y `@@NewGMLArray@@` creaban un array de una fila de 4 con 3 pedidas de memoria, y al soltarlo hacían 3 liberaciones. `rt_array_release` guarda hasta 64 arrays así soltados y `array_new` los reutiliza: 99 % de aciertos (296 000 reusados por 3700 pedidos). Contador en el registro del PC («arrays de 4»).
+
+**17-12, arnés del PC en ventana.** `window_set_fullscreen` siempre recibe 0 en el PC (la Vita no tiene pantalla completa); con `H2_COMPLETA=1` se respeta la opción. No se toca `profiles.ini` de Steam. La imagen del juego ya era de 960×540.
+
 **17-12, fase 1 (pila en variables de C) medida antes de hacerla: rinde poco (🖥️ análisis del C traducido, `tools/h2/slots.py <dirección>`, con `W=16`).** YYC usa `esi` como base del marco. Si la dirección de un `RValue` se pasa a otra función, escapan sus 16 bytes. Con eso, los accesos a huecos del marco que se podrían pasar a variables de C son: `state_update` 15 %, `oPlayer_Other_10` 27 %, `scr_movement` 44 %. Es un 8–20 % de todos los accesos a memoria de esas funciones, y casi todos aciertan en L1. Estimación: 2–5 % de la lógica, con riesgo (manejadores de excepciones y la pila de GML leen el marco). Sin hacer; mejor la fase 3 (scripts calientes en C) o atajos concretos como los de hoy.
 
 **17-12, dos arreglos globales (🖥️ en el PC; ⬜ sin medir en la Vita, que no respondía).** Commit 7f3bbcd.

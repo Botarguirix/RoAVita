@@ -103,8 +103,12 @@ extern uint64_t f_559c640(uint32_t, uint32_t, uint32_t), f_559c800(uint32_t, uin
 static uint32_t yalloc(uint32_t esp, uint32_t n) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, n); ST32(sp + 4, D(0x5a33a94u)); ST32(sp + 8, 0x244); ST32(sp + 12, 1); return call(f_559c640, sp, 0); }
 static void yfree(uint32_t esp, uint32_t p) { if (p) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, p); call(f_559c800, sp, 0); } }
 /* array {usos, filas, duena, ?, numero de filas}, fila {n, datos}: uno de una fila con esos n valores sin memoria propia */
+/* reserva de arrays de una fila de 4 ya soltados por rt_array_release: evita 3 pedidas y 3 liberaciones por array */
+static uint32_t ap_h[64], ap_r[64], ap_d[64], ap_n; uint32_t g_ap_hit, g_ap_new;
 static void array_new(uint32_t esp, uint32_t res, uint32_t owner, uint32_t n, const uint32_t *src) {
-    uint32_t h = yalloc(esp, 0x14), rows = yalloc(esp, 8), d = yalloc(esp, 16u * n);
+    uint32_t h, rows, d;
+    if (n == 4 && ap_n) { ap_n--; h = ap_h[ap_n]; rows = ap_r[ap_n]; d = ap_d[ap_n]; g_ap_hit++; }
+    else { h = yalloc(esp, 0x14); rows = yalloc(esp, 8); d = yalloc(esp, 16u * n); g_ap_new++; }
     ST32(h, 1); ST32(h + 4, rows); ST32(h + 8, owner); ST32(h + 12, 0); ST32(h + 16, 1); ST32(rows, n); ST32(rows + 4, d);
     for (uint32_t i = 0; i < n; i++) memcpy(P(d + 16u * i), P(src[i]), 16);
     ST32(res + 8, 0); ST32(res + 12, 2); ST32(res, h);
@@ -115,6 +119,11 @@ void rt_array_release(uint32_t esp, uint32_t rv) {
     ST32(a, LD32(a) - 1); if (LD32(a + 8) == rv) ST32(a + 8, 0);
     if ((int32_t)LD32(a) > 0) return;
     uint32_t rows = LD32(a + 4), n = LD32(a + 16);
+    if (n == 1 && LD32(rows) == 4 && ap_n < 64) {  /* a la reserva */
+        uint32_t d = LD32(rows + 4);
+        for (uint32_t q = d; q < d + 64; q += 16) if (rv_heavy(q)) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, q); rtn_401680_slow(sp, 0, 0); ST32(q + 8, 0); ST32(q + 12, 5); ST32(q, 0); }
+        ap_h[ap_n] = a; ap_r[ap_n] = rows; ap_d[ap_n] = d; ap_n++; ST32(rv, 0); return;
+    }
     for (uint32_t i = 0; (int32_t)i < (int32_t)n; i++) {
         uint32_t d = LD32(rows + 8 * i + 4), e = d + 16u * LD32(rows + 8 * i);
         for (uint32_t q = d; q < e; q += 16) if (rv_heavy(q)) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, q); rtn_401680_slow(sp, 0, 0); ST32(q + 8, 0); ST32(q + 12, 5); ST32(q, 0); }
@@ -452,6 +461,8 @@ FN(5570620) { uint32_t r = nx_find(esp, ecx, LD32(esp + 4)); g_esp = esp + 8; re
 #else
 #include <stdlib.h>
 void h2_log(const char *fmt, ...);
+/* window_set_fullscreen en el PC: siempre en ventana (la Vita no tiene pantalla completa; no se toca profiles.ini) */
+FN(55854b0) { uint32_t v = LD32(esp + 20); if (getenv("H2_COMPLETA") == NULL && RV_KIND(v) == K_REAL) STD(v, 0.0); return orig_55854b0(esp, ecx, edx); }
 FN(5570620) {
     static int cmp = -1; if (cmp < 0) { const char *e = getenv("H2_NEXTCMP"); cmp = e && *e == '1'; }
     uint32_t r = nx_find(esp, ecx, LD32(esp + 4));
