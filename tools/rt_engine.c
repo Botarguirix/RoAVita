@@ -1,3 +1,7 @@
+#include <stdlib.h>
+#ifndef __vita__
+void h2_log(const char *fmt, ...);
+#endif
 /* Funciones pequenas del motor de GameMaker que el juego llama miles de veces por fotograma, en C nativo.
    Mismo convenio que las traducidas. tools/engine_over.sh cambia el nombre de la original a orig_XXXX en su .o
    (sin volver a traducir ni compilar el juego) y el enlace usa estas; los casos raros llaman a la original.
@@ -252,6 +256,53 @@ FN(2272980) {
     if (igr_k[r]) { memcpy(P(res), igr_v[r], 16); g_igr_n[0]++; g_esp = esp + 4; return res; }
     uint64_t o = orig_2272980(esp, ecx, edx);
     if (RV_KIND(res) == K_REAL) { memcpy(igr_v[r], P(res), 16); igr_k[r] = 1; } g_igr_n[1]++;
+    return o;
+}
+
+/* gtxt(clave, args...): busca el texto traducido y cambia %1..%4 por los argumentos. Depende solo de los argumentos y de los
+   textos cargados (gtxt_init / gtxt_on_off vacian la tabla). Se guarda el texto de la original por argumentos (textos y
+   numeros, hasta 5); la tabla se queda una referencia de cada resultado. */
+#define GT_N 1024
+static struct { uint32_t h, len, s; uint8_t *k; } gt_tab[GT_N]; uint32_t g_gt_n[3];
+static void gt_drop(uint32_t esp, uint32_t s) { uint32_t t = (esp - 96u) & ~15u, rv = t + 32; ST32(rv, s); ST32(rv + 4, 0); ST32(rv + 8, 0); ST32(rv + 12, K_STRING); ST32(t, rv); rtn_401680_slow(t, 0, 0); }
+static void gt_clear(uint32_t esp) { for (int i = 0; i < GT_N; i++) if (gt_tab[i].k) { gt_drop(esp, gt_tab[i].s); free(gt_tab[i].k); gt_tab[i].k = 0; } }
+FN(310a780) { gt_clear(esp); return orig_310a780(esp, ecx, edx); }  /* gtxt_init */
+FN(31121e0) { gt_clear(esp); return orig_31121e0(esp, ecx, edx); }  /* gtxt_on_off */
+FN(3112ad0) {
+    uint32_t res = LD32(esp + 12), argc = LD32(esp + 16), av = LD32(esp + 20); static uint8_t key[2048]; uint32_t kl = 0;
+    if (argc - 1 >= 5 || rv_heavy(res)) return orig_3112ad0(esp, ecx, edx);
+    for (uint32_t i = 0; i < argc; i++) {
+        uint32_t a = LD32(av + 4 * i), k = RV_KIND(a);
+        if (k == K_REAL) { if (kl + 9 > sizeof key) return orig_3112ad0(esp, ecx, edx); key[kl++] = 0; memcpy(key + kl, P(a), 8); kl += 8; }
+        else if (k == K_STRING) {
+            uint32_t rs = LD32(a), c = rs ? LD32(rs) : 0, n = c ? (uint32_t)strlen((const char *)P(c)) : 0;
+            if (kl + 5 + n > sizeof key) return orig_3112ad0(esp, ecx, edx);
+            key[kl++] = 1; memcpy(key + kl, &n, 4); kl += 4; if (n) memcpy(key + kl, P(c), n); kl += n;
+        } else return orig_3112ad0(esp, ecx, edx);
+    }
+    uint32_t h = 2166136261u; for (uint32_t i = 0; i < kl; i++) h = (h ^ key[i]) * 16777619u;
+    uint32_t sl = h & (GT_N - 1);
+    if (gt_tab[sl].k && gt_tab[sl].h == h && gt_tab[sl].len == kl && !memcmp(gt_tab[sl].k, key, kl)) {
+        uint32_t st = gt_tab[sl].s;
+#ifndef __vita__
+        static int cmp = -1; if (cmp < 0) cmp = getenv("H2_GTXTCMP") != NULL;
+        if (cmp) {
+            uint64_t o = orig_3112ad0(esp, ecx, edx); (void)o; uint32_t a = LD32(res), b = st;
+            const char *x = RV_KIND(res) == K_STRING && a && LD32(a) ? (const char *)P(LD32(a)) : "", *y = LD32(b) ? (const char *)P(LD32(b)) : "";
+            if (strcmp(x, y)) { g_gt_n[2]++; if (g_gt_n[2] < 20) h2_log("gtxt distinto: '%s' / '%s'\n", x, y); }
+            if (rv_heavy(res)) { uint32_t t = (esp - 96u) & ~15u; ST32(t, res); rtn_401680_slow(t, 0, 0); }
+        }
+#endif
+        ST32(st + 4, LD32(st + 4) + 1); ST32(res, st); ST32(res + 4, 0); ST32(res + 8, 0); ST32(res + 12, K_STRING); g_gt_n[0]++;
+        g_esp = esp + 4; return res;
+    }
+    uint64_t o = orig_3112ad0(esp, ecx, edx); g_gt_n[1]++;
+    if (RV_KIND(res) == K_STRING && LD32(res)) {
+        uint32_t st = LD32(res);
+        if (gt_tab[sl].k) { gt_drop(esp, gt_tab[sl].s); free(gt_tab[sl].k); gt_tab[sl].k = 0; }
+        uint8_t *m = malloc(kl ? kl : 1);
+        if (m) { memcpy(m, key, kl); gt_tab[sl].k = m; gt_tab[sl].h = h; gt_tab[sl].len = kl; gt_tab[sl].s = st; ST32(st + 4, LD32(st + 4) + 1); }
+    }
     return o;
 }
 
