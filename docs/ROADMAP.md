@@ -1,6 +1,6 @@
 # Rivals of Aether PSVITA — Roadmap
 
-Actualizado: 2026-12-09. El juego entero corre en la Vita .42: título, menús, selección, Práctica y combates de 1 contra 1 y de 4, con sonido propio. 1 contra 1 a ~57 imágenes/s; 4 luchadores a ~31 imágenes/s y la partida al 87 % de su velocidad. Detalle de cada medida: [TRASPASO.md](TRASPASO.md).
+Actualizado: 2026-12-17. El juego entero corre en la Vita (PCH-1101, ahora en la .61): título, menús, selección, Práctica y combates de 1 contra 1 y de 4, con sonido propio. Con los recortes de MODS (banco, 444 MHz): 1 contra 1 a mediana 60 / media 54 img/s; 4 luchadores a media 49 img/s y la partida a 55,6 pasos/s (93 %). En combate todo es CPU: la GPU espera 0–1 ms. Detalle de cada medida: [TRASPASO.md](TRASPASO.md).
 
 Leyenda: ✅ verificado EN LA VITA · 🖥️ solo probado en PC · ⬜ pendiente · 🔶 en curso o a medias · ⚠️ estimación sin confirmar
 
@@ -14,7 +14,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | H2 | Rivals traducido corriendo en el PC | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | 🖥️ Título, menús, Práctica y combates de 4 de la demostración. El banco (`H2_BANCO`, semilla fija) repite los mismos combates y sirve de comprobación tras cada cambio. Falta: huellas frente al juego original (2.2) |
 | H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ✅ 60 fps (07-12) |
 | H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | 🔶 Funcionan con los botones de la Vita, a 34–38 pasos y 17–19 imágenes/s (07-12) [CPU-bound]. Música: reproductor propio en marcha (3.6), falta que el usuario la escuche |
-| H5 | Combate 1 contra 1 a 60 fps | ms de lógica y de dibujo por paso, carga por núcleo | 🔶 08-12, en la .42 a 444 MHz, máquina contra máquina: **57,5 imágenes/s de mediana**, partida a 58,5 pasos/s. Lo que queda es GPU (fondos) [GPU-bound] |
+| H5 | Combate 1 contra 1 a 60 fps | ms de lógica y de dibujo por paso, carga por núcleo | 🔶 17-12, en la .61 a 444 MHz con recortes: **mediana 60, media 54 img/s**. Los tramos lentos son de lógica (combate del vapor) [CPU-bound]; la GPU ya no limita |
 | H6 | Combates de 4 jugadores, todos los escenarios | Medición por escenario | 🔶 09-12, en la .42 a 444 MHz (banco de 4, 9 combates): **mediana 31,3 y media 33,0 imágenes/s; partida a 52,2 pasos/s (87 % de la velocidad)**, lógica 19,1 ms por imagen [CPU-bound]. Meta del usuario: 30 estables a velocidad normal, después 60 |
 | H7 | Juego offline completo (versus, historia, Abyss, tutoriales, entrenamiento) | Lista de comprobación de la sección 7 | ⬜ |
 | H8 | Entrega | Modelo de publicación decidido (ver 8.2) | ⬜ |
@@ -27,9 +27,10 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 
 | Punto | Qué falta |
 |---|---|
-| 5.8 Recortes de efectos | 🔶 HUD a medio ritmo ✅ (+1 img/s por tramo) y sin fondo lejano ✅ (se nota en el escenario sfront, −2,1 ms, y en el del vapor en 1 contra 1, de 42 a 51 img/s). IA a medio ritmo ✅ (16-12: lógica de 13,3 a 11,2 ms por imagen con 4). Efectos automáticos ✅ (se quitan solo con carga: media de 44,7 a 49,0 img/s). Luchadores y `depth_of_*` ⚠️ sin ganancia medible (17-12, deshecho). Escala de resolución ⚠️ sin ganancia (17-12, deshecho): en combate la GPU ya espera 0–1 ms, todo es CPU. Siguiente: lógica (hierba y vapor en nativo) y sonido ligero; también `depth_of_five`/`depth_of_ten` y la espada de plasma de Clairen (`get_sword_spr`, ~3 %) |
-| 5.6 Combate de 4 a velocidad normal | 🔶 Faltan ~13 % de pasos de partida. El reparto ya es plano: ningún script pasa del 6 % ni ninguna función integrada del 5 % (TRASPASO, 09-12). Quedan pasos pequeños (2–5 % cada uno) y recortes |
-| 5.5 1 contra 1 a 60 | 🔶 La GPU: ~13 ms en los fondos. Idea: pintar sin mezcla las zonas opacas de cada página |
+| 5.8 Recortes de efectos | 🔶 HUD a medio ritmo ✅ (+1 img/s por tramo) y sin fondo lejano ✅ (se nota en el escenario sfront, −2,1 ms, y en el del vapor en 1 contra 1, de 42 a 51 img/s). IA a medio ritmo ✅ (16-12: lógica de 13,3 a 11,2 ms por imagen con 4). Efectos automáticos ✅ (se quitan solo con carga: media de 44,7 a 49,0 img/s). Luchadores y `depth_of_*` ⚠️ sin ganancia medible (17-12, deshecho). Escala de resolución ⚠️ sin ganancia (17-12, deshecho): en combate la GPU ya espera 0–1 ms, todo es CPU. Siguiente: lógica (ver 5.9) y sonido ligero |
+| 5.9 Lógica más rápida, exacta | 🔶 17-12: Ghidra para leer scripts (`tools/ghidra`), `ds_map_find_next` nativo y textos constantes compartidos (🖥️ 0 diferencias en el PC; ⬜ sin medir en la Vita: VPK del A/B listos). Plan: F1 pila en variables de C, F2 atajos del modelo de GameMaker, F3 scripts calientes en C a mano, F4 500 MHz |
+| 5.6 Combate de 4 a velocidad normal | 🔶 Faltan ~7 % de pasos de partida (55,6 de 60). El reparto ya es plano: ningún script pasa del 6 % ni ninguna función integrada del 5 % (TRASPASO, 09-12). Quedan pasos pequeños (2–5 % cada uno) y recortes |
+| 5.5 1 contra 1 a 60 | 🔶 Mediana 60, media 54; lo que queda es lógica en algunos escenarios (vapor) |
 | 2.2 Huellas frente al original | ⬜ Comparar posiciones y daño paso a paso con el juego de Steam |
 
 ### B. Lo puede comprobar Claude en la Vita (.42, compartida con 12 is Better Than 6: reservar y avisar)
