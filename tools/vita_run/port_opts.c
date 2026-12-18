@@ -67,6 +67,9 @@ uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
     extern int rt_adv_cap, rt_adv_n; int fight = 0;
 #ifndef SIN_TOPE
     fight = rt_adv_n > 0; rt_adv_cap = opt.skip == 3 ? TOPE + 1 : TOPE;
+#ifdef BANCO_FIJO
+    if (rt_bench) rt_adv_cap = 1;  /* banco que repite el combate: 1 paso de partida por imagen, nada que dependa del tiempo */
+#endif
 #endif
     { static float ema = 16.7f; if (fight && dt > 0 && dt < 200000) { ema += (dt / 1000.0f - ema) * 0.1f; if (ema > 28.0f) fx_auto = 1; else if (ema < 22.0f) fx_auto = 0; } else if (!fight) { ema = 16.7f; fx_auto = 0; }
       if (opt.fx == 2) { if (fx_auto) rt_fx_auto_on++; else rt_fx_auto_off++; } }
@@ -117,6 +120,10 @@ void vr_opt_init(void) {
 #endif
 #ifdef FX_BANCO
       opt.fx = FX_BANCO;
+#endif
+#ifdef BANCO_FIJO
+      if (opt.fx == 2) opt.fx = 1;  /* EFECTOS automatico depende del tiempo: fijos en REDUCIDOS */
+      vr_log("banco fijo: 1 paso de partida por imagen\n");
 #endif
       vr_log("banco de pruebas: semilla fija, HUD %s, fondo %s, IA %s, efectos %s\n", opt.hud ? "a medio ritmo" : "original", opt.bg ? "sin fondo lejano" : "original", opt.ai ? "a medio ritmo" : "original", V_FX[opt.fx]); } }
     rt_hud_half = opt.hud; rt_fondo = opt.bg; rt_ai_half = opt.ai;

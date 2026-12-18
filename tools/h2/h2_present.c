@@ -172,6 +172,10 @@ static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UIN
     if (n % 600 == 0) { extern unsigned char g_cov[]; const char *e = getenv("H2_COV"); FILE *o = e ? fopen(e, "wb") : NULL; if (o) { fwrite(g_cov, 1, 32u << 20, o); fclose(o); } }
     if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas; muestras de prof %ld\n", n, prof_n);
     if (n % 600 == 0) { extern uint32_t g_str_n[3]; h2_log("textos constantes: %u compartidos, %u creados, %u cambiados\n", g_str_n[0], g_str_n[1], g_str_n[2]); extern uint32_t g_ap_hit, g_ap_new; h2_log("arrays de 4: %u reusados, %u pedidos\n", g_ap_hit, g_ap_new); }
+    { /* H2_LENTO=ms: cada imagen tarda al azar hasta ms de mas (prueba de que el banco no depende del tiempo); H2_FIJO=1: 1 paso de partida por imagen */
+      static int lento = -1, fijo; extern int rt_adv_cap, rt_adv_n; if (lento < 0) { const char *e = getenv("H2_LENTO"); lento = e ? atoi(e) : 0; fijo = getenv("H2_FIJO") != NULL; srand(GetTickCount()); }
+      if (lento) Sleep(rand() % (lento + 1));
+      if (fijo) { rt_adv_cap = 1; rt_adv_n = 0; } }
     keys_frame(sc, n); prof_frame(n);
     if (dump_every ? n % dump_every == 0 :
         (n == 30 || n == 120 || n == 300 || n == 600 || (n % 900 == 0 && n <= 9000))) dump(sc, n);

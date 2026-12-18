@@ -622,6 +622,7 @@ static uint32_t bench_elem(uint32_t esp, uint32_t id, uint32_t i) {
 }
 FN(f0fb70) {  /* start_attract_mode */
     if (!rt_bench) return orig_f0fb70(esp, ecx, edx);
+    { extern unsigned rt_game_steps; rt_game_steps = 0; }  /* IA a medio ritmo: la paridad no debe depender de los pasos de antes */
     bench_n = 0; bench_seed(esp, 20261207u + ++bench_k); blog("banco: combate %u%c", (unsigned)bench_k, 10);
     uint64_t r = orig_f0fb70(esp, ecx, edx); uint32_t ge = g_esp;
     static const uint32_t ID[4] = {0x1281, 0x12d3, 0x1277, 0x12c5};  /* player_connected, player_team, player_ai, player_select */
@@ -658,6 +659,9 @@ FN(2b536d0) {  /* NetworkAdvanceFrame: un paso de partida */
     if (rt_bench && bench_k) {
         uint32_t o = obj_find(3), k, in; if (o && LD32(o + 0x4C)) bench_n++; else bench_n = 0;  /* desde que hay luchadores */
         bench_seed(esp, 20261207u + bench_k * 104729u + bench_n * 7919u);
+        if (bench_n && bench_n % 60 == 0 && bench_n % 300) {  /* resumen: para ver en que paso se separan dos pasadas */
+            uint32_t hs = 2166136261u; for (k = LD32(o + 0x44); k && (in = LD32(k + 8)); k = LD32(k)) { hs = (hs ^ LD32(in + 0xA0)) * 16777619u; hs = (hs ^ LD32(in + 0xA4)) * 16777619u; }
+            blog("banco: combate %u paso %u resumen %08x%c", (unsigned)bench_k, (unsigned)bench_n, hs, 10); }
         if (bench_n && bench_n % 300 == 0) { blog("banco: combate %u paso %u:", (unsigned)bench_k, (unsigned)bench_n); for (k = LD32(o + 0x44); k && (in = LD32(k + 8)); k = LD32(k)) blog(" %d,%d", (int)LDF(in + 0xA0), (int)LDF(in + 0xA4)); blog("%c", 10); }
     }
     return orig_2b536d0(esp, ecx, edx);
