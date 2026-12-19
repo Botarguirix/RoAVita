@@ -306,6 +306,22 @@ FN(3112ad0) {
     return o;
 }
 
+/* var_get(instancia, id, indice, salida): las variables integradas 0 (x), 1 (y) y 112 son el 70 % de las lecturas, y sus
+   lectoras solo copian un float de la instancia o un entero global a double. Se hacen aqui si la tabla del motor apunta a
+   esas lectoras; si no, la original. */
+uint32_t g_vg_n[2];
+FN(554b070) {
+    uint32_t self = LD32(esp + 4), id = LD32(esp + 8), out = LD32(esp + 16);
+    if (id == 0 || id == 1 || id == 112) {
+        uint32_t g = LD32(D(0x604fac4u) + 16u * id);
+        if (id < 2 ? g == D(id ? 0x55ce820u : 0x55ce790u) : g == D(0x55cd9d0u)) {
+            double v = id < 2 ? (double)LDF(self + (id ? 0xA4u : 0xA0u)) : (double)(int32_t)LD32(D(0x6066780u));
+            ST32(out + 12, 0); STD(out, v); g_vg_n[0]++; g_esp = esp + 4; return 1;
+        }
+    }
+    g_vg_n[1]++; return orig_554b070(esp, ecx, edx);
+}
+
 /* ---- choque preciso entre dos sprites (CSprite::precise_collision). Argumentos: fotograma, caja, x, y, escalas y
    angulo de A (ecx), y lo mismo de B. Con algun giro, la original. */
 static const uint8_t *col_mask(uint32_t s, int32_t f) {  /* NULL: macizo */
