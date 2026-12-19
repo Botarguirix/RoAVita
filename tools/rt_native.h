@@ -57,6 +57,7 @@ uint32_t yy_alloc(uint32_t sp, uint32_t size);
 #define RTN_POP_4084b0 4
 #define RTN_POP_408d20 4
 #define RTN_POP_441fd0 4
+#include <math.h>
 #define RTN_POP_408070 0
 #define RTN_POP_408610 0
 #define RTN_POP_441c20 0
@@ -115,7 +116,19 @@ uint64_t rtn_401680_c(uint32_t esp, uint32_t ecx, uint32_t edx) X86_AS(rtn_40168
 #define rtn_401870 rtn_401870_slow
 #define rtn_408350 rtn_408350_slow
 #define rtn_453880 rtn_453880_slow
+#if !defined(RTN_INLINE_REAL)
 #define rtn_5577260 rtn_5577260_slow
+#else
+/* YYCompareVal con dos REAL en linea; lo demas (y NaN, que puede ser inf - inf) en rt_native.c */
+static inline uint64_t rtn_5577260(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    uint32_t a = LD32(esp), b = LD32(esp + 4);
+    if (RV_KIND(a) == K_REAL && RV_KIND(b) == K_REAL) {
+        double d = LDD(a) - LDD(b), prec = LDD(esp + 8);
+        if (d == d) { int32_t r = prec >= fabs(d) ? 0 : (0.0 <= d ? 1 : -1); return (uint32_t)r | ((uint64_t)(uint32_t)r << 32); }
+    }
+    return rtn_5577260_slow(esp, ecx, edx);
+}
+#endif
 #define rtn_408290 rtn_408290_slow
 #define rtn_5555f00 rtn_5555f00_slow
 #define rtn_4084b0 rtn_4084b0_slow

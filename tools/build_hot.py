@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 lista, src, base, out = sys.argv[1:5]; np = int(sys.argv[5]) if len(sys.argv) > 5 else 7
 sdk = os.environ.get('VITASDK', 'C:/vitasdk')
 G = sdk + '/bin/arm-vita-eabi-gcc' + ('.exe' if os.name == 'nt' else '')
-CF = '-O2 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -w -pipe -I tools -I work/h2/c'.split()
+CF = '-O2 -mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -fno-strict-aliasing -w -pipe -I tools -I work/h2/c'.split() + os.environ.get('DEFS', '').split()  # DEFS: variantes (p. ej. -DRTN_INLINE_REAL)
 env = dict(os.environ, PATH=sdk + '/bin' + os.pathsep + os.environ['PATH'])
 hot = open(lista).read().split(); hs = {f[:-2] + '.o' for f in hot}
 os.makedirs(out, exist_ok=True)
