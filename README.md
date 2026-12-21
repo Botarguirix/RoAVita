@@ -12,14 +12,15 @@ Port experimental de **Rivals of Aether** para PlayStation Vita. El código del 
 
 **Estado: en desarrollo.** Los combates ya corren enteros en la consola, pero aún no se ha probado el juego completo con el mando. **No hay VPK para descargar**: los *releases* solo llevan las herramientas y los documentos, y cada uno genera su VPK con su propia copia. Title ID `RIVRUN001`. Ver [estado y roadmap](docs/ROADMAP.md).
 
-### Estado (16-12-2026, visto en una PS Vita PCH-1101 a 444 MHz)
+### Estado (20-12-2026, visto en una PS Vita PCH-1101 a 444 MHz)
 
 | Parte | Estado |
 |---|---|
 | Arranque | ✅ Unos 2 minutos hasta el título |
 | Pantalla de título | ✅ 60 fps |
-| Menús y selección de personaje | 🔶 Se ven y responden a los botones; 17–19 fps |
-| Partida de Práctica | 🔶 Se juega con los botones: la partida va a 60 pasos por segundo, 43–59 fps |
+| Menús y mapa de historia | ✅ 60 fps |
+| Selección de personaje y de escenario | 🔶 33–37 y 44 fps |
+| Partida de Práctica | 🔶 Se juega con los botones: la partida va a 60 pasos por segundo, 57–62 fps |
 | Combate de 1 contra 1 (máquina contra máquina) | 🔶 Unos 54 fps de media; la mitad del tiempo, 60 |
 | Combate de 4 luchadores (máquina contra máquina) | 🔶 42–55 fps según el escenario, con la partida al 93 % de su velocidad (con los recortes del menú MODS) |
 | Sonido y música | 🔶 Reproductor propio: suena en la consola sin cortes y gasta menos de 1 ms por imagen; falta que lo escuche una persona |
@@ -92,7 +93,7 @@ La Vita se presenta al juego como un mando de Xbox; se pueden reasignar en el me
 | START / SELECT | Start / Back |
 | Cruceta y sticks | Igual |
 
-Comprobados en la consola: START, ✕, ○, □ y la cruceta. Sticks, L, R, △ y SELECT, sin probar.
+Comprobados en la consola: START, ✕, ○, △, la cruceta y los dos sticks. L y R en combate, sin comprobar.
 
 **Menú MODS: SELECT + START** durante el juego. Los cambios se aplican al momento y se guardan en la tarjeta. Cada recorte se puede volver a «original»; ninguno cambia las reglas, el daño ni los controles.
 
@@ -126,14 +127,15 @@ Comprobados en la consola: START, ✕, ○, □ y la cruceta. Sticks, L, R, △ 
 
 **Status: in development.** Fights already run in full on the console, but the whole game has not been played with the buttons yet. **There is no VPK to download**: releases only contain the tools and documents, and everyone builds their own VPK from their own copy. See the [roadmap](docs/ROADMAP.md) (Spanish).
 
-### Status (2026-12-16, seen on a real PCH-1101 at 444 MHz)
+### Status (2026-12-20, seen on a real PCH-1101 at 444 MHz)
 
 | Part | Status |
 |---|---|
 | Boot | ✅ About 2 minutes to the title screen |
 | Title screen | ✅ 60 fps |
-| Menus and character select | 🔶 Drawn and responding to the buttons; 17–19 fps |
-| Practice match | 🔶 Playable with the buttons: the game runs at 60 steps per second, 43–59 fps |
+| Menus and story map | ✅ 60 fps |
+| Character and stage select | 🔶 33–37 and 44 fps |
+| Practice match | 🔶 Playable with the buttons: the game runs at 60 steps per second, 57–62 fps |
 | 1-vs-1 fight (CPU vs CPU) | 🔶 About 54 fps on average; 60 half of the time |
 | 4-fighter fight (CPU vs CPU) | 🔶 42–55 fps depending on the stage, with the game at 93 % of its speed (with the MODS menu cuts) |
 | Sound and music | 🔶 Own player: plays on the console without gaps and costs under 1 ms per frame; not yet heard by a person |

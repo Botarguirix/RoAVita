@@ -51,10 +51,13 @@ static uint64_t ext_generic(uint32_t esp) {  /* extension de GameMaker: real 0.0
 static uint64_t steam_false(uint32_t esp) { return ret_cdecl(esp, 0); }
 static uint64_t steam_void(uint32_t esp) { return ret_cdecl(esp, 0); }
 /* XINPUT_GAMEPAD desde sceCtrl. L es LB y R es RT (en el juego se pueden reasignar). 1167: no conectado */
-static int16_t axis(int v, int flip) {
-    v -= 128; if (flip) v = -v;
-    v = v > 20 ? (v - 20) * 306 : v < -20 ? (v + 20) * 306 : 0;  /* holgura del stick: sin esto el cursor se movia solo */
-    return (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+/* Holgura del stick: circular, para no torcer el angulo (el juego calcula la direccion en grados). Fuera de ella, el valor tal
+   cual, como un mando de XInput: los umbrales y la sensibilidad son los del juego y los del perfil. */
+static void stick(int x, int y, int16_t o[2]) {
+    x -= 128; y = 128 - y;
+    if (x * x + y * y <= 20 * 20) x = y = 0;
+    x = x * 32767 / 127; y = y * 32767 / 127;
+    o[0] = (int16_t)(x > 32767 ? 32767 : x < -32767 ? -32767 : x); o[1] = (int16_t)(y > 32767 ? 32767 : y < -32767 ? -32767 : y);
 }
 static void pad_read(uint8_t g[12]) {
     static const struct { uint32_t vita; uint16_t x; } B[] = {
@@ -63,13 +66,23 @@ static void pad_read(uint8_t g[12]) {
         {SCE_CTRL_CROSS, 0x1000}, {SCE_CTRL_CIRCLE, 0x2000}, {SCE_CTRL_SQUARE, 0x4000}, {SCE_CTRL_TRIANGLE, 0x8000}};
     static int mode;
     if (!mode) { mode = 1; sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG); }
-    SceCtrlData c; memset(&c, 0, sizeof c); c.lx = c.ly = c.rx = c.ry = 128;
-    sceCtrlPeekBufferPositive(0, &c, 1);
-    { extern int vr_opt_pad(uint32_t); if (vr_opt_pad(c.buttons)) { memset(g, 0, 12); return; } }
+    /* una lectura por paso del juego: si se pulsa y se suelta entre dos pasos (imagen lenta), el toque se da en el siguiente */
+    static uint32_t step = 0xFFFFFFFFu, prev; static uint64_t seen; static uint8_t last_g[12];
+    uint32_t now = LD32(D(0x60667a8u)); if (now == step) { memcpy(g, last_g, 12); return; }
+    step = now;
+    SceCtrlData h[32], c; memset(&c, 0, sizeof c); c.lx = c.ly = c.rx = c.ry = 128;
+    int n = sceCtrlPeekBufferPositive(0, h, 32); uint32_t tap = 0; uint64_t newest = seen;
+    for (int i = 0; i < n && i < 32; i++) {
+        if (h[i].timeStamp > seen) tap |= h[i].buttons;
+        if (h[i].timeStamp >= newest) { newest = h[i].timeStamp; c = h[i]; }
+    }
+    if (n > 0) seen = newest;
+    { uint32_t raw = c.buttons; c.buttons |= tap & ~prev; prev = raw | (tap & ~prev); }
+    { extern int vr_opt_pad(uint32_t); if (vr_opt_pad(c.buttons)) { memset(g, 0, 12); memset(last_g, 0, 12); return; } }
     uint16_t b = 0;
     for (unsigned i = 0; i < sizeof B / sizeof B[0]; i++) if (c.buttons & B[i].vita) b |= B[i].x;
-    int16_t s[4] = {axis(c.lx, 0), axis(c.ly, 1), axis(c.rx, 0), axis(c.ry, 1)};
-    memcpy(g, &b, 2); g[2] = 0; g[3] = c.buttons & SCE_CTRL_RTRIGGER ? 255 : 0; memcpy(g + 4, s, 8);
+    int16_t s[4]; stick(c.lx, c.ly, s); stick(c.rx, c.ry, s + 2);
+    memcpy(g, &b, 2); g[2] = 0; g[3] = c.buttons & SCE_CTRL_RTRIGGER ? 255 : 0; memcpy(g + 4, s, 8); memcpy(last_g, g, 12);
     static uint32_t last; if (c.buttons != last) { static int n; last = c.buttons; if (n++ < 60) vr_log("  botones %08x\n", (unsigned)last); }
 }
 static uint64_t xinput_get_state(uint32_t esp) {

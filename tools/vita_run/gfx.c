@@ -661,8 +661,75 @@ static int drop_invisible(gdraw *d) {
     d->verts = buf; d->count = (n - bad) * 3;
     return 0;
 }
+/* Textos con contorno: el juego pinta cada letra hasta 80 veces en su sitio, y en el menu local eso eran 17 pantallas de
+   pixeles por imagen (47 ms de GPU). Si el mismo dibujo se repite 3 imagenes, se pinta una vez en un trozo de una superficie
+   propia (color ya multiplicado por alfa, misma mezcla) y se copia ese trozo. Uno nuevo por imagen como mucho: cada cambio de
+   destino parte la escena. 1: dibujado. */
+#define TC_W 1024
+#define TC_H 512
+static uint32_t tc_hash(uint32_t h, const void *p, uint32_t n) { const uint8_t *b = p; for (; n >= 4; n -= 4, b += 4) { uint32_t v; memcpy(&v, b, 4); h = (h ^ v) * 16777619u; h ^= h >> 15; } return h; }
+static void tc_quad(GLuint tex, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, float a, float fy) {
+    static const float ID[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const float v[4][9] = {{x0, y0, 0, a, a, a, a, u0, v0}, {x1, y0, 0, a, a, a, a, u1, v0}, {x0, y1, 0, a, a, a, a, u0, v1}, {x1, y1, 0, a, a, a, a, u1, v1}};
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex); glUseProgram(P_plain.id);
+    glUniformMatrix4fv(P_plain.m, 1, GL_FALSE, ID); glUniform4f(P_plain.wz, 0, 0, 0, 0); glUniform2f(P_plain.fg, 0, 0); glUniform1f(P_plain.fy, fy); glUniform1i(P_plain.s, 0); glUniform4f(P_plain.fc, 0, 0, 0, 0);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 36, v[0]); glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 36, v[0] + 3);
+    glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 36, v[0] + 7); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+uint32_t vr_tc_n[2];  /* copias y textos guardados */
+static void draw_gl(const gdraw *d, gtex *t, uint8_t *np);
+static int text_cache(const gdraw *d, gtex *t) {
+    static struct { uint32_t key, last, seen; int16_t x, y, w, h, bx, by; } e[48]; static gtex *at; static int px, py, ph, off; static uint32_t made, wiped;
+    if (off || d->count < 360 || topo != 4 || d->sh || d->atest || d->fog || !t || !t->page || d->o_col < 0 || d->o_tex < 0 || cur_rt->backbuf || cur_wrap) return 0;
+    if (!blend[0] || blend[1] != 5 || blend[2] != 6 || blend[3] != 1 || blend[6] != 1 || (blend[4] != 2 && blend[4] != 5) || blend[5] != 6 || (blend[7] & 15) != 15) return 0;
+    const float *m = d->mvp; if (m[3] != 0 || m[7] != 0 || m[15] != 1 || vp[2] <= 0 || vp[3] <= 0) return 0;
+    uint32_t key = tc_hash(2166136261u ^ t->page, d->verts, d->count * d->stride); int k = -1, old = 0;
+    key = tc_hash(key, m, 64); key = tc_hash(key, vp, sizeof vp); key ^= (uint32_t)cur_linear + d->count * 2u;
+    for (int i = 0; i < 48; i++) { if (e[i].key == key && e[i].seen) { k = i; break; } if (e[i].last < e[old].last) old = i; }
+    if (k < 0) { memset(&e[old], 0, sizeof e[old]); e[old].key = key; e[old].seen = 1; e[old].last = frame; return 0; }
+    if (e[k].seen == 0xFFFF) { e[k].last = frame; return 0; }  /* no merece la pena */
+    if (!e[k].w) {
+        if (e[k].last != frame) e[k].seen = e[k].last + 1 == frame ? e[k].seen + 1 : 1;
+        e[k].last = frame;
+        if (e[k].seen < 3 || made == frame) return 0;
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, area = 0, X[3], Y[3]; int solid = 1;
+        for (uint32_t i = 0; i < d->count; i++) {
+            const uint8_t *b = d->verts + i * d->stride; float p[3]; memcpy(p, b + d->o_pos, 12); solid &= b[d->o_col + 3] == 255;
+            float x = (p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12] + 1) * 0.5f * (float)vp[2] + (float)vp[0], y = (1 - p[0] * m[1] - p[1] * m[5] - p[2] * m[9] - m[13]) * 0.5f * (float)vp[3] + (float)vp[1];
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+            X[i % 3] = x; Y[i % 3] = y;
+            if (i % 3 == 2) area += __builtin_fabsf((X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0])) / 2;
+        }
+        int bx = (int)__builtin_floorf(x0) - 1, by = (int)__builtin_floorf(y0) - 1, w = (int)__builtin_ceilf(x1) + 1 - bx, h = (int)__builtin_ceilf(y1) + 1 - by;  /* w, h: lo que se copia; en la superficie, con 2 puntos vacios alrededor (al copiar se colaba la columna del vecino) */
+        if (area < 60000 || w + 4 > TC_W || h > TC_H / 2 || area < 4.0f * (float)w * (float)h || (blend[4] == 5 && !solid)) { e[k].seen = 0xFFFF; return 0; }
+        if (!at) at = vr_gfx_tex_new(TC_W, TC_H, 28, 0x28, 0);
+        if (px + w + 4 > TC_W) { px = 0; py += ph; ph = 0; }
+        if (py + h + 4 > TC_H) {  /* lleno: se empieza de nuevo, como mucho cada 2 segundos */
+            if (frame - wiped < 120) return 0;
+            wiped = frame; px = py = ph = 0; for (int i = 0; i < 48; i++) if (i != k) memset(&e[i], 0, sizeof e[i]);
+        }
+        at->pend = 0; if (!target(at)) { off = 1; target(cur_rt); vr_log("textos guardados: sin sitio\n"); return 0; }
+        gtex *rt = cur_rt; int v0[4], s0 = scissor_on, sc0[4]; uint32_t b0[8];
+        memcpy(v0, vp, sizeof v0); memcpy(sc0, sc, sizeof sc0); memcpy(b0, blend, sizeof b0);
+        glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glColorMask(1, 1, 1, 1); glViewport(px, py, w + 4, h + 4); tc_quad(white, -1, 1, 1, -1, 0, 0, 1, 1, 0, -1);
+        cur_rt = at; vp[0] += px + 2 - bx; vp[1] += py + 2 - by; scissor_on = 1; sc[0] = px + 2; sc[1] = py + 2; sc[2] = w; sc[3] = h; blend[4] = 2;
+        draw_gl(d, t, NULL);
+        cur_rt = rt; memcpy(vp, v0, sizeof v0); memcpy(sc, sc0, sizeof sc0); scissor_on = s0; memcpy(blend, b0, sizeof b0);
+        target(cur_rt); e[k].x = px + 2; e[k].y = py + 2; e[k].w = w; e[k].h = h; e[k].bx = bx; e[k].by = by; px += w + 4; if (h + 4 > ph) ph = h + 4;
+        made = frame; if (vr_tc_n[1]++ < 30) vr_log("  texto guardado: %u vertices, %dx%d, repinta %d pantallas/100\n", (unsigned)d->count, w, h, (int)(area / 5184));
+    }
+    e[k].last = frame; vr_tc_n[0]++; at->used = frame;
+    if (scissor_on) { glEnable(GL_SCISSOR_TEST); glScissor(sc[0], ry(cur_rt, sc[1], sc[3]), sc[2], sc[3]); } else glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, cur_rt->w, cur_rt->h); glEnable(GL_BLEND); glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD); glColorMask(1, 1, 1, 1);
+    float W = 2.0f / (float)cur_rt->w, H = 2.0f / (float)cur_rt->h;
+    tc_quad(at->id, (float)e[k].bx * W - 1, 1 - (float)e[k].by * H, (float)(e[k].bx + e[k].w) * W - 1, 1 - (float)(e[k].by + e[k].h) * H,
+            (float)e[k].x / TC_W, (float)e[k].y / TC_H, (float)(e[k].x + e[k].w) / TC_W, (float)(e[k].y + e[k].h) / TC_H, 1, -1);
+    return 1;
+}
 void vr_gfx_draw(const gdraw *d) {
-    static const GLenum T[6] = {0, GL_POINTS, GL_LINES, GL_LINE_STRIP, GL_TRIANGLES, GL_TRIANGLE_STRIP};
     if (!ready) return;
     if (!d->count || !d->verts || topo < 1 || topo > 5 || !d->mvp) { n_skip++; return; }
     gdraw vis = *d; d = &vis;
@@ -689,6 +756,11 @@ void vr_gfx_draw(const gdraw *d) {
     gdraw dx = *d; d = &dx;
     if ((vr_list || vr_exp % 7) && exp_skip(&dx, t)) { n_skip++; return; }
 #endif
+    if (!np && text_cache(d, t)) { n_draw++; return; }
+    draw_gl(d, t, np);
+}
+static void draw_gl(const gdraw *d, gtex *t, uint8_t *np) {
+    static const GLenum T[6] = {0, GL_POINTS, GL_LINES, GL_LINE_STRIP, GL_TRIANGLES, GL_TRIANGLE_STRIP};
     glViewport(vp[0], ry(cur_rt, vp[1], vp[3]), vp[2], vp[3]);
     if (scissor_on) { glEnable(GL_SCISSOR_TEST); glScissor(sc[0], ry(cur_rt, sc[1], sc[3]), sc[2], sc[3]); } else glDisable(GL_SCISSOR_TEST);
     if (blend[0]) {

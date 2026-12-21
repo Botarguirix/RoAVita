@@ -2,6 +2,28 @@
 
 Para seguir el port en otra PC sin repetir la compilación (casi 2 h en el portátil). En la sesión nueva de Claude, abrir la carpeta del repo y decir: **«lee docs/TRASPASO.md y sigue»**.
 
+## 20-12: menús a 60 y controles revisados (✅ visto en la .76, PCH-1101, juego a 444/222)
+
+**Prioridad nueva del usuario:** el 1 contra 1 ya le va a 60 con todo original; el combate de 4 se deja. Lo importante: menús y controles fieles.
+
+| Pantalla | Antes | Ahora | Qué lo frenaba |
+|---|---|---|---|
+| Menú principal | 26–32 img/s | 59–62 | [CPU-bound] `string_upper` y `gtxt` |
+| Menú local | 19 (ya con lo anterior arreglado) | 59–61 | [GPU-bound] contornos de los textos |
+| Mapa de historia | 33 | 60 | [CPU-bound] `string_upper` |
+| Selección de personaje | 17–19 (07-12) | 33–37 | [CPU-bound] ordenación de `__with_sync`; lo que queda es plano |
+| Selección de escenario | sin medir | 44 | [CPU-bound] |
+| Práctica | 43–59 | 57–62 | — |
+
+- **`string_upper` (`FN(558b120)`)**: pasaba cada letra por la CRT; el resultado se guarda por texto (512 entradas). 9000 llamadas comparadas, 0 distintas.
+- **`gtxt`**: `gtxt_on_off` ya no vacía la tabla (solo lee); se vacía en `gtxt_init` y si cambia `global.language`. 63 837 llamadas, 0 distintas.
+- **`__with_sync`**: la ordenación propia estaba limitada a 64 instancias; la selección tiene 149 y caía en `ds_list_sort` (18 ms por imagen). Ahora hasta 512. 5000 listas, 0 distintas.
+- **`FN(562c4b0)`**: tabla de eventos, 2 millones de búsquedas, 0 distintas.
+- **Textos con contorno (`text_cache` en `gfx.c`)**: cada letra se pintaba hasta 80 veces; en el menú local eran 17,6 pantallas de 26,4. Si el mismo dibujo se repite 3 imágenes, se guarda en una superficie de 1024×512 (2 MiB de CDRAM) y se copia. Uno nuevo por imagen como mucho. Lleva 2 puntos vacíos alrededor: sin ellos se colaba una columna del trozo vecino.
+- **Controles (`pad_read`)**: la holgura del stick era por eje y torcía el ángulo; ahora es circular (20 de 128) y fuera de ella pasa el valor tal cual, como un mando de XInput. Los toques que empiezan y acaban entre dos imágenes ya no se pierden. El juego lee cada botón 1:1 y aplica la asignación del perfil. ✅ En la Vita: ✕ ○ △ START, cruceta, stick izquierdo (camina) y derecho (ataca hacia su lado). ⬜ L y R en combate: sin comprobar. Sin vibración; LT y RB no existen en la Vita.
+- Comparaciones: `DEFS=-DCMP_EV`. Área pintada por dibujo en el PC: `H2_D3D=<imagen>` escribe `AREA` en `d3d/log.txt`.
+- **Al medir:** no parar una compilación de la Vita a medias: sus procesos siguen y la siguiente falla con «Multiple redefinition».
+
 ## Dónde estamos (07-12, 19:30; visto en la .42, PCH-1101, 444 MHz)
 
 | Prueba | Resultado |

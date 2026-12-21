@@ -39,6 +39,23 @@ static inline uint32_t hfind(uint32_t m, uint32_t key) {
     }
 }
 FN(5543e70) { uint32_t r = hfind(ecx, LD32(LD32(esp + 4))); g_esp = esp + 8; return r | ((uint64_t)edx << 32); }
+/* tabla de eventos de los objetos (clave de 64 bits, entradas de 24 bytes {valor, ?, clave, hash}): posicion o -1. La original
+   multiplicaba 64 x 64 bits con una funcion aparte; se busca en cada evento lanzado, tambien en los que el objeto no tiene. */
+FN(562c4b0) {
+    uint32_t kp = LD32(esp + 4), lo = LD32(kp), hi = LD32(kp + 4), mask = LD32(ecx + 8), arr = LD32(ecx + 16), n = LD32(ecx), r = 0xFFFFFFFFu;
+    uint32_t h = ((uint32_t)((((uint64_t)hi << 32 | lo) * 0x9e3779b97f4a7c55ull) >> 32) + 1u) & 0x7FFFFFFFu, i = h & mask;
+    for (int32_t d = 0;; d++) {
+        uint32_t p = arr + i * 24u, e = LD32(p + 16);
+        if (!e) break;
+        if (e == h && LD32(p + 8) == lo && LD32(p + 12) == hi) { r = i; break; }
+        if ((int32_t)((n - (mask & e) + i) & mask) < d) break;
+        i = (i + 1) & mask;
+    }
+#ifdef CMP_EV
+    { static uint32_t c, bad; uint32_t o = (uint32_t)orig_562c4b0(esp, ecx, edx); bad += o != r; if (++c % 500000 == 0) h2_log("EVENTOS: %u busquedas, %u distintas\n", c, bad); }
+#endif
+    g_esp = esp + 8; return r | ((uint64_t)edx << 32);
+}
 /* RValue *YYObjectBase::InternalGetYYVarRef(id): thiscall, ret 4; si no existe, la original la crea */
 FN(5553410) {
     uint32_t m = LD32(ecx + 0x2C), i;
@@ -225,13 +242,22 @@ FN(34c7280) {
     ST32(tr + 8, 0); ST32(tr + 12, 5); ST32(tr, 0);
     if (n > 1) {
         uint32_t d = LD32(l + 12);
-        if (n <= 64 && RV_KIND(D(0x6047008u)) == K_REAL) {  /* numeros distintos: por insercion */
-            int up = LDD(D(0x6047008u)) > 0.5;
+        uint32_t kd = RV_KIND(D(0x6047008u));
+        if (n <= 512 && (kd == K_REAL || kd == K_BOOL)) {  /* numeros distintos: por insercion (las selecciones de personaje tienen cientos de botones) */
+            int up = LDD(D(0x6047008u)) > 0.5; int64_t f = (int64_t)LD64(d), z = (int64_t)LD64(d + 16 * (n - 1));
+            if (up ? f > z : f < z) for (uint32_t a = 0, b = n - 1; a < b; a++, b--) { uint64_t t = LD64(d + 16 * a); ST64(d + 16 * a, LD64(d + 16 * b)); ST64(d + 16 * b, t); }  /* al reves: se da la vuelta */
             for (uint32_t i = 1; i < n; i++) {
                 int64_t v = (int64_t)LD64(d + 16 * i); uint32_t m = i;
                 while (m && (up ? (int64_t)LD64(d + 16 * m - 16) > v : (int64_t)LD64(d + 16 * m - 16) < v)) { ST64(d + 16 * m, LD64(d + 16 * m - 16)); m--; }
                 if (m != i) ST64(d + 16 * m, (uint64_t)v);
             }
+#ifdef CMP_EV
+            { static uint32_t c, bad, big; static uint64_t cp[512]; for (uint32_t i = 0; i < n; i++) cp[i] = LD64(d + 16 * i);
+              memcpy(P(ar), P(tmp), 16); memcpy(P(ar + 16), P(D(0x6047008u)), 16); builtin(sp, D(0x5fb4104u), tr, self, other, 2, ar);
+              for (uint32_t i = 0; i < n; i++) if (cp[i] != LD64(d + 16 * i) || RV_KIND(d + 16 * i) != K_INT64) { bad++; break; }
+              if (n > big) big = n;
+              if (++c % 5000 == 0) h2_log("ORDEN: %u listas, %u distintas, la mayor de %u, tipo %u\n", c, bad, big, kd); }
+#endif
         } else { memcpy(P(ar), P(tmp), 16); memcpy(P(ar + 16), P(D(0x6047008u)), 16); builtin(sp, D(0x5fb4104u), tr, self, other, 2, ar); }
     }
     memcpy(P(ar), P(q2), 16); memcpy(P(ar + 16), P(tmp), 16); builtin(sp, D(0x5fb41b4u), tr, self, other, 2, ar);
@@ -260,17 +286,20 @@ FN(2272980) {
 }
 
 /* gtxt(clave, args...): busca el texto traducido y cambia %1..%4 por los argumentos. Depende solo de los argumentos y de los
-   textos cargados (gtxt_init / gtxt_on_off vacian la tabla). Se guarda el texto de la original por argumentos (textos y
+   textos cargados (gtxt_init vacia la tabla; gtxt_on_off solo lee). Se guarda el texto de la original por argumentos (textos y
    numeros, hasta 5); la tabla se queda una referencia de cada resultado. */
 #define GT_N 1024
 static struct { uint32_t h, len, s; uint8_t *k; } gt_tab[GT_N]; uint32_t g_gt_n[3];
 static void gt_drop(uint32_t esp, uint32_t s) { uint32_t t = (esp - 96u) & ~15u, rv = t + 32; ST32(rv, s); ST32(rv + 4, 0); ST32(rv + 8, 0); ST32(rv + 12, K_STRING); ST32(t, rv); rtn_401680_slow(t, 0, 0); }
 static void gt_clear(uint32_t esp) { for (int i = 0; i < GT_N; i++) if (gt_tab[i].k) { gt_drop(esp, gt_tab[i].s); free(gt_tab[i].k); gt_tab[i].k = 0; } }
 FN(310a780) { gt_clear(esp); return orig_310a780(esp, ecx, edx); }  /* gtxt_init */
-FN(31121e0) { gt_clear(esp); return orig_31121e0(esp, ecx, edx); }  /* gtxt_on_off */
 FN(3112ad0) {
     uint32_t res = LD32(esp + 12), argc = LD32(esp + 16), av = LD32(esp + 20); static uint8_t key[2048]; uint32_t kl = 0;
     if (argc - 1 >= 5 || rv_heavy(res)) return orig_3112ad0(esp, ecx, edx);
+    {   /* el texto tambien depende de global.language (0xdd9): si cambia, tabla nueva */
+        static uint8_t lang[16]; uint8_t *l = P(yyvar((esp - 4096u) & ~15u, LD32(D(0x604a8d8u)), 0xdd9));
+        if (memcmp(l, lang, 16)) { memcpy(lang, l, 16); gt_clear(esp - 4096u); }
+    }
     for (uint32_t i = 0; i < argc; i++) {
         uint32_t a = LD32(av + 4 * i), k = RV_KIND(a);
         if (k == K_REAL) { if (kl + 9 > sizeof key) return orig_3112ad0(esp, ecx, edx); key[kl++] = 0; memcpy(key + kl, P(a), 8); kl += 8; }
@@ -303,6 +332,37 @@ FN(3112ad0) {
         uint8_t *m = malloc(kl ? kl : 1);
         if (m) { memcpy(m, key, kl); gt_tab[sl].k = m; gt_tab[sl].h = h; gt_tab[sl].len = kl; gt_tab[sl].s = st; ST32(st + 4, LD32(st + 4) + 1); }
     }
+    return o;
+}
+
+/* string_upper(res, self, other, argc, args): la original pasa cada letra por la CRT de Windows (idioma, cerrojos...), y los
+   botones del menu y el mapa de historia lo repiten en cada imagen (24 ms de 30 en la Vita). El resultado solo depende del
+   texto: se guarda el de la original, con una referencia propia, como en gtxt. */
+#define SU_N 512
+static struct { uint32_t h, s; char *k; } su_tab[SU_N]; uint32_t g_su_n[3];
+FN(558b120) {
+    uint32_t res = LD32(esp + 4), a = LD32(esp + 20), rs = (int32_t)LD32(esp + 16) >= 1 && RV_KIND(a) == K_STRING ? LD32(a) : 0, c = rs ? LD32(rs) : 0;
+    if (!c || rv_heavy(res)) return orig_558b120(esp, ecx, edx);
+    const char *t = (const char *)P(c); uint32_t h = 2166136261u, n = 0;
+    for (; t[n]; n++) { if (n > 1023) return orig_558b120(esp, ecx, edx); h = (h ^ (uint8_t)t[n]) * 16777619u; }
+    uint32_t sl = (h ^ h >> 13) & (SU_N - 1);
+    if (su_tab[sl].k && su_tab[sl].h == h && !strcmp(su_tab[sl].k, t)) {
+        uint32_t st = su_tab[sl].s; g_su_n[0]++;
+#ifdef CMP_EV
+        { static uint32_t n1, bad; uint32_t sv[4]; memcpy(sv, P(res), 16); orig_558b120(esp, ecx, edx);
+          if (RV_KIND(res) != K_STRING || strcmp((const char *)P(LD32(LD32(res))), (const char *)P(LD32(st)))) { if (bad++ < 9) h2_log("MAYUSCULAS distinto: '%s'\n", t); }
+          uint32_t q = (esp - 96u) & ~15u; ST32(q, res); rtn_401680_slow(q, 0, 0); memcpy(P(res), sv, 16);
+          if (++n1 % 1000 == 0) h2_log("MAYUSCULAS: %u comparadas, %u distintas\n", n1, bad); }
+#endif
+        ST32(st + 4, LD32(st + 4) + 1); ST32(res, st); ST32(res + 12, K_STRING); g_esp = esp + 4; return 0;
+    }
+    char *k = malloc(n + 1); if (k) memcpy(k, t, n + 1);  /* antes de llamar: res puede ser el argumento */
+    uint64_t o = orig_558b120(esp, ecx, edx); g_su_n[1]++;
+    if (k && RV_KIND(res) == K_STRING && LD32(res)) {
+        uint32_t st = LD32(res);
+        if (su_tab[sl].k) { gt_drop(esp, su_tab[sl].s); free(su_tab[sl].k); }
+        su_tab[sl].k = k; su_tab[sl].h = h; su_tab[sl].s = st; ST32(st + 4, LD32(st + 4) + 1);
+    } else free(k);
     return o;
 }
 
