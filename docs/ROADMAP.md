@@ -13,7 +13,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | H1 | Todo el `.exe` traducido y compilado para ARM | Tamaño del código y tiempo de compilación medidos | ✅ 62,9 MiB de código ARM tras aligerar el traductor (07-12); la .42 lo carga y lo ejecuta |
 | H2 | Rivals traducido corriendo en el PC | El juego arranca desde el C traducido y da las mismas huellas de estado que el original | 🖥️ Título, menús, Práctica y combates de 4 de la demostración. El banco (`H2_BANCO`, semilla fija) repite los mismos combates y sirve de comprobación tras cada cambio. Falta: huellas frente al juego original (2.2) |
 | H3 | Pantalla de título en la Vita | Captura por el agente; RAM y VRAM en el log | ✅ 60 fps (07-12) |
-| H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ✅ 20-12: menús y mapa de historia a 60 img/s. 🔶 Selección de personaje a 33–37 y de escenario a 44 [CPU-bound]. Música: reproductor propio en marcha (3.6), falta que el usuario la escuche |
+| H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ✅ 20-12: menús y mapa de historia a 60 img/s. 🔶 Selección de personaje a 33–37 y de escenario a 44 [CPU-bound]. Música: reproductor propio en marcha (3.6), falta que el usuario la escuche. 21-12: selección de personaje a 43 (23,5 ms, CPU a 500) [CPU-bound] y menú MODS con L + R + SELECT visto; detalle en TRASPASO § 21-12 |
 | H5 | Combate 1 contra 1 a 60 fps | ms de lógica y de dibujo por paso, carga por núcleo | 🔶 17-12, en la .61 a 444 MHz con recortes: **mediana 60, media 54 img/s**. Los tramos lentos son de lógica (combate del vapor) [CPU-bound]; la GPU ya no limita |
 | H6 | Combates de 4 jugadores, todos los escenarios | Medición por escenario | 🔶 18-12, en la .61 a 444 MHz (banco de 4 con recortes, 9 combates, misma partida): **media 49,2 y mediana 53,5 img/s; partida a 55,2 pasos/s (92 %)**, lógica 9,8 ms por imagen [CPU-bound]. Meta del usuario: 30 estables a velocidad normal ✅ superada en imágenes; falta la velocidad normal (60 pasos/s) y después 60 img/s |
 | H7 | Juego offline completo (versus, historia, Abyss, tutoriales, entrenamiento) | Lista de comprobación de la sección 7 | ⬜ |
@@ -47,7 +47,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | Punto | Qué hacer |
 |---|---|
 | 3.6 Sonido | **Escuchar un combate y decir cómo suena** (música y efectos): Claude no lo puede oír |
-| 3.5 / 5.x Controles | Jugar con el mando: sticks, L/R, comodidad del mapeo, y los menús MODS (SELECT + START) |
+| 3.5 / 5.x Controles | Jugar con el mando: sticks, L/R, comodidad del mapeo, y abrir el menú MODS con L + R + SELECT |
 | 0.5 Relojes | El juego pide 444/222 solo. 500 MHz: con PSVshell, lo haces tú (más calor y desgaste) |
 | Emparejamiento | Si la .42 rechaza el certificado de esta PC (`unknown ca`), revisarlo; Claude no toca la configuración |
 

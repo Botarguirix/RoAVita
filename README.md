@@ -95,16 +95,16 @@ La Vita se presenta al juego como un mando de Xbox; se pueden reasignar en el me
 
 Comprobados en la consola: START, ✕, ○, △, la cruceta, los dos sticks, y L y R (esquiva con dirección, bloqueo sin ella). LT y RT hacían lo mismo por defecto, así que no se pierde ninguna acción. Los avisos del juego muestran ✕ ○ □ △, L, R, START y SELECT.
 
-**Menú MODS: SELECT + START** durante el juego. Los cambios se aplican al momento y se guardan en la tarjeta. Cada recorte se puede volver a «original»; ninguno cambia las reglas, el daño ni los controles.
+**Menú MODS: L + R + SELECT** durante el juego (en pausa mientras está abierto; START + SELECT queda libre). Cruceta para elegir y cambiar, ○ o L + R + SELECT para cerrar. Los cambios se aplican al momento y se guardan en la tarjeta. Cada recorte se puede volver a «original»; ninguno cambia las reglas, el daño ni los controles.
 
 | Opción | Valores |
 |---|---|
-| FPS | 60 · 30 fijos (imagen más estable) · automático (60, y baja a 30 o 20 solo si va lento). La partida siempre se calcula a 60 pasos por segundo |
-| EFECTOS | todos · reducidos (sin humo, polvo ni nubes) · automático (los quita solo mientras el combate va cargado) |
-| HUD | original · a medio ritmo (el marcador se redibuja una imagen sí y otra no) |
-| FONDO | original · sin fondo lejano (cielo y fondos animados del escenario en negro) |
+| Imágenes | 60 · 30 fijos (imagen más estable) · automático (60, y baja a 30 o 20 solo si va lento). La partida siempre se calcula a 60 pasos por segundo |
+| Efectos | todos · reducidos (sin humo, polvo ni nubes) · automático (los quita solo mientras el combate va cargado) |
+| Marcador | original · a medio ritmo (el marcador se redibuja una imagen sí y otra no) |
+| Fondo | original · sin fondo lejano (cielo y fondos animados del escenario en negro) |
 | IA | original · a medio ritmo (cada máquina piensa una imagen sí y otra no) |
-| CONTADOR | sí · no |
+| Rendimiento | sí · no |
 
 ### Documentación
 
@@ -162,4 +162,4 @@ Steam App ID **383980**, version 2.1.9.1, build **18481652**; hashes in the Span
 
 ### Building and controls
 
-There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RB, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **SELECT + START** opens the MODS menu: fps (60, fixed 30, automatic), effects (all, reduced, automatic), half-rate HUD, no far background, half-rate CPU players, counter. Every cut can be set back to original and none changes the rules, damage or controls.
+There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RB, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **L + R + SELECT** opens the MODS menu (the game pauses): fps (60, fixed 30, automatic), effects (all, reduced, automatic), half-rate HUD, no far background, half-rate CPU players, counter. Every cut can be set back to original and none changes the rules, damage or controls.

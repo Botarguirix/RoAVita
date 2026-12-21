@@ -802,6 +802,36 @@ static void draw_gl(const gdraw *d, gtex *t, uint8_t *np) {
 }
 
 static const uint8_t FONT[59][5] = {{0x00, 0x00, 0x00, 0x00, 0x00}, {0x00, 0x00, 0x5F, 0x00, 0x00}, {0x00, 0x07, 0x00, 0x07, 0x00}, {0x14, 0x7F, 0x14, 0x7F, 0x14}, {0x24, 0x2A, 0x7F, 0x2A, 0x12}, {0x23, 0x13, 0x08, 0x64, 0x62}, {0x36, 0x49, 0x55, 0x22, 0x50}, {0x00, 0x05, 0x03, 0x00, 0x00}, {0x00, 0x1C, 0x22, 0x41, 0x00}, {0x00, 0x41, 0x22, 0x1C, 0x00}, {0x14, 0x08, 0x3E, 0x08, 0x14}, {0x08, 0x08, 0x3E, 0x08, 0x08}, {0x00, 0x50, 0x30, 0x00, 0x00}, {0x08, 0x08, 0x08, 0x08, 0x08}, {0x00, 0x60, 0x60, 0x00, 0x00}, {0x20, 0x10, 0x08, 0x04, 0x02}, {0x3E, 0x51, 0x49, 0x45, 0x3E}, {0x00, 0x42, 0x7F, 0x40, 0x00}, {0x42, 0x61, 0x51, 0x49, 0x46}, {0x21, 0x41, 0x45, 0x4B, 0x31}, {0x18, 0x14, 0x12, 0x7F, 0x10}, {0x27, 0x45, 0x45, 0x45, 0x39}, {0x3C, 0x4A, 0x49, 0x49, 0x30}, {0x01, 0x71, 0x09, 0x05, 0x03}, {0x36, 0x49, 0x49, 0x49, 0x36}, {0x06, 0x49, 0x49, 0x29, 0x1E}, {0x00, 0x36, 0x36, 0x00, 0x00}, {0x00, 0x56, 0x36, 0x00, 0x00}, {0x08, 0x14, 0x22, 0x41, 0x00}, {0x14, 0x14, 0x14, 0x14, 0x14}, {0x00, 0x41, 0x22, 0x14, 0x08}, {0x02, 0x01, 0x51, 0x09, 0x06}, {0x32, 0x49, 0x79, 0x41, 0x3E}, {0x7E, 0x11, 0x11, 0x11, 0x7E}, {0x7F, 0x49, 0x49, 0x49, 0x36}, {0x3E, 0x41, 0x41, 0x41, 0x22}, {0x7F, 0x41, 0x41, 0x22, 0x1C}, {0x7F, 0x49, 0x49, 0x49, 0x41}, {0x7F, 0x09, 0x09, 0x09, 0x01}, {0x3E, 0x41, 0x49, 0x49, 0x7A}, {0x7F, 0x08, 0x08, 0x08, 0x7F}, {0x00, 0x41, 0x7F, 0x41, 0x00}, {0x20, 0x40, 0x41, 0x3F, 0x01}, {0x7F, 0x08, 0x14, 0x22, 0x41}, {0x7F, 0x40, 0x40, 0x40, 0x40}, {0x7F, 0x02, 0x0C, 0x02, 0x7F}, {0x7F, 0x04, 0x08, 0x10, 0x7F}, {0x3E, 0x41, 0x41, 0x41, 0x3E}, {0x7F, 0x09, 0x09, 0x09, 0x06}, {0x3E, 0x41, 0x51, 0x21, 0x5E}, {0x7F, 0x09, 0x19, 0x29, 0x46}, {0x46, 0x49, 0x49, 0x49, 0x31}, {0x01, 0x01, 0x7F, 0x01, 0x01}, {0x3F, 0x40, 0x40, 0x40, 0x3F}, {0x1F, 0x20, 0x40, 0x20, 0x1F}, {0x3F, 0x40, 0x38, 0x40, 0x3F}, {0x63, 0x14, 0x08, 0x14, 0x63}, {0x07, 0x08, 0x70, 0x08, 0x07}, {0x61, 0x51, 0x49, 0x45, 0x43}};
+/* rectangulo de pantalla (en puntos) con la textura t; l: brillo */
+static void ui_quad(GLuint t, float x, float y, float w, float h, float l) {
+    static const float ID[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    float v[4][9], x0 = -1 + 2 * x / 960.f, x1 = x0 + 2 * w / 960.f, y0 = 1 - 2 * y / SCREEN_H, y1 = y0 - 2 * h / SCREEN_H;
+    for (int k = 0; k < 4; k++) { float q[9] = {k & 1 ? x1 : x0, k & 2 ? y1 : y0, 0, l, l, l, 1, (float)(k & 1), (float)(k >> 1)}; memcpy(v[k], q, sizeof q); }
+    glViewport(0, 0, 960, SCREEN_H); glDisable(GL_SCISSOR_TEST); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glBlendEquation(GL_FUNC_ADD); glColorMask(1, 1, 1, 1);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, t); glUseProgram(P_plain.id);
+    glUniformMatrix4fv(P_plain.m, 1, GL_FALSE, ID); glUniform4f(P_plain.wz, 0, 0, 0, 0); glUniform2f(P_plain.fg, 0, 0); glUniform1f(P_plain.fy, 1); glUniform1i(P_plain.s, 0); glUniform4f(P_plain.fc, 0, 0, 0, 0);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 36, v[0]); glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 36, v[0] + 3);
+    glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 36, v[0] + 7); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+static GLuint ui_tex(int w, int h, const void *px) {
+    GLuint t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST); return t;
+}
+/* menu MODS (port_opts.c, mods_ui.c): el juego esta parado; la ultima imagen se guarda al abrirlo y se repite al 55 % debajo del panel */
+static void mods_draw(void) {
+    extern uint32_t *vr_mods_px; extern volatile int vr_mods_open, vr_mods_ver, vr_mods_up; static GLuint shot, panel;
+    if (!vr_mods_open) { if (shot) { glDeleteTextures(1, &shot); glDeleteTextures(1, &panel); shot = panel = 0; } return; }
+    if (!shot) {
+        uint8_t *b = malloc(960 * SCREEN_H * 4);
+        if (b) { glReadPixels(0, 0, 960, SCREEN_H, GL_RGBA, GL_UNSIGNED_BYTE, b); for (int i = 3; i < 960 * SCREEN_H * 4; i += 4) b[i] = 255; }
+        shot = ui_tex(960, SCREEN_H, b); free(b);
+    }
+    int ver = vr_mods_ver;
+    if (!panel) panel = ui_tex(640, 400, vr_mods_px); else if (vr_mods_up != ver) { glBindTexture(GL_TEXTURE_2D, panel); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 640, 400, GL_RGBA, GL_UNSIGNED_BYTE, vr_mods_px); }
+    vr_mods_up = ver;
+    ui_quad(shot, 0, SCREEN_H, 960, -SCREEN_H, 0.55f);  /* glReadPixels da la imagen de abajo arriba */
+    ui_quad(panel, 160, 72, 640, 400, 1);
+}
 /* texto de las opciones del port (port_opts.c): se pinta en una textura de 256x80 y sale al doble, arriba a la izquierda */
 static void ui_draw(void) {
     extern char vr_ui_text[400]; extern volatile int vr_ui_ver; static int ver; static GLuint tex; static uint32_t px[256 * 80]; static int rows;
@@ -817,23 +847,15 @@ static void ui_draw(void) {
             int k = *c - ' '; if (k >= 0 && k < 59 && x < 250 && y < 72) for (int i = 0; i < 5; i++) for (int j = 0; j < 7; j++) if (FONT[k][i] >> j & 1) px[(y + j) * 256 + x + i] = 0xFFFFFFFFu;
             x += 6;
         }
-        if (!tex) { glGenTextures(1, &tex); glBindTexture(GL_TEXTURE_2D, tex); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 80, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST); }
+        if (!tex) tex = ui_tex(256, 80, px);
         else { glBindTexture(GL_TEXTURE_2D, tex); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 80, GL_RGBA, GL_UNSIGNED_BYTE, px); }
     }
-    static const float ID[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-    float x0 = -1 + 2 * 60 / 960.f, x1 = x0 + 2 * 512 / 960.f, y0 = 1 - 2 * 6 / 544.f, y1 = y0 - 2 * 160 / 544.f;
-    const float v[4][9] = {{x0, y0, 0, 1, 1, 1, 1, 0, 0}, {x1, y0, 0, 1, 1, 1, 1, 1, 0}, {x0, y1, 0, 1, 1, 1, 1, 0, 1}, {x1, y1, 0, 1, 1, 1, 1, 1, 1}};
-    glViewport(0, 0, 960, SCREEN_H); glDisable(GL_SCISSOR_TEST); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glBlendEquation(GL_FUNC_ADD); glColorMask(1, 1, 1, 1);
-    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex); glUseProgram(P_plain.id);
-    glUniformMatrix4fv(P_plain.m, 1, GL_FALSE, ID); glUniform4f(P_plain.wz, 0, 0, 0, 0); glUniform2f(P_plain.fg, 0, 0); glUniform1f(P_plain.fy, 1); glUniform1i(P_plain.s, 0); glUniform4f(P_plain.fc, 0, 0, 0, 0);
-    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 36, v[0]); glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 36, v[0] + 3);
-    glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 36, v[0] + 7); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    ui_quad(tex, 60, 6, 512, 160, 1);
 }
 void vr_gfx_present(void) {
     if (!ready) return;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    ui_draw();
+    mods_draw(); ui_draw();
     vglSwapBuffers(GL_FALSE);
     frame++;
 #ifdef GFX_EXP

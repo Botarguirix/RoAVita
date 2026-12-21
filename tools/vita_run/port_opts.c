@@ -1,58 +1,108 @@
-/* Menu MODS, dentro del juego: SELECT + START lo abre y lo cierra (mientras, el juego no recibe botones). Cambia al momento.
-   - FPS: imagenes por segundo. La partida siempre se calcula a 60 pasos (a 30 iria a camara lenta). "60": dibuja siempre;
-     "30 fijos": uno de cada dos pasos, al mismo ritmo siempre; "automatico": 60, y baja a 30 (o a 20) solo si va lento.
+/* Menu MODS, dentro del juego y con el mismo aspecto que en Valdis Story (mods_ui.c): L + R + SELECT lo abre y lo cierra (START + SELECT
+   queda libre para el juego). Mientras esta abierto el juego esta en pausa: el paso se queda esperando en menu_loop() y se
+   vuelve a presentar la ultima imagen, oscurecida, con el panel encima. Cambia al momento.
+   - Imagenes: por segundo. La partida siempre se calcula a 60 pasos (a 30 iria a camara lenta). "60": dibuja siempre;
+     "30 fijas": uno de cada dos pasos, al mismo ritmo siempre; "automatico": 60, y baja a 30 (o a 20) solo si va lento.
      Usa la marca de draw_enable_drawevent de GameMaker (0x6066797).
    - Efectos: sin humo, polvo, nubes ni viento (no afectan a los golpes).
-   - HUD: "a medio ritmo" rehace el marcador una imagen si y otra no (rt_text.c); la partida no cambia.
-   - FONDO: "sin fondo lejano" no dibuja el Draw Begin de los objetos de fondo de cada escenario (cielo y capas lejanas, rt_text.c);
+   - Marcador: "a medio ritmo" lo rehace una imagen si y otra no (rt_text.c); la partida no cambia.
+   - Fondo: "sin fondo lejano" no dibuja el Draw Begin de los objetos de fondo de cada escenario (cielo y capas lejanas, rt_text.c);
      escenario, plataformas y luchadores igual. La partida no cambia.
    - IA: "a medio ritmo" hace que cada maquina piense un paso si y otro no (rt_engine.c); las reglas no cambian.
-   - Contador: pasos de juego y dibujos por segundo.
-   Se guardan en ux0:data/rivals/opciones.txt. El texto lo pinta gfx.c (vr_ui_text) al presentar. */
+   - Rendimiento: pasos de juego y dibujos por segundo, arriba a la izquierda (vr_ui_text, gfx.c).
+   Se guardan en ux0:data/rivals/mods.ini, una linea por opcion; si no existe se leen las de opciones.txt (hasta la v0.3.1). */
 #include <stdio.h>
 #include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
 #include "vr.h"
+#include <stdlib.h>
 #include "rt_native.h"
+#include "mods_ui.h"
 
 #ifndef TOPE
 #define TOPE 2  /* pasos de partida por imagen, como mucho */
 #endif
-#define FILE_OPT "ux0:data/rivals/opciones.txt"
-static struct { int skip, fx, fps, hud, bg, ai; } opt = {1, 0, 1, 0, 0, 0};
+#define FILE_INI "ux0:data/rivals/mods.ini"
+#define FILE_OLD "ux0:data/rivals/opciones.txt"
+enum { M_FRAMES, M_FX, M_HUD, M_BG, M_AI, M_PERF, M_CLOSE, M_COUNT };
+static struct { int v[M_CLOSE]; } opt = {{1, 0, 0, 0, 0, 1}};
+static const int MAXV[M_CLOSE] = {4, 3, 2, 2, 2, 2};
+static const char *const KEY[M_CLOSE] = {"frames", "fx", "hud", "background", "ai", "perf"};
 extern int rt_hud_half, rt_fondo, rt_ai_half;
-static int open_, row; char vr_ui_text[400]; volatile int vr_ui_ver;  /* texto a pintar; vacio: nada */
+char vr_ui_text[400]; volatile int vr_ui_ver;  /* contador: texto a pintar; vacio, nada */
+uint32_t *vr_mods_px; volatile int vr_mods_open, vr_mods_ver, vr_mods_up;  /* panel (gfx.c): puntos, abierto, version pintada y version subida */
+static int want, sel, block, test_combo;
 static unsigned steps, draws, f_steps, f_draws;
-static const char *const V_SKIP[] = {"60", "AUTOMATICO 60-30", "AUTOMATICO 60-20", "30 FIJOS"}, *const V_FX[] = {"TODOS", "REDUCIDOS", "AUTOMATICO"}, *const V_ON[] = {"NO", "SI"}, *const V_HUD[] = {"ORIGINAL", "A MEDIO RITMO"}, *const V_BG[] = {"ORIGINAL", "SIN FONDO LEJANO"}, *const V_AI[] = {"ORIGINAL", "A MEDIO RITMO"};
 
-static void load(void) { FILE *f = fopen(FILE_OPT, "r"); int a, b, c, d = 0, e = 0, g = 0; if (f) { if (fscanf(f, "%d %d %d %d %d %d", &a, &b, &c, &d, &e, &g) >= 3) { opt.skip = a >= 0 && a < 4 ? a : 1; opt.fx = b >= 0 && b <= 2 ? b : 0; opt.fps = c == 1; opt.hud = d == 1; opt.bg = e == 1; opt.ai = g == 1; } fclose(f); } }
-static void save(void) { FILE *f = fopen(FILE_OPT, "w"); if (f) { fprintf(f, "%d %d %d %d %d %d\n", opt.skip, opt.fx, opt.fps, opt.hud, opt.bg, opt.ai); fclose(f); } }
+static void apply(void) { rt_hud_half = opt.v[M_HUD]; rt_fondo = opt.v[M_BG]; rt_ai_half = opt.v[M_AI]; }
+static void load(void) {
+    FILE *f = fopen(FILE_INI, "r");
+    if (f) { char k[64]; int v; while (fscanf(f, " %63[^=]=%d", k, &v) == 2) for (int i = 0; i < M_CLOSE; i++) if (!strcmp(k, KEY[i]) && v >= 0 && v < MAXV[i]) opt.v[i] = v; fclose(f); return; }
+    if ((f = fopen(FILE_OLD, "r"))) {  /* orden antiguo: imagenes, efectos, contador, marcador, fondo, IA */
+        static const int O[6] = {M_FRAMES, M_FX, M_PERF, M_HUD, M_BG, M_AI}; int v;
+        for (int i = 0; i < 6 && fscanf(f, "%d", &v) == 1; i++) if (v >= 0 && v < MAXV[O[i]]) opt.v[O[i]] = v;
+        fclose(f);
+    }
+}
+static void save(void) { FILE *f = fopen(FILE_INI, "w"); if (f) { for (int i = 0; i < M_CLOSE; i++) fprintf(f, "%s=%d\n", KEY[i], opt.v[i]); fclose(f); } }
 static void text(void) {
-    char t[400]; int n = 0; t[0] = 0;
-    if (opt.fps || open_) n += snprintf(t + n, sizeof t - n, "JUEGO %u FPS %u\n", f_steps, f_draws);
-    if (open_) snprintf(t + n, sizeof t - n, "\nMODS\n%c FPS: %s\n%c EFECTOS: %s\n%c HUD: %s\n%c FONDO: %s\n%c IA: %s\n%c CONTADOR: %s\n\nCRUCETA: CAMBIAR  SELECT+START: CERRAR\n",
-                        row == 0 ? '>' : ' ', V_SKIP[opt.skip], row == 1 ? '>' : ' ', V_FX[opt.fx], row == 2 ? '>' : ' ', V_HUD[opt.hud], row == 3 ? '>' : ' ', V_BG[opt.bg], row == 4 ? '>' : ' ', V_AI[opt.ai], row == 5 ? '>' : ' ', V_ON[opt.fps]);
+    char t[64] = ""; if (opt.v[M_PERF]) snprintf(t, sizeof t, "JUEGO %u FPS %u\n", f_steps, f_draws);
     if (strcmp(t, vr_ui_text)) { strcpy(vr_ui_text, t); vr_ui_ver++; }
 }
-/* botones de la consola antes de darselos al juego (imports_ext.c); 1: el menu se los queda */
+/* etiquetas bilingues, como en Valdis: el menu se entiende antes de elegir el idioma del juego */
+static void panel(void) {
+    static const char *const N[M_COUNT] = {"Imágenes / Frame rate", "Efectos / Effects", "Marcador / HUD", "Fondo / Background", "IA / CPU players", "Rendimiento / Performance", "Cerrar / Close"};
+    static const char *const V[M_CLOSE][4] = {{"60 (original)", "Automático 60-30 / Automatic", "Automático 60-20 / Automatic", "30 fijas / Locked 30"}, {"Original", "Reducidos / Reduced", "Automático / Automatic"},
+        {"Original", "A medio ritmo / Half rate"}, {"Original", "Sin fondo lejano / No far layers"}, {"Original", "A medio ritmo / Half rate"}, {"NO / OFF", "SÍ / ON"}};
+    char r[M_COUNT][MUI_ROW];
+    for (int i = 0; i < M_COUNT; i++) { if (i < M_CLOSE) snprintf(r[i], MUI_ROW, "%s: < %s >", N[i], V[i][opt.v[i]]); else snprintf(r[i], MUI_ROW, "%s", N[i]); }
+    while (vr_mods_up != vr_mods_ver) sceKernelDelayThread(1000);  /* el hilo de dibujo aun esta leyendo el panel anterior */
+    mui_draw(vr_mods_px, "MODS", (const char (*)[MUI_ROW])r, M_COUNT, sel, "Cruceta: elegir y cambiar - Círculo o L+R+SELECT: cerrar\nD-pad: choose and change - Circle or L+R+SELECT: close");
+    __sync_synchronize(); vr_mods_ver++;
+}
+static void change(int d) {
+    static const int O[4] = {0, 3, 1, 2};  /* imagenes: 60, 30 y los automaticos */
+    if (sel == M_FRAMES) { int k = 0; while (O[k] != opt.v[0]) k++; opt.v[0] = O[(k + 4 + d) % 4]; } else opt.v[sel] = (opt.v[sel] + MAXV[sel] + d) % MAXV[sel];
+    apply(); save(); text();
+}
+static int combo(uint32_t b) {
+    const uint32_t c = SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER | SCE_CTRL_SELECT, t = SCE_CTRL_SELECT | SCE_CTRL_TRIANGLE;
+    return (b & c) == c || (test_combo && (b & t) == t);  /* el agente de pruebas no puede pulsar L ni R: mods_prueba.txt */
+}
+/* botones de la consola antes de darselos al juego (imports_ext.c); 1: el juego no los recibe */
 int vr_opt_pad(uint32_t b) {
-    static uint32_t old; uint32_t now = b & ~old; old = b;
-    const uint32_t both = SCE_CTRL_SELECT | SCE_CTRL_START; static int latch;
-    if ((b & both) == both) { if (!latch) { latch = 1; open_ = !open_; if (!open_) save(); text(); } return 1; }
-    if (latch) { if (!(b & both)) latch = 0; return 1; }
-    if (!open_) return 0;
-    int d = now & SCE_CTRL_RIGHT ? 1 : now & SCE_CTRL_LEFT ? -1 : 0;
-    if (now & SCE_CTRL_DOWN) row = (row + 1) % 6;
-    if (now & SCE_CTRL_UP) row = (row + 5) % 6;
-    if (d) { if (row == 0) { static const int O[4] = {0, 3, 1, 2}; int k = 0; while (O[k] != opt.skip) k++; opt.skip = O[(k + 4 + d) % 4]; }  /* 60, 30, automaticos */
-         else if (row == 1) opt.fx = (opt.fx + 3 + d) % 3; else if (row == 2) rt_hud_half = opt.hud ^= 1; else if (row == 3) rt_fondo = opt.bg ^= 1; else if (row == 4) rt_ai_half = opt.ai ^= 1; else opt.fps ^= 1; }
-    text(); return 1;
+    if (block) { if (b & 0xFFFFu) return 1; block = 0; }
+    if (combo(b)) { want = 1; return 1; }
+    return want;
+}
+extern void vr_gfx_present(void), vr_gfx_idle(void);
+static void menu_loop(void) {
+    want = 0; if (!vr_mods_px && !(vr_mods_px = malloc(MUI_W * MUI_H * 4))) return;
+    if (sel >= M_COUNT) sel = 0;
+    vr_gfx_idle(); panel(); vr_mods_open = 1;
+    uint32_t old = 0xFFFFFFFFu; int rep = 0, held = 1;
+    for (int go = 1; go;) {
+        SceCtrlData c; memset(&c, 0, sizeof c); c.lx = c.ly = 128; sceCtrlPeekBufferPositive(0, &c, 1);
+        uint32_t b = c.buttons; if (c.ly < 40) b |= SCE_CTRL_UP; if (c.ly > 215) b |= SCE_CTRL_DOWN; if (c.lx < 40) b |= SCE_CTRL_LEFT; if (c.lx > 215) b |= SCE_CTRL_RIGHT;
+        uint32_t dirs = b & (SCE_CTRL_UP | SCE_CTRL_DOWN | SCE_CTRL_LEFT | SCE_CTRL_RIGHT), pr = b & ~old, act = pr; old = b;
+        if (dirs) { if (++rep > 24 && rep % 6 == 0) act |= dirs; } else rep = 0;
+        int k = combo(b), redo = 0; if (!k) held = 0;
+        if (act & SCE_CTRL_UP) { sel = (sel + M_COUNT - 1) % M_COUNT; redo = 1; }
+        if (act & SCE_CTRL_DOWN) { sel = (sel + 1) % M_COUNT; redo = 1; }
+        if (sel < M_CLOSE && (act & SCE_CTRL_LEFT)) { change(-1); redo = 1; }
+        if (sel < M_CLOSE && ((act & SCE_CTRL_RIGHT) || (pr & SCE_CTRL_CROSS))) { change(1); redo = 1; }
+        if ((sel == M_CLOSE && (pr & SCE_CTRL_CROSS)) || (pr & SCE_CTRL_CIRCLE) || (k && !held)) go = 0;
+        if (redo && go) panel();
+        sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+        vr_gfx_present();  /* espera a la pantalla: 60 vueltas por segundo */
+    }
+    vr_gfx_idle(); vr_mods_open = 0; block = 1;  /* lo que siga pulsado no llega al juego */
 }
 void vr_opt_drawn(void) { draws++; }
 /* EFECTOS AUTOMATICO: se quitan solo mientras el combate va cargado (media de las ultimas imagenes por encima de 28 ms,
    unas 35 por segundo) y vuelven por debajo de 22 ms. Fuera de combate, todos. */
 static int fx_auto; unsigned rt_fx_auto_on, rt_fx_auto_off;
-int vr_opt_fx(void) { return opt.fx == 1 || (opt.fx == 2 && fx_auto); }
+int vr_opt_fx(void) { return opt.v[M_FX] == 1 || (opt.v[M_FX] == 2 && fx_auto); }
 void vr_opt_rates(unsigned *s, unsigned *d) { *s = f_steps; *d = f_draws; }
 
 /* banco de pruebas (existe ux0:data/rivals/banco.txt; si empieza por 2, 1 contra 1): ver rt_engine.c */
@@ -61,21 +111,22 @@ extern int rt_bench;
 extern uint64_t orig_560d1f0(uint32_t, uint32_t, uint32_t);
 uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
     static uint64_t last, sec; static int debt, skipped;  /* debt: microsegundos de retraso frente a 60 por segundo */
-    uint64_t t = sceKernelGetProcessTimeWide(); int dt = last ? (int)(t - last) : 16667; last = t; steps++;
+    uint64_t t = sceKernelGetProcessTimeWide(); if (want) { menu_loop(); t = last = sceKernelGetProcessTimeWide(); }
+    int dt = last ? (int)(t - last) : 16667; last = t; steps++;
     if (t - sec >= 1000000u) { f_steps = steps; f_draws = draws; steps = draws = 0; sec = t; text(); }
     /* en combate el juego ya recupera el tiempo el solo (NetworkAdvanceFrame): saltar dibujos pagaria dos veces lo fijo */
     extern int rt_adv_cap, rt_adv_n; int fight = 0;
 #ifndef SIN_TOPE
-    fight = rt_adv_n > 0; rt_adv_cap = opt.skip == 3 ? TOPE + 1 : TOPE;
+    fight = rt_adv_n > 0; rt_adv_cap = opt.v[M_FRAMES] == 3 ? TOPE + 1 : TOPE;
 #ifdef BANCO_FIJO
     if (rt_bench) rt_adv_cap = 1;  /* banco que repite el combate: 1 paso de partida por imagen, nada que dependa del tiempo */
 #endif
 #endif
     { static float ema = 16.7f; if (fight && dt > 0 && dt < 200000) { ema += (dt / 1000.0f - ema) * 0.1f; if (ema > 28.0f) fx_auto = 1; else if (ema < 22.0f) fx_auto = 0; } else if (!fight) { ema = 16.7f; fx_auto = 0; }
-      if (opt.fx == 2) { if (fx_auto) rt_fx_auto_on++; else rt_fx_auto_off++; } }
+      if (opt.v[M_FX] == 2) { if (fx_auto) rt_fx_auto_on++; else rt_fx_auto_off++; } }
     if (!skipped) rt_adv_n = 0;
     debt += dt - 16667; if (debt < 0) debt = 0; if (debt > 33000) debt = 33000;
-    int skip = (opt.skip == 3 ? !skipped : !fight && debt > 6000 && skipped < opt.skip) && LD32(D(0x60667a8u)) > 300;  /* no durante la carga */
+    int skip = (opt.v[M_FRAMES] == 3 ? !skipped : !fight && debt > 6000 && skipped < opt.v[M_FRAMES]) && LD32(D(0x60667a8u)) > 300;  /* no durante la carga */
     if (skip) { if (!skipped && !LD8(D(0x6066797u))) skip = 0; else ST8(D(0x6066797u), 0); }  /* el juego ya lo habia quitado */
     else if (skipped) ST8(D(0x6066797u), 1);
     skipped = skip ? skipped + 1 : 0;
@@ -102,32 +153,33 @@ FX(3cc6ee0)  /* draw_clouds_fg2_Draw_0 */
 FX(38aa1e0)  /* wind_obj_Draw_0 */
 void vr_opt_init(void) {
     load();
-    { FILE *f = fopen("ux0:data/rivals/banco.txt", "r"); if (f) { rt_bench = fgetc(f) == '2' ? 2 : 1; fclose(f); opt.skip = opt.fx = 0;
+    { FILE *f = fopen("ux0:data/rivals/banco.txt", "r"); if (f) { rt_bench = fgetc(f) == '2' ? 2 : 1; fclose(f); opt.v[M_FRAMES] = opt.v[M_FX] = 0;
 #ifdef HUD_BANCO
-      opt.hud = 1;
+      opt.v[M_HUD] = 1;
 #else
-      opt.hud = 0;
+      opt.v[M_HUD] = 0;
 #endif
 #ifdef FONDO_BANCO
-      opt.bg = 1;
+      opt.v[M_BG] = 1;
 #else
-      opt.bg = 0;
+      opt.v[M_BG] = 0;
 #endif
 #ifdef IA_BANCO
-      opt.ai = 1;
+      opt.v[M_AI] = 1;
 #else
-      opt.ai = 0;
+      opt.v[M_AI] = 0;
 #endif
 #ifdef FX_BANCO
-      opt.fx = FX_BANCO;
+      opt.v[M_FX] = FX_BANCO;
 #endif
 #ifdef BANCO_FIJO
-      if (opt.fx == 2) opt.fx = 1;  /* EFECTOS automatico depende del tiempo: fijos en REDUCIDOS */
+      if (opt.v[M_FX] == 2) opt.v[M_FX] = 1;  /* EFECTOS automatico depende del tiempo: fijos en REDUCIDOS */
       vr_log("banco fijo: 1 paso de partida por imagen\n");
 #endif
-      vr_log("banco de pruebas: semilla fija, HUD %s, fondo %s, IA %s, efectos %s\n", opt.hud ? "a medio ritmo" : "original", opt.bg ? "sin fondo lejano" : "original", opt.ai ? "a medio ritmo" : "original", V_FX[opt.fx]); } }
-    rt_hud_half = opt.hud; rt_fondo = opt.bg; rt_ai_half = opt.ai;
-    text();
+      vr_log("banco de pruebas: semilla fija, HUD %s, fondo %s, IA %s, efectos %s\n", opt.v[M_HUD] ? "a medio ritmo" : "original", opt.v[M_BG] ? "sin fondo lejano" : "original", opt.v[M_AI] ? "a medio ritmo" : "original", opt.v[M_FX] == 2 ? "automaticos" : opt.v[M_FX] ? "reducidos" : "todos"); } }
+    { FILE *f = fopen("ux0:data/rivals/mods_prueba.txt", "r"); if (f) { test_combo = 1; fclose(f); vr_log("mods: SELECT + triangulo tambien abre el menu (prueba)\n"); } }
+    if (!mui_font("app0:fuentes/jersey15.ttf")) vr_log("mods: sin letra (app0:fuentes/jersey15.ttf)\n");
+    apply(); text();
     dispatch_override(0x46c8250u, fx_46c8250);
     dispatch_override(0x46d0780u, fx_46d0780);
     dispatch_override(0x46d81f0u, fx_46d81f0);

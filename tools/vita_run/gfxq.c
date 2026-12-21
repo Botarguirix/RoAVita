@@ -127,4 +127,5 @@ void vr_gfx_draw(const gdraw *d) {
     memcpy(o, d->verts, d->count * d->stride); g->verts = o;
     end(p, Q_DRAW); kick();
 }
+void vr_gfx_idle(void) { drain(); }  /* hasta que el hilo haya hecho todo lo pedido (menu MODS) */
 void vr_gfx_present(void) { sceKernelWaitSema(s_frame, 1, NULL); end(put(0), Q_PRESENT); kick(); }

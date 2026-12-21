@@ -2,6 +2,24 @@
 
 Para seguir el port en otra PC sin repetir la compilación (casi 2 h en el portátil). En la sesión nueva de Claude, abrir la carpeta del repo y decir: **«lee docs/TRASPASO.md y sigue»**.
 
+## 21-12 (tarde): selección de personaje y menú MODS (✅ visto en la .76, CPU a 500, GPU a 222)
+
+**Selección de personaje: de 28,9 a 23,5 ms por imagen, de ~34 a 43 img/s [CPU-bound].** No llega a 60: faltan ~7 ms, y lo que queda es plano (decenas de piezas de 0,2–0,5 ms).
+
+| Cambio | ms/imagen al medirlo |
+|---|---|
+| v0.3.1 | 28,9 |
+| Reparto de eventos, alarmas, movimiento y avance de imagen nativos (`FN(565f930…5629220)`): ~640 instancias por imagen, 900 consultas sin evento | 27,0 |
+| Textos con borde de una pieza (`text_outline`, rt_text.c): el script pintaba cada texto de 9 a 26 veces | 25,4 |
+| `AdvanceGameFrame`: `__with_sync` solo con las instancias que tienen el `event_user` (550 repasos menos por imagen; 2,37 → 0,48 ms) | 24,1 |
+| `string_width` y `string_height` guardados | 23,5 |
+
+- Comprobado en el PC: 41 resúmenes del banco de 4 iguales a los del motor original; píxeles de la selección iguales salvo el fondo animado y el reloj; 0 medidas de texto distintas; 0 vueltas mal contadas.
+- **⚠️ En la Vita los scripts no apuntan su número de línea** (el perfil dice `:0`): nada debe depender de `LD32(traza + 8)`. La primera versión del filtro lo hacía: iba en el PC y en la consola no hacía nada.
+- 1 contra 1 del banco (máquina contra máquina, todos los efectos, `banco.txt` = 2): 17,5–18,7 ms, igual que antes (53–57 img/s); por imagen, lógica ~6 y dibujo ~3,5 (9,7 y 4,9 el 08-12, a 444). El menú MODS se vio en la selección y en el título; en pleno combate, no.
+- Lo siguiente, por tamaño: motor 5,2; `header` 1,9; `bottombar` 1,9 (`f_55ad9d0`, dibujo de trozos del fondo, 0,7); `cs_playercursor` 1,7; fondo 1,0; `controls_update` 1,0; botones de submenús ~4 entre todos.
+- **Menú MODS** (`port_opts.c`, `mods_ui.c`): L + R + SELECT, juego en pausa, aspecto de Valdis (Jersey 15), español e inglés; se guarda en `mods.ini`. El agente no puede pulsar L ni R: con `ux0:data/rivals/mods_prueba.txt` también abre con SELECT + △. Falta, del estándar de Valdis, elegir la **fuente del juego**.
+
 ## 20-12: menús a 60 y controles revisados (✅ visto en la .76, PCH-1101, juego a 444/222)
 
 **Prioridad nueva del usuario:** el 1 contra 1 ya le va a 60 con todo original; el combate de 4 se deja. Lo importante: menús y controles fieles.
@@ -39,7 +57,7 @@ Para seguir el port en otra PC sin repetir la compilación (casi 2 h en el port�
 | Combate de 4, con 66 archivos tratados por `cold.py` | 43–59 pasos (una sola prueba, otro combate) |
 | Menús y selección | 34–38 pasos, 17–19 imágenes |
 
-**Meta actual del usuario: combates de 4 a 30 fps estables y velocidad normal** (2 pasos y 1 dibujo en 33 ms; la versión estable gasta 44–49). Después, 60. Menú **MODS** con SELECT + START: FPS 60, 30 fijos o automático; efectos; contador.
+**Meta actual del usuario: combates de 4 a 30 fps estables y velocidad normal** (2 pasos y 1 dibujo en 33 ms; la versión estable gasta 44–49). Después, 60. Menú **MODS** con L + R + SELECT (SELECT + START hasta la v0.3.1): FPS 60, 30 fijos o automático; efectos; contador.
 
 ## ⚠️ Cómo mide el tiempo el juego (07-12, 20:40, PC de trabajo; visto en la .42)
 **En combate, Rivals recupera el tiempo solo.** `NetworkManager_Step_0` suma `delta_time` y llama a `NetworkAdvanceFrame` una vez por cada 16 666 µs, con un tope de 4 por paso de GameMaker. Consecuencias:
