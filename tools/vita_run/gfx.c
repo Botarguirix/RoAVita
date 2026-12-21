@@ -90,20 +90,31 @@ int __wrap_sceGxmBeginScene(SceGxmContext *c, unsigned int f, const SceGxmRender
 }
 
 /* --- shader basico --- */
+/* La niebla casi nunca se usa y se pagaba en cada pixel: sin ella va otra version, con el mismo resultado. */
 static const char VS[] =
     "attribute vec3 p; attribute vec4 c; attribute vec2 t;\n"
     "uniform mat4 m; uniform vec4 wz; uniform vec2 fg; uniform float fy;\n"
     "varying vec4 vc; varying vec2 vt; varying float vf;\n"
     "void main() { vec4 o = m * vec4(p, 1.0); o.y = o.y * fy; gl_Position = o; vc = c; vt = t;\n"
     "  vf = (dot(wz, vec4(p, 1.0)) - fg.x) * fg.y; }\n";
+static const char VS_N[] =
+    "attribute vec3 p; attribute vec4 c; attribute vec2 t;\n"
+    "uniform mat4 m; uniform float fy;\n"
+    "varying vec4 vc; varying vec2 vt;\n"
+    "void main() { vec4 o = m * vec4(p, 1.0); o.y = o.y * fy; gl_Position = o; vc = c; vt = t; }\n";
 #define FRAG(test) \
     "precision mediump float;\n" \
     "uniform sampler2D s; uniform vec4 fc; uniform float ar;\n" \
     "varying vec4 vc; varying vec2 vt; varying float vf;\n" \
     "void main() { vec4 k = texture2D(s, vt) * vc;\n" test \
     "  k.rgb = mix(k.rgb, fc.rgb, clamp(vf, 0.0, 1.0) * fc.a); gl_FragColor = k; }\n"
+#define FRAG_N(test) \
+    "precision mediump float;\n" \
+    "uniform sampler2D s; uniform float ar;\n" \
+    "varying vec4 vc; varying vec2 vt;\n" \
+    "void main() { vec4 k = texture2D(s, vt) * vc;\n" test "  gl_FragColor = k; }\n"
 typedef struct { GLuint id; GLint m, wz, fg, fy, s, fc, ar; int use_c, use_t; } prog;
-static prog P_plain, P_test;  /* sin y con prueba de alfa (discard es caro en esta GPU) */
+static prog P_plain, P_test, P_fog, P_ftest;  /* sin y con prueba de alfa (discard es caro en esta GPU) */
 static GLuint white;
 
 static GLuint shader(GLenum k, const char *src) {
@@ -112,9 +123,9 @@ static GLuint shader(GLenum k, const char *src) {
     if (!ok) { char b[400] = ""; glGetShaderInfoLog(s, sizeof b, NULL, b); vr_log("shader: no compila: %s\n", b); }
     return s;
 }
-static void program(prog *q, const char *fs) {
+static void program(prog *q, const char *vs, const char *fs) {
     q->id = glCreateProgram();
-    glAttachShader(q->id, shader(GL_VERTEX_SHADER, VS)); glAttachShader(q->id, shader(GL_FRAGMENT_SHADER, fs));
+    glAttachShader(q->id, shader(GL_VERTEX_SHADER, vs)); glAttachShader(q->id, shader(GL_FRAGMENT_SHADER, fs));
     glBindAttribLocation(q->id, 0, "p"); glBindAttribLocation(q->id, 1, "c"); glBindAttribLocation(q->id, 2, "t");
     glLinkProgram(q->id);
     GLint ok = 0; glGetProgramiv(q->id, GL_LINK_STATUS, &ok);
@@ -142,7 +153,8 @@ void vr_gfx_init(void) {
     vglInitWithCustomSizes(0, 960, SCREEN_H, 8u << 20, VRAM_POOL, 0, 0, SCE_GXM_MULTISAMPLE_NONE);
     ready = 1;
     mem_log("con vitaGL");
-    program(&P_plain, FRAG("")); program(&P_test, FRAG("  if (k.a <= ar) discard;\n"));
+    program(&P_plain, VS_N, FRAG_N("")); program(&P_test, VS_N, FRAG_N("  if (k.a <= ar) discard;\n"));
+    program(&P_fog, VS, FRAG("")); program(&P_ftest, VS, FRAG("  if (k.a <= ar) discard;\n"));
     const uint32_t w = 0xFFFFFFFFu;
     glGenTextures(1, &white); glBindTexture(GL_TEXTURE_2D, white);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &w);
@@ -223,8 +235,24 @@ static void params(gtex *t) {
     t->linear = 0; t->wrap = 0;
 }
 static void clear_now(gtex *t);
+static struct { gtex *src, *dst; } al; static void al_flush(void); static uint32_t n_al[2];
+/* Si el juego dibuja sobre src sin borrarla habria que copiar; pero dst se machaca entera en cada imagen antes de leerla. Visto
+   30 veces seguidas (al_ok), no se copia y dst queda sin valor (al_old, al_bad). Si algun dia la lee antes: aviso y 600 copias mas. */
+static gtex *al_old; static int al_ok, al_bad;
+static void al_over(const gtex *t) { if (t == al_old && t) { al_ok++; al_old = NULL; } }
+static void al_read(const gtex *t) { if (t == al_old && t) { if (al_bad) vr_log("  copia que si hacia falta: superficie %ux%u\n", (unsigned)t->w, (unsigned)t->h); al_ok = -600; al_old = NULL; } }
+/* Dibujos aplazados: los primeros tras borrar una superficie esperan a que el juego vuelva a ella. En las selecciones se pinta
+   el fondo, se va a otra superficie y se vuelve: eran dos escenas en vez de una, y abrir y cerrar una cuesta 1,4 ms de GPU. */
+#define DF_N 4
+#define DF_MEM 65536
+static struct { gtex *rt; int n; uint32_t used; uint8_t *mem; struct { gdraw d; gtex *t; float m[32]; int vp[4], sc[4], so, lin, wrap; uint32_t bl[8], topo; } q[DF_N]; } df; static uint32_t n_df;
+static void df_flush(void);
+static int df_uses(const gtex *t) { if (df.n && t == df.rt) return 1; for (int i = 0; i < df.n; i++) if (df.q[i].t == t) return 1; return 0; }
 void vr_gfx_tex_upload(gtex *t, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *src, uint32_t pitch) {
     if (!ready || !t || !src || (t->fmt != 28 && t->fmt != 87)) return;
+    if (df_uses(t)) df_flush();
+    al_read(t);
+    if (al.dst && (t == al.src || t == al.dst)) al_flush();
     if (t->pend) clear_now(t);
     t->known = 0;
     static int n; int lg = n++ < 130;
@@ -305,6 +333,15 @@ static void page_load(gtex *t) {
 
 /* --- estado --- */
 static gtex *cur_rt, *cur_tex[3];
+/* Recorte: en vitaGL cada glScissor o glEnable/glDisable(GL_SCISSOR_TEST), aunque no cambie nada, repinta una mascara de la
+   pantalla entera antes del dibujo siguiente (update_scissor_test): 60 us de GPU por dibujo. Solo se llama si cambia. */
+static void sci(int on, int x, int y, int w, int h) {
+    static int c[5] = {-1};
+    if (c[0] == on && (!on || (c[1] == x && c[2] == y && c[3] == w && c[4] == h))) return;
+    if (on) { if (c[0] != 1) glEnable(GL_SCISSOR_TEST); glScissor(x, y, w, h); } else glDisable(GL_SCISSOR_TEST);
+    c[0] = on; c[1] = x; c[2] = y; c[3] = w; c[4] = h;
+}
+static void sci_cur(void);
 static int vp[4], sc[4], scissor_on, cur_linear, cur_wrap;
 static uint32_t blend[8] = {0, 5, 6, 1, 5, 6, 1, 15};
 static uint32_t topo = 4;
@@ -318,8 +355,20 @@ static void spare_free(void) {
     npad = 0;  /* las marcas ya no valen: su memoria va a otra cosa */
     nspare--; glDeleteFramebuffers(1, &spare[nspare].fbo); glDeleteTextures(1, &spare[nspare].id);
 }
+/* Copiar una superficie entera en otra igual (el juego lo hace en cada imagen: 2 ms de GPU) no copia nada: se apunta (al) y
+   quien lea dst lee src. Si luego src se borra entera, se cambian las texturas (al_swap) y listo; si se dibuja encima de
+   cualquiera de las dos, se hace la copia de verdad (al_flush). */
+static void al_swap(void) {
+    gtex *a = al.src, *b = al.dst; unsigned id = a->id, fbo = a->fbo; int l = a->linear, w = a->wrap;
+    a->id = b->id; a->fbo = b->fbo; a->linear = b->linear; a->wrap = b->wrap; b->id = id; b->fbo = fbo; b->linear = l; b->wrap = w;
+    b->pend = b->known = 0; a->known = 0; al.src = al.dst = NULL;
+}
 void vr_gfx_tex_free(gtex *t) {
     if (!t) return;
+    if (df.n && t == df.rt) df.n = 0; else if (df_uses(t)) df_flush();
+    if (al.dst && t == al.src) al_swap();
+    if (t == al.dst) al.src = al.dst = NULL;
+    if (t == al_old) al_old = NULL;
     if (cur_rt == t) cur_rt = NULL;
     for (int i = 0; i < 3; i++) if (cur_tex[i] == t) cur_tex[i] = NULL;
     if (t->fbo && t->id && nspare < 8) {
@@ -373,6 +422,10 @@ static int target(gtex *t) {  /* 0 si no se puede dibujar ahi */
 /* rectangulo de D3D (origen arriba) al de GL: la pantalla va con la y hacia arriba y centrada en 544 */
 static int ry(const gtex *t, int y, int h) { return t->backbuf ? SCREEN_H - (SCREEN_H - (int)t->h) / 2 - y - h : y; }
 
+static void sci_cur(void) {  /* el del juego; si abarca todo el destino, ninguno */
+    int all = !cur_rt->backbuf && sc[0] <= 0 && sc[1] <= 0 && sc[0] + sc[2] >= (int)cur_rt->w && sc[1] + sc[3] >= (int)cur_rt->h;
+    if (scissor_on && !all) sci(1, sc[0], ry(cur_rt, sc[1], sc[3]), sc[2], sc[3]); else sci(0, 0, 0, 0, 0);
+}
 void vr_gfx_target(gtex *t) { cur_rt = t; }
 void vr_gfx_texture(int unit, gtex *t) { if (unit < 3) cur_tex[unit] = t; }
 void vr_gfx_viewport(const float *v) { for (int i = 0; i < 4; i++) vp[i] = (int)v[i]; }
@@ -387,12 +440,16 @@ void vr_gfx_topology(uint32_t t) { topo = t; }
 static uint32_t n_noclear;
 static void clear_now(gtex *t) {
     t->pend = 0; if (!target(t)) return;
-    glDisable(GL_SCISSOR_TEST); glColorMask(1, 1, 1, 1);
+    sci(0, 0, 0, 0, 0); glColorMask(1, 1, 1, 1);
     glViewport(0, ry(t, 0, t->h), t->w, t->h);
     glClearColor(t->pc[0], t->pc[1], t->pc[2], t->pc[3]); glClear(GL_COLOR_BUFFER_BIT);
 }
 void vr_gfx_clear(gtex *t, const float *c) {
     if (!ready || !t) return;
+    if (df.n && t == df.rt) df.n = 0;  /* se borra entera: lo aplazado no se llega a ver */
+    if (al.dst && t == al.src) { al_swap(); n_al[1]++; }
+    if (t == al.dst) al.src = al.dst = NULL;
+    al_over(t);
     int zero = !t->backbuf && c[0] == 0 && c[1] == 0 && c[2] == 0 && c[3] == 0;
     if (zero && t->known && t->box[0] >= t->box[2]) { n_noclear++; return; }  /* ya esta vacia (o a punto) */
     t->known = zero; t->box[0] = t->box[1] = 1e9f; t->box[2] = t->box[3] = -1e9f;
@@ -617,8 +674,11 @@ static const prog *gsh_use(const gdraw *d, int *skip) {
 }
 
 static uint32_t n_draw, n_skip;
+#ifdef RELLENO
+__attribute__((used, noinline)) void relleno(void) { __asm__ volatile(".rept 1500\n nop\n .endr"); }
+#endif
 #ifdef GFX_EXP  /* experimento (EXP=1 build.sh): cada periodo del medidor quita algo, para ver que gasta la GPU */
-int vr_exp, vr_list; static const char *const EXP[] = {"normal", "sin shaders del juego", "cambio de color con el basico", "sin dibujos en superficies secundarias", "sin dibujos grandes con mezcla", "sin prueba de alfa", "nada en pantalla"};
+int vr_exp, vr_list; static int xs_clip, xs_noblend; static const char *const EXP[] = {"normal", "sin cuadros pequenos", "cuadros pequenos sin area", "cuadros pequenos sin textura", "cuadros pequenos sin mezcla", "textos sin area", "todo sin area"};
 const char *vr_exp_name(void) { return EXP[vr_exp % 7]; }
 static int exp_skip(gdraw *d, const gtex *t) {
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, area = 0, px[3] = {0}, py[3] = {0};
@@ -635,13 +695,14 @@ static int exp_skip(gdraw *d, const gtex *t) {
     if (vr_list) vr_log("    en %ux%u%s: %u vertices, area %u px, caja %dx%d, textura %ux%u%s, shader %08x, mezcla %u (%u,%u), alfa %d%s", cur_rt ? (unsigned)cur_rt->w : 0, cur_rt ? (unsigned)cur_rt->h : 0,
         cur_rt && cur_rt->backbuf ? " (pantalla)" : "", (unsigned)d->count, (unsigned)area, (int)(x1 - x0), (int)(y1 - y0), t ? (unsigned)t->w : 0, t ? (unsigned)t->h : 0, t && t->fbo ? " (superficie)" : "",
         d->sh ? (unsigned)d->sh->hash : 0, (unsigned)blend[0], (unsigned)blend[1], (unsigned)blend[2], d->atest, "\n");
+    int small = d->count <= 100 && area < 100000; xs_clip = xs_noblend = 0;
     switch (vr_exp % 7) {
-    case 1: return d->sh != NULL;
-    case 2: if (d->sh && d->sh->hash == COLOR_REPLACE) d->sh = NULL; return 0;
-    case 3: return cur_rt && !cur_rt->backbuf && cur_rt->w != 960;
-    case 4: return blend[0] && area > 100000 && cur_rt && !cur_rt->backbuf;
-    case 5: d->atest = 0; return 0;
-    case 6: return 1;
+    case 1: return small;
+    case 2: xs_clip = small; return 0;
+    case 3: return small ? 2 : 0;
+    case 4: xs_noblend = small; return 0;
+    case 5: xs_clip = d->count > 100; return 0;
+    case 6: xs_clip = 1; return 0;
     }
     return 0;
 }
@@ -672,7 +733,7 @@ static void tc_quad(GLuint tex, float x0, float y0, float x1, float y1, float u0
     static const float ID[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     const float v[4][9] = {{x0, y0, 0, a, a, a, a, u0, v0}, {x1, y0, 0, a, a, a, a, u1, v0}, {x0, y1, 0, a, a, a, a, u0, v1}, {x1, y1, 0, a, a, a, a, u1, v1}};
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex); glUseProgram(P_plain.id);
-    glUniformMatrix4fv(P_plain.m, 1, GL_FALSE, ID); glUniform4f(P_plain.wz, 0, 0, 0, 0); glUniform2f(P_plain.fg, 0, 0); glUniform1f(P_plain.fy, fy); glUniform1i(P_plain.s, 0); glUniform4f(P_plain.fc, 0, 0, 0, 0);
+    glUniformMatrix4fv(P_plain.m, 1, GL_FALSE, ID); glUniform1f(P_plain.fy, fy); glUniform1i(P_plain.s, 0);
     glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 36, v[0]); glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 36, v[0] + 3);
     glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 36, v[0] + 7); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
@@ -714,7 +775,7 @@ static int text_cache(const gdraw *d, gtex *t) {
         at->pend = 0; if (!target(at)) { off = 1; target(cur_rt); vr_log("textos guardados: sin sitio\n"); return 0; }
         gtex *rt = cur_rt; int v0[4], s0 = scissor_on, sc0[4]; uint32_t b0[8];
         memcpy(v0, vp, sizeof v0); memcpy(sc0, sc, sizeof sc0); memcpy(b0, blend, sizeof b0);
-        glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND); glColorMask(1, 1, 1, 1); glViewport(px, py, w + 4, h + 4); tc_quad(white, -1, 1, 1, -1, 0, 0, 1, 1, 0, -1);
+        sci(0, 0, 0, 0, 0); glDisable(GL_BLEND); glColorMask(1, 1, 1, 1); glViewport(px, py, w + 4, h + 4); tc_quad(white, -1, 1, 1, -1, 0, 0, 1, 1, 0, -1);
         cur_rt = at; vp[0] += px + 2 - bx; vp[1] += py + 2 - by; scissor_on = 1; sc[0] = px + 2; sc[1] = py + 2; sc[2] = w; sc[3] = h; blend[4] = 2;
         draw_gl(d, t, NULL);
         cur_rt = rt; memcpy(vp, v0, sizeof v0); memcpy(sc, sc0, sizeof sc0); scissor_on = s0; memcpy(blend, b0, sizeof b0);
@@ -722,19 +783,84 @@ static int text_cache(const gdraw *d, gtex *t) {
         made = frame; if (vr_tc_n[1]++ < 30) vr_log("  texto guardado: %u vertices, %dx%d, repinta %d pantallas/100\n", (unsigned)d->count, w, h, (int)(area / 5184));
     }
     e[k].last = frame; vr_tc_n[0]++; at->used = frame;
-    if (scissor_on) { glEnable(GL_SCISSOR_TEST); glScissor(sc[0], ry(cur_rt, sc[1], sc[3]), sc[2], sc[3]); } else glDisable(GL_SCISSOR_TEST);
+    sci_cur();
     glViewport(0, 0, cur_rt->w, cur_rt->h); glEnable(GL_BLEND); glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD); glColorMask(1, 1, 1, 1);
     float W = 2.0f / (float)cur_rt->w, H = 2.0f / (float)cur_rt->h;
     tc_quad(at->id, (float)e[k].bx * W - 1, 1 - (float)e[k].by * H, (float)(e[k].bx + e[k].w) * W - 1, 1 - (float)(e[k].by + e[k].h) * H,
             (float)e[k].x / TC_W, (float)e[k].y / TC_H, (float)(e[k].x + e[k].w) / TC_W, (float)(e[k].y + e[k].h) / TC_H, 1, -1);
     return 1;
 }
+static void al_flush(void) {
+    gtex *a = al.src, *b = al.dst; al.src = al.dst = NULL; b->pend = b->known = 0;
+    if (!target(b)) return;
+    sci(0, 0, 0, 0, 0); glDisable(GL_BLEND); glColorMask(1, 1, 1, 1); glViewport(0, 0, b->w, b->h); tc_quad(a->id, -1, 1, 1, -1, 0, 0, 1, 1, 1, -1);
+}
+static int full_copy(const gdraw *d, const gtex *t) {
+#ifdef GFX_EXP
+    if (t && t->fbo && !t->backbuf && cur_rt && !cur_rt->backbuf && t->w == 960 && cur_rt->w == 960 && d->count == 6) {
+        static int k; if (k++ % 3000 == 0) { const float *v = (const float *)(d->verts + d->o_pos), *u = (const float *)(d->verts + d->o_tex), *m = d->mvp;
+            vr_log("  copia? mezcla %u mascara %u recorte %d (%d,%d %dx%d) sh %d niebla %d alfa %d topo %u fmt %u/%u vp %d,%d %dx%d v0 %f,%f uv %f,%f col %08x m %f %f %f %f %f %f\n", (unsigned)blend[0], (unsigned)blend[7], scissor_on, sc[0], sc[1], sc[2], sc[3], d->sh != NULL, d->fog, d->atest,
+                (unsigned)topo, (unsigned)t->fmt, (unsigned)cur_rt->fmt, vp[0], vp[1], vp[2], vp[3], (double)v[0], (double)v[1], (double)u[0], (double)u[1], d->o_col >= 0 ? (unsigned)*(const uint32_t *)(d->verts + d->o_col) : 0, (double)m[0], (double)m[5], (double)m[12], (double)m[13], (double)m[3], (double)m[15]); }
+    }
+#endif  /* 1: el dibujo es t tal cual sobre toda cur_rt */
+    if (blend[0] || (blend[7] & 15) != 15 || (scissor_on && (sc[0] > 0 || sc[1] > 0 || sc[0] + sc[2] < (int)cur_rt->w || sc[1] + sc[3] < (int)cur_rt->h)) || d->sh || d->fog || d->atest || d->o_tex < 0 || !((topo == 4 && d->count == 6) || (topo == 5 && d->count == 4))) return 0;
+    if (!t || !t->fbo || t->backbuf || t == cur_rt || cur_rt->backbuf || t->w != cur_rt->w || t->h != cur_rt->h || t->fmt != cur_rt->fmt || vp[0] || vp[1] || vp[2] != (int)t->w || vp[3] != (int)t->h) return 0;
+    const float *m = d->mvp; float X[6], Y[6], area = 0; int n = (int)d->count;
+    if (m[3] != 0 || m[7] != 0 || m[15] != 1) return 0;
+    for (int i = 0; i < n; i++) {
+        const uint8_t *v = d->verts + i * d->stride; float p[3], q[2]; uint32_t c = 0xFFFFFFFFu; memcpy(p, v + d->o_pos, 12); memcpy(q, v + d->o_tex, 8);
+        if (d->o_col >= 0) memcpy(&c, v + d->o_col, 4);
+        float x = X[i] = p[0] * m[0] + p[1] * m[4] + p[2] * m[8] + m[12], y = Y[i] = p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + m[13];
+        if (c != 0xFFFFFFFFu || __builtin_fabsf(__builtin_fabsf(x) - 1) > 1e-4f || __builtin_fabsf(__builtin_fabsf(y) - 1) > 1e-4f || __builtin_fabsf(q[0] - (x + 1) * 0.5f) > 1e-4f || __builtin_fabsf(q[1] - (1 - y) * 0.5f) > 1e-4f) return 0;
+    }
+    for (int i = 0; i + 2 < n; i += topo == 4 ? 3 : 1) area += __builtin_fabsf((X[i + 1] - X[i]) * (Y[i + 2] - Y[i]) - (X[i + 2] - X[i]) * (Y[i + 1] - Y[i]));
+    return area > 7.99f;  /* cada triangulo, el doble de su area: 4 + 4 */
+}
+static void draw_now(const gdraw *d);
+static void df_flush(void) {
+    int n = df.n, v0[4], s0[4], so = scissor_on, li = cur_linear, wr = cur_wrap; uint32_t b0[8], tp = topo; gtex *rt = cur_rt, *t0 = cur_tex[0];
+    if (!n) return;
+    memcpy(v0, vp, sizeof v0); memcpy(s0, sc, sizeof s0); memcpy(b0, blend, sizeof b0); df.n = 0; cur_rt = df.rt;
+    for (int i = 0; i < n; i++) {
+        cur_tex[0] = df.q[i].t; memcpy(vp, df.q[i].vp, sizeof vp); memcpy(sc, df.q[i].sc, sizeof sc); memcpy(blend, df.q[i].bl, sizeof blend);
+        scissor_on = df.q[i].so; cur_linear = df.q[i].lin; cur_wrap = df.q[i].wrap; topo = df.q[i].topo; draw_now(&df.q[i].d);
+    }
+    memcpy(vp, v0, sizeof v0); memcpy(sc, s0, sizeof s0); memcpy(blend, b0, sizeof b0); scissor_on = so; cur_linear = li; cur_wrap = wr; topo = tp; cur_rt = rt; cur_tex[0] = t0;
+}
+static int df_add(const gdraw *d) {
+    uint32_t sz = (d->count * d->stride + 15) & ~15u; gtex *t = d->textured ? cur_tex[0] : NULL;
+    if (df.n >= DF_N || d->sh || (d->textured && (!t || !t->page)) || (df.n ? df.used : 0) + sz > DF_MEM) return 0;
+    if (!df.mem && !(df.mem = malloc(DF_MEM))) return 0;
+    if (!df.n) { df.used = 0; df.rt = cur_rt; }
+    int i = df.n++; uint8_t *v = df.mem + df.used; df.used += sz; n_df++;
+    memcpy(v, d->verts, d->count * d->stride); memcpy(df.q[i].m, d->mvp, 64); if (d->wv) memcpy(df.q[i].m + 16, d->wv, 64);
+    df.q[i].d = *d; df.q[i].d.verts = v; df.q[i].d.mvp = df.q[i].m; df.q[i].d.wv = d->wv ? df.q[i].m + 16 : NULL; df.q[i].d.ucb = NULL; df.q[i].d.ucb_size = 0;
+    df.q[i].t = t; memcpy(df.q[i].vp, vp, sizeof vp); memcpy(df.q[i].sc, sc, sizeof sc); memcpy(df.q[i].bl, blend, sizeof blend);
+    df.q[i].so = scissor_on; df.q[i].lin = cur_linear; df.q[i].wrap = cur_wrap; df.q[i].topo = topo; return 1;
+}
 void vr_gfx_draw(const gdraw *d) {
     if (!ready) return;
     if (!d->count || !d->verts || topo < 1 || topo > 5 || !d->mvp) { n_skip++; return; }
+    if (df.n) {
+        if (cur_rt == df.rt) { if (df_add(d)) return; df_flush(); }
+        else if ((d->textured && cur_tex[0] == df.rt) || (d->sh && (cur_tex[1] == df.rt || cur_tex[2] == df.rt))) df_flush();
+    } else if (cur_rt && !cur_rt->backbuf && cur_rt->pend && df_add(d)) return;
+    draw_now(d);
+}
+static void draw_now(const gdraw *d) {
     gdraw vis = *d; d = &vis;
     if (drop_invisible(&vis)) return;
     gtex *t = d->textured ? cur_tex[0] : NULL;
+    if (al_old) { for (int i = 0; i < (d->sh ? 3 : 1); i++) if (cur_tex[i] && (i || t)) al_read(cur_tex[i]); if (cur_rt == al_old) { if (full_copy(d, t)) al_over(cur_rt); else al_read(cur_rt); } }
+    if (al.dst) {
+        if (t == al.dst && cur_rt != al.src) t = al.src;
+        if (cur_rt == al.src) {
+            if (t == al.dst || (d->sh && (cur_tex[1] == al.dst || cur_tex[2] == al.dst))) { al_ok = -600; al_flush(); }
+            else if (al_old) al_flush();  /* de una en una */
+            else { al_old = al.dst; al_bad = al_ok >= 30; if (al_bad) { al.src = al.dst = NULL; al_old->known = 0; n_al[1]++; } else al_flush(); }
+        }
+        else if ((d->sh && (cur_tex[1] == al.dst || cur_tex[2] == al.dst)) || (cur_rt == al.dst && !full_copy(d, t))) { al_flush(); t = d->textured ? cur_tex[0] : NULL; }
+    }
     if (d->sh) for (int i = 1; i < 3; i++) if (cur_tex[i]) { cur_tex[i]->used = frame; if (!cur_tex[i]->id && cur_tex[i]->page) page_load(cur_tex[i]); }
     if (t && !t->id && t->page) page_load(t);
     if (t && t->pend && !t->id) clear_now(t);
@@ -749,12 +875,14 @@ void vr_gfx_draw(const gdraw *d) {
     for (int i = 0; i < 3; i++) if (cur_tex[i] && cur_tex[i] != cur_rt && (i ? d->sh != NULL : t != NULL)) {
         if (cur_tex[i]->pend) clear_now(cur_tex[i]);
     }
+    if (cur_rt && full_copy(d, t)) { if (al.dst && al.dst != cur_rt) al_flush(); al.src = t; al.dst = cur_rt; cur_rt->pend = cur_rt->known = 0; t->used = frame; n_al[0]++; n_draw++; return; }
     if (cur_rt && cur_rt->pend) clear_now(cur_rt);
     if (!target(cur_rt)) { n_skip++; return; }
     box_add(cur_rt, d);
 #ifdef GFX_EXP
     gdraw dx = *d; d = &dx;
-    if ((vr_list || vr_exp % 7) && exp_skip(&dx, t)) { n_skip++; return; }
+    xs_clip = xs_noblend = 0;
+    { int k = vr_list || vr_exp % 7 ? exp_skip(&dx, t) : 0; if (k == 1) { n_skip++; return; } if (k == 2) { t = NULL; np = NULL; } }
 #endif
     if (!np && text_cache(d, t)) { n_draw++; return; }
     draw_gl(d, t, np);
@@ -762,11 +890,15 @@ void vr_gfx_draw(const gdraw *d) {
 static void draw_gl(const gdraw *d, gtex *t, uint8_t *np) {
     static const GLenum T[6] = {0, GL_POINTS, GL_LINES, GL_LINE_STRIP, GL_TRIANGLES, GL_TRIANGLE_STRIP};
     glViewport(vp[0], ry(cur_rt, vp[1], vp[3]), vp[2], vp[3]);
-    if (scissor_on) { glEnable(GL_SCISSOR_TEST); glScissor(sc[0], ry(cur_rt, sc[1], sc[3]), sc[2], sc[3]); } else glDisable(GL_SCISSOR_TEST);
+    sci_cur();
     if (blend[0]) {
         glEnable(GL_BLEND); glBlendFuncSeparate(factor(blend[1]), factor(blend[2]), factor(blend[4]), factor(blend[5]));
         glBlendEquationSeparate(eq(blend[3]), eq(blend[6]));
     } else glDisable(GL_BLEND);
+#ifdef GFX_EXP
+    if (xs_clip) sci(1, 0, 0, 8, 8);
+    if (xs_noblend) glDisable(GL_BLEND);
+#endif
     glColorMask(blend[7] & 1, (blend[7] >> 1) & 1, (blend[7] >> 2) & 1, (blend[7] >> 3) & 1);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, t ? t->id : white);
     if (t) {
@@ -778,14 +910,14 @@ static void draw_gl(const gdraw *d, gtex *t, uint8_t *np) {
     }
     int skip = 0; const prog *g = d->sh ? gsh_use(d, &skip) : NULL;
     if (skip) { n_skip++; return; }
-    const prog *q = g ? g : d->atest ? &P_test : &P_plain;
+    const prog *q = g ? g : d->fog ? (d->atest ? &P_ftest : &P_fog) : d->atest ? &P_test : &P_plain;
     if (!g) glUseProgram(q->id);
     glUniformMatrix4fv(q->m, 1, GL_FALSE, d->mvp);
-    if (!g) glUniform4f(q->wz, d->wv ? d->wv[2] : 0, d->wv ? d->wv[6] : 0, d->wv ? d->wv[10] : 0, d->wv ? d->wv[14] : 0);
-    if (!g) glUniform2f(q->fg, d->fog_start, d->fog_rcp);
+    if (!g && d->fog) glUniform4f(q->wz, d->wv ? d->wv[2] : 0, d->wv ? d->wv[6] : 0, d->wv ? d->wv[10] : 0, d->wv ? d->wv[14] : 0);
+    if (!g && d->fog) glUniform2f(q->fg, d->fog_start, d->fog_rcp);
     glUniform1f(q->fy, cur_rt->backbuf ? 1.0f : -1.0f);
     if (!g) glUniform1i(q->s, 0);
-    if (!g) glUniform4f(q->fc, d->fog_col[0], d->fog_col[1], d->fog_col[2], d->fog ? 1.0f : 0.0f);
+    if (!g && d->fog) glUniform4f(q->fc, d->fog_col[0], d->fog_col[1], d->fog_col[2], d->fog ? 1.0f : 0.0f);
     if (!g && d->atest) glUniform1f(q->ar, d->aref);
     int use_c = !g || g->use_c, use_t = !g || g->use_t;
     glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, d->stride, d->verts + d->o_pos);
@@ -807,9 +939,9 @@ static void ui_quad(GLuint t, float x, float y, float w, float h, float l) {
     static const float ID[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     float v[4][9], x0 = -1 + 2 * x / 960.f, x1 = x0 + 2 * w / 960.f, y0 = 1 - 2 * y / SCREEN_H, y1 = y0 - 2 * h / SCREEN_H;
     for (int k = 0; k < 4; k++) { float q[9] = {k & 1 ? x1 : x0, k & 2 ? y1 : y0, 0, l, l, l, 1, (float)(k & 1), (float)(k >> 1)}; memcpy(v[k], q, sizeof q); }
-    glViewport(0, 0, 960, SCREEN_H); glDisable(GL_SCISSOR_TEST); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glBlendEquation(GL_FUNC_ADD); glColorMask(1, 1, 1, 1);
+    glViewport(0, 0, 960, SCREEN_H); sci(0, 0, 0, 0, 0); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glBlendEquation(GL_FUNC_ADD); glColorMask(1, 1, 1, 1);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, t); glUseProgram(P_plain.id);
-    glUniformMatrix4fv(P_plain.m, 1, GL_FALSE, ID); glUniform4f(P_plain.wz, 0, 0, 0, 0); glUniform2f(P_plain.fg, 0, 0); glUniform1f(P_plain.fy, 1); glUniform1i(P_plain.s, 0); glUniform4f(P_plain.fc, 0, 0, 0, 0);
+    glUniformMatrix4fv(P_plain.m, 1, GL_FALSE, ID); glUniform1f(P_plain.fy, 1); glUniform1i(P_plain.s, 0);
     glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 36, v[0]); glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 36, v[0] + 3);
     glEnableVertexAttribArray(2); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 36, v[0] + 7); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
@@ -866,8 +998,8 @@ void vr_gfx_present(void) {
     if (frame % 8 == 0 && vglMemFree(VGL_MEM_VRAM) < VRAM_SPARE) spare_free();
     if (frame <= 3 || frame % 60 == 0) {
         uint64_t t = sceKernelGetProcessTimeWide();
-        vr_log("fotograma %u a los %u ms (%u ms desde el aviso anterior): %u dibujos, %u saltados, %u borrados de menos, error GL %x\n", (unsigned)frame,
-               (unsigned)(t / 1000), (unsigned)((t - t_last) / 1000), (unsigned)n_draw, (unsigned)n_skip, (unsigned)n_noclear, (unsigned)glGetError());
-        t_last = t; n_draw = n_skip = n_noclear = 0;
+        vr_log("fotograma %u a los %u ms (%u ms desde el aviso anterior): %u dibujos, %u saltados, %u borrados de menos, error GL %x; copias enteras %u, ahorradas %u, aplazados %u\n", (unsigned)frame,
+               (unsigned)(t / 1000), (unsigned)((t - t_last) / 1000), (unsigned)n_draw, (unsigned)n_skip, (unsigned)n_noclear, (unsigned)glGetError(), (unsigned)n_al[0], (unsigned)n_al[1], (unsigned)n_df);
+        t_last = t; n_draw = n_skip = n_noclear = n_al[0] = n_al[1] = n_df = 0;
     }
 }

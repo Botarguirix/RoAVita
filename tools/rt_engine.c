@@ -10,11 +10,26 @@ void h2_log(const char *fmt, ...);
 #include "rt_native.h"
 #define ORIG(a) extern uint64_t orig_##a(uint32_t, uint32_t, uint32_t)
 #define FN(a) ORIG(a); uint64_t f_##a(uint32_t esp, uint32_t ecx, uint32_t edx)
+/* -DMARCAS (solo para medir): que parte del motor (g_mark) y que ayudante (g_hot) esta en marcha; lo lee el medidor de la Vita */
+#ifdef MARCAS
+volatile uint32_t g_mark, g_hot;
+static inline void mk_end(uint32_t *o) { g_mark = *o; }
+static inline void hot_end(uint32_t *o) { g_hot = *o; }
+#define MARK(a) __attribute__((cleanup(mk_end))) uint32_t mk_o = g_mark; g_mark = a
+#define HOT(a) __attribute__((cleanup(hot_end))) uint32_t hot_o = g_hot; g_hot = a
+#define PASAH(a) FN(a) { HOT(0x##a##u); return orig_##a(esp, ecx, edx); }  /* llamadas a pelo desde los guiones */
+#define PASA(a) FN(a) { MARK(0x##a##u); return orig_##a(esp, ecx, edx); }
+PASA(565e090) PASA(56aac70) PASA(56bcc40) PASA(56c3910) PASA(562dcc0) PASA(5602e80) PASA(55fd4f0) PASA(55fc990) PASA(5672910) PASA(5627320) PASA(565c9a0) PASA(55b5560) PASA(55fcbd0) PASA(56805a0) PASA(56279f0) PASA(55c31d0) PASA(56273b0) PASA(56299a0) PASA(5629ad0)
+PASAH(5586e60) PASAH(5643e60) PASAH(5586db0) PASAH(554bc00) PASAH(5594260) PASAH(55583e0) PASAH(5586f40) PASAH(5586d40) PASAH(5597e40) PASAH(5568c80) PASAH(554bc80) PASAH(563e4c0) PASAH(5667bb0) PASAH(5799d5a) PASAH(46fa10) PASAH(5559350) PASAH(4a4c50) PASAH(5626c50) PASAH(5596590) PASAH(55b1720) PASAH(4086e0) PASAH(557be60) PASAH(5668cc0) PASAH(5668d00)
+#else
+#define MARK(a) ((void)0)
+#define HOT(a) ((void)0)
+#endif
 
 static inline int rv_heavy(uint32_t rv) { return !((LD32(rv + 0xC) - 1) & 0xFFFFFCu); }  /* cadena, array, puntero u objeto */
 
 /* CallLegacyFunction(self, other, RValue &res, argc, id, RValue **args): puente del GML a las integradas */
-FN(5549fd0) {
+FN(5549fd0) { HOT(0x5549fd0u);
     uint32_t res = LD32(esp + 12), argc = LD32(esp + 16), ent = LD32(D(0x6063b90u)) + LD32(esp + 20) * 0x4Cu, av = LD32(esp + 24);
     uint32_t a = (esp - 64u - 16u * argc) & ~15u, sp = a - 32u;
     for (uint32_t i = 0; i < argc; i++) memcpy(P(a + 16u * i), P(LD32(av + 4u * i)), 16);
@@ -41,7 +56,7 @@ static inline uint32_t hfind(uint32_t m, uint32_t key) {
 FN(5543e70) { uint32_t r = hfind(ecx, LD32(LD32(esp + 4))); g_esp = esp + 8; return r | ((uint64_t)edx << 32); }
 /* tabla de eventos de los objetos (clave de 64 bits, entradas de 24 bytes {valor, ?, clave, hash}): posicion o -1. La original
    multiplicaba 64 x 64 bits con una funcion aparte; se busca en cada evento lanzado, tambien en los que el objeto no tiene. */
-FN(562c4b0) {
+FN(562c4b0) { HOT(0x562c4b0u);
     uint32_t kp = LD32(esp + 4), lo = LD32(kp), hi = LD32(kp + 4), mask = LD32(ecx + 8), arr = LD32(ecx + 16), n = LD32(ecx), r = 0xFFFFFFFFu;
     uint32_t h = ((uint32_t)((((uint64_t)hi << 32 | lo) * 0x9e3779b97f4a7c55ull) >> 32) + 1u) & 0x7FFFFFFFu, i = h & mask;
     for (int32_t d = 0;; d++) {
@@ -66,6 +81,7 @@ FN(5553410) {
 /* lo que el traductor pone en lugar de `push id; call [vtabla+4]` (x86rt.h). Las de global se recuerdan: sus RValue no se
    mueven. Son miles por fotograma. */
 uint32_t yyref(uint32_t t, uint32_t self, uint32_t id, uint32_t esp) {
+    HOT(1);
     static uint32_t gself, gv[16384];
     if (self == gself && id < 16384 && gv[id]) return gv[id];
     if (t == D(0x5553410u)) {
@@ -100,7 +116,7 @@ FN(55590a0) {
     else return orig_55590a0(esp, ecx, edx);
     g_esp = esp + 4; return (uint64_t)r;
 }
-FN(5558f80) {
+FN(5558f80) { HOT(0x5558f80u);
     uint32_t rv = LD32(esp + 4) + 16u * LD32(esp + 8), k = RV_KIND(rv);
     if (k == K_REAL || k == K_BOOL) FPUSH((double)(float)LDD(rv));
     else if (k == K_INT32) FPUSH((double)(float)(int32_t)LD32(rv));
@@ -122,6 +138,59 @@ static uint32_t call(uint64_t (*f)(uint32_t, uint32_t, uint32_t), uint32_t sp, u
 extern uint64_t f_559c640(uint32_t, uint32_t, uint32_t), f_559c800(uint32_t, uint32_t, uint32_t), f_556a3d0(uint32_t, uint32_t, uint32_t),
     f_554a320(uint32_t, uint32_t, uint32_t), f_554a660(uint32_t, uint32_t, uint32_t), f_554a250(uint32_t, uint32_t, uint32_t);
 static uint32_t yalloc(uint32_t esp, uint32_t n) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, n); ST32(sp + 4, D(0x5a33a94u)); ST32(sp + 8, 0x244); ST32(sp + 12, 1); return call(f_559c640, sp, 0); }
+/* YYStrDup: reservar largo + 1 y copiar (con texto nulo devuelve 0) */
+FN(554a7d0) { HOT(0x554a7d0u);
+    uint32_t t = LD32(esp + 4), p = 0;
+    if (t) {
+        uint32_t n = (uint32_t)strlen((const char *)P(t)) + 1, sp = (esp - 64u) & ~15u;
+        ST32(sp, n); ST32(sp + 4, D(0x5a3123cu)); ST32(sp + 8, 0x2eb0u); ST32(sp + 12, 0);
+        p = call(f_559c640, sp, 0); memcpy(P(p), P(t), n);
+    }
+    g_esp = esp + 4; return p | ((uint64_t)edx << 32);
+}
+/* ---- trozo de textura en pantalla (draw_*_part_ext) sin giro ----
+   (textura, izquierda, arriba, ancho, alto, x, y, escala x, escala y, angulo, color, alfa). La original calcula seno y coseno aunque
+   el angulo sea 0; con angulo distinto de 0 se usa ella. Mismas cuentas en float y en el mismo orden. */
+extern uint64_t f_5597c20(uint32_t, uint32_t, uint32_t), rtn_5672630(uint32_t, uint32_t, uint32_t);
+static inline float s16f(uint32_t p) { return (float)(int32_t)(int16_t)LD16(p); }
+static uint32_t part_quad(uint32_t esp) {
+    uint32_t t = LD32(esp + 4); if (!t) return 0;
+    int32_t pg = (int16_t)LD16(t + 0x14); if (pg < 0 || pg >= (int32_t)LD32(D(0x605b8fcu))) return 0;
+    uint32_t tex = LD32(LD32(D(0x605b8f8u)) + 4u * (uint32_t)pg); if (!LD8(tex + 16)) return 0;
+    uint32_t sp = (esp - 96u) & ~15u, c, v, z = LD32(D(0x6072724u));
+    ST32(sp, LD32(esp + 0x2c)); ST32(sp + 4, LD32(esp + 0x30)); c = call(f_5597c20, sp, 0);
+    uint32_t c0 = LD32(c), c1 = LD32(c + 4), c2 = LD32(c + 8), c3 = LD32(c + 12);
+    float l = LDF(esp + 8), a = LDF(esp + 12), w = LDF(esp + 16), h = LDF(esp + 20), x = LDF(esp + 24), y = LDF(esp + 28), xs = LDF(esp + 32), ys = LDF(esp + 36), m;
+    if ((m = s16f(t + 8)) > l) { m -= l; l = 0; x = (float)(int32_t)CVTT((double)(m * xs)) + x; w -= m; } else l -= m;
+    if ((m = s16f(t + 10)) > a) { m -= a; a = 0; y = (float)(int32_t)CVTT((double)(m * ys)) + y; h -= m; } else a -= m;
+    float cw = s16f(t + 12), ch = s16f(t + 14);
+    if (l + w > cw) w = cw - l;
+    if (a + h > ch) h = ch - a;
+    if (w <= 0 || h <= 0) return 1;
+    ST32(sp, 4); ST32(sp + 4, LD32(tex)); ST32(sp + 8, 0x18); ST32(sp + 12, 6); v = (uint32_t)rtn_5672630(sp, 0, 0);  /* sin direccion de retorno */
+    float x2 = w * xs + x, y2 = h * ys + y, su = s16f(t + 4) / cw, sv = s16f(t + 6) / ch, kx = LDF(tex + 8), ky = LDF(tex + 12);
+    float u = s16f(t) + su * l, q = s16f(t + 2) + sv * a, u2 = (u + su * w) * kx, q2 = (q + sv * h) * ky; u *= kx; q *= ky; x += 0.0f; y += 0.0f;
+#define VX(o, U, V, C, X, Y) (STF(v + (o), U), STF(v + (o) + 4, V), ST32(v + (o) + 8, C), STF(v + (o) + 12, X), STF(v + (o) + 16, Y), ST32(v + (o) + 20, z))
+    VX(0, u, q, c0, x, y); VX(0x18, u2, q, c1, x2, y); VX(0x30, u, q2, c2, x, y2);
+    VX(0x48, u2, q, c2, x2, y); VX(0x60, u2, q2, c3, x2, y2); VX(0x78, u, q2, c0, x, y2);  /* colores como la original */
+#undef VX
+    return 1;
+}
+#ifdef CMP_QUAD
+uint32_t g_quad_n[2];
+#endif
+FN(55ad9d0) { HOT(0x55ad9d0u);
+    if (LD32(esp + 0x28) & 0x7FFFFFFFu) return orig_55ad9d0(esp, ecx, edx);
+#ifdef CMP_QUAD
+    uint32_t s0 = LD32(D(0x6066824u)); uint8_t ar[52]; memcpy(ar, P(esp), 52); uint32_t r0 = (uint32_t)orig_55ad9d0(esp, ecx, edx) & 0xFF, n1 = LD32(D(0x6281b8cu)), s1 = LD32(D(0x6066824u)); uint8_t b[144]; uint32_t d = s1 != s0;
+    if (d) { memcpy(b, P(LD32(D(0x6281ba8u)) + (n1 - 6) * 0x18u), 144); ST32(D(0x6281b8cu), n1 - 6); } memcpy(P(esp), ar, 52);  /* la original pisa sus argumentos */
+    uint32_t r1 = part_quad(esp); g_quad_n[0]++;
+    if (r0 != r1 || LD32(D(0x6281b8cu)) != n1 || (LD32(D(0x6066824u)) != s1) != d || (d && memcmp(b, P(LD32(D(0x6281ba8u)) + (n1 - 6) * 0x18u), 144))) g_quad_n[1]++;
+    g_esp = esp + 4; return r1;
+#else
+    uint32_t r = part_quad(esp); g_esp = esp + 4; return r;
+#endif
+}
 static void yfree(uint32_t esp, uint32_t p) { if (p) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, p); call(f_559c800, sp, 0); } }
 /* array {usos, filas, duena, ?, numero de filas}, fila {n, datos}: uno de una fila con esos n valores sin memoria propia */
 /* reserva de arrays de una fila de 4 ya soltados por rt_array_release: evita 3 pedidas y 3 liberaciones por array */
@@ -237,7 +306,7 @@ static inline void sync_add(uint32_t sp, uint32_t l, uint32_t ar, uint32_t in) {
     ST64(ar, (uint64_t)a | (uint64_t)b << 32); ST32(ar + 8, 0); ST32(ar + 12, K_INT64);
     if ((int32_t)n < (int32_t)LD32(l + 8) && !rv_heavy(e)) { memcpy(P(e), P(ar), 16); ST32(l + 4, n + 1); } else { ST32(sp, ar); call(f_556a3d0, sp, l); }
 }
-FN(34c7280) {
+FN(34c7280) { HOT(0x34c7280u);
     uint32_t self = LD32(esp + 4), other = LD32(esp + 8), res = LD32(esp + 12), g = LD32(D(0x604a8d8u)), av = LD32(esp + 20); int32_t obj, h;
     if ((int32_t)LD32(esp + 16) < 1 || rv_heavy(res) || !num_int(LD32(av), &obj) || obj >= 100000) { adv_k = 9; return orig_34c7280(esp, ecx, edx); }  /* 9: sin contar esta vuelta no se filtra ninguna mas */
     uint32_t q = yyvar(esp, g, 0x185c), q2 = yyvar(esp, g, 0x185d);
@@ -393,7 +462,7 @@ FN(558b120) {
    lectoras solo copian un float de la instancia o un entero global a double. Se hacen aqui si la tabla del motor apunta a
    esas lectoras; si no, la original. */
 uint32_t g_vg_n[2];
-FN(554b070) {
+FN(554b070) { HOT(0x554b070u);
     uint32_t self = LD32(esp + 4), id = LD32(esp + 8), out = LD32(esp + 16);
     if (id == 0 || id == 1 || id == 112) {
         uint32_t g = LD32(D(0x604fac4u) + 16u * id);
@@ -496,7 +565,7 @@ static inline uint32_t obj_find(uint32_t id) {
     return e ? LD32(e + 12) : 0;
 }
 /* CInstance::Compute_BoundingBox(avisar al arbol): thiscall, ret 4 */
-FN(5550f50) {
+FN(5550f50) { HOT(0x5550f50u);
     uint32_t in = ecx, s = spr_of(in);
     if (!s || LDF(in + 0x94) != 0) return orig_5550f50(esp, ecx, edx);
     uint8_t old[16]; memcpy(old, P(in + 0xD4), 16);
@@ -523,7 +592,7 @@ FN(5644980) {
 }
 static void list_add(uint32_t sp, uint32_t l, uint32_t in) { uint32_t v = sp + 16; ST32(v, in); ST32(v + 4, 0); ST32(v + 8, 0); ST32(v + 12, 3); ST32(sp, v); call(f_556a3d0, sp, l); }
 /* primera instancia de obj que choca con self puesto en (x, y); con lista, todas a la lista y 0 */
-FN(56435c0) {
+FN(56435c0) { HOT(0x56435c0u);
     uint32_t self = LD32(esp + 4), l = LD32(esp + 20), sp = (esp - 96u) & ~15u, r = 0; int32_t id = (int32_t)LD32(esp + 16);
     if (id < 0 || id >= 100000) return orig_56435c0(esp, ecx, edx);
     uint32_t o = obj_find((uint32_t)id), n = o ? LD32(o + 0x44) : 0, in;
@@ -654,7 +723,7 @@ static uint32_t wtab[4096], wtop, wzero[2];  /* wzero: la tabla de los with de u
 #define WA(x) ((uint32_t)(uintptr_t)(x))
 static int with_own(uint32_t t) { if (t - WA(wtab) < sizeof wtab) { wtop = (t - WA(wtab)) / 4; return 1; } return t == WA(wzero); }
 static uint32_t with1(uint32_t esp, uint32_t it, uint32_t po) { ST32(it + 8, WA(wzero)); ST32(it + 12, WA(wzero + 1)); ST32(po, LD32(it)); g_esp = esp + 4; return 1; }
-FN(554a320) {
+FN(554a320) { HOT(0x554a320u);
     int32_t id = (int32_t)LD32(esp + 16); uint32_t it = LD32(esp + 4), ps = LD32(esp + 8), po = LD32(esp + 12), o, n = 0, in, k, last = 0;
     if (id < 0 && id != -1 && id != -2) return orig_554a320(esp, ecx, edx);
     if (id >= 0 && id < 100000 && ((int32_t)LD32(D(0x6071a58u)) > 0 || (int32_t)LD32(D(0x6071a30u)) > 0)) return orig_554a320(esp, ecx, edx);
@@ -683,7 +752,7 @@ FN(554a660) {  /* siguiente */
     q = LD32(it + 12) - 4; ST32(it + 12, q); q = LD32(q); if (!q) return 0;
     ST32(LD32(esp + 8), q); return 1;
 }
-FN(554a250) {  /* fin */
+FN(554a250) { HOT(0x554a250u);  /* fin */
     uint32_t it = LD32(esp + 4), t = LD32(it + 8);
     if (t) { if (!with_own(t)) yfree(esp, t); ST32(it + 8, 0); }
     ST32(LD32(esp + 8), LD32(it)); ST32(LD32(esp + 12), LD32(it + 4)); (void)ecx; (void)edx;
@@ -691,7 +760,7 @@ FN(554a250) {  /* fin */
 }
 FN(5558eb0) { if (with_own(LD32(esp + 4))) { g_esp = esp + 4; return 0; } return orig_5558eb0(esp, ecx, edx); }
 #ifndef __vita__
-FN(559c800) { if (with_own(LD32(esp + 4))) { g_esp = esp + 4; return 0; } return orig_559c800(esp, ecx, edx); }
+FN(559c800) { HOT(0x559c800u); if (with_own(LD32(esp + 4))) { g_esp = esp + 4; return 0; } return orig_559c800(esp, ecx, edx); }
 #endif
 
 /* ---- reparto de eventos y repasos por instancia de cada paso (paso, alarmas, movimiento, imagen). En la seleccion de personaje
@@ -745,22 +814,133 @@ static inline void ev_self(uint32_t sp, uint32_t in, uint32_t type, uint32_t num
 /* marca de creacion: las instancias nacidas durante el repaso esperan al siguiente */
 static inline int64_t born_mark(void) { uint32_t p = D(0x6051a20u); uint64_t v = LD64(p); ST64(p, v + 1); return (int64_t)v; }
 #define BORN(in) ((int64_t)LD64((in) + 0x60))
-FN(56c5240) {  /* evento de paso num (0 normal, 1 principio, 2 final) */
+/* ---- botones de la seleccion de personaje por turnos ----
+   Unas 140 instancias de boton repiten cada fotograma en su Step la misma comprobacion (sala, submenus, cada cursor) sin que nadie las
+   toque. Se ejecutan siempre las que tienen un cursor encima o cerca; todas, 12 fotogramas tras cualquier pulsacion o si alguna sin cursor
+   ha cambiado (paneles que se mueven); las demas, 1 de cada 8 fotogramas. rt_turnos = 0 lo quita. */
+int rt_turnos = 1; volatile uint32_t rt_input_edge; uint32_t g_turn_n[4];  /* hechos, ahorrados, cambios vistos, fotogramas con todos */
+static const uint32_t BUT_FN[] = {0x42ab820u, 0x42b2e50u, 0x42b8f30u, 0x42bc320u, 0x42be4e0u, 0x42c12c0u, 0x42c5690u, 0x42cede0u, 0x42cfbb0u, 0x42d16b0u, 0x42f0980u, 0x42f5b40u, 0x42fe320u, 0x4303a70u, 0x430ad60u, 0x4335c80u, 0x43458d0u, 0x434c040u, 0x4357500u, 0x435ad50u, 0x435e0b0u, 0x4360af0u, 0x4364f00u, 0x436bd30u, 0x4370b50u, 0x4374e60u, 0x4377460u, 0x437ae70u, 0x437ee80u, 0x4382c30u, 0x438c920u, 0x43958a0u, 0x439dca0u, 0x43a11b0u, 0x43a5ec0u, 0x43aac30u, 0x43b3e30u, 0x43b9ea0u, 0x43bdec0u, 0x43c5b10u, 0x43c8ad0u, 0x43ccff0u, 0x43cfe40u, 0x43d4d90u, 0x43d7c40u, 0x43ddd30u, 0x44bc240u, 0x44c5430u, 0x44c98e0u, 0x44ce660u, 0x48a5a70u, 0x48a7490u};
+#define TN 2048
+static struct { uint32_t in, id; int16_t b[4]; uint8_t own, sin, run, ph; uint32_t h, p, pad; } tb[TN] __attribute__((aligned(32)));  /* sin: veces seguidas que cambia (animacion: no despierta a los demas) */
+static uint32_t turn_f, turn_all; static float cur_b[8][4]; static int16_t cur_i[8][4]; static int cur_n;
+static int but_kind(uint32_t o) {  /* 1 boton, 2 cursor, 0 otra cosa: por el codigo de su Step */
+    static struct { uint32_t o; int k; } c[1024]; uint32_t i = (o >> 4) & 1023u; if (c[i].o == o) return c[i].k;  /* los objetos no cambian de eventos */
+    uint32_t ev = ev_find(o, 3, 0), code = ev ? LD32(ev) : 0, fn = code ? LD32(code + 100) : 0, a = fn ? LD32(fn + 4) : 0; int k = a == D(0x424be60u) ? 2 : 0;
+    for (unsigned j = 0; j < sizeof BUT_FN / 4 && !k; j++) if (a == D(0u) + BUT_FN[j]) k = 1;
+    c[i].o = o; c[i].k = k; return k;
+}
+static inline uint32_t but_place(uint32_t in) { return LD32(in + 0xA0) * 31u ^ LD32(in + 0xA4) * 0x9E3779B1u ^ LD32(in + 0x80) * 0x85EBCA77u; }
+static uint32_t but_hash(uint32_t in) {  /* todas sus variables: caro (unas 100 lecturas saltando por la memoria) */
+    uint32_t h = 1, m = LD32(in + 0x2C); if (!m) return h;
+    uint32_t n = LD32(m + 8) + 1, arr = LD32(m + 16);
+    for (uint32_t i = 0; i < n; i++) if (LD32(arr + i * 12u + 8)) { uint32_t v = LD32(arr + i * 12u); if (v) h = (h ^ LD32(v) ^ LD32(v + 4) * 0x9E3779B1u ^ LD32(v + 12)) * 0x01000193u + i; }
+    return h;
+}
+static inline int16_t sat16(int32_t v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
+static void turn_begin(uint32_t sp, int32_t n) {
+    turn_f++; cur_n = 0; if (rt_input_edge) { rt_input_edge = 0; turn_all = 12; } else if (turn_all) turn_all--;
+    if (turn_all) g_turn_n[3]++;
+    static uint32_t co;  /* objeto cursor */
+    if (!co) for (int32_t k = 0; k < n; k++) { uint32_t o = obj_find(LD32(LD32(D(0x6293764u)) + 4u * (uint32_t)k)); if (o && but_kind(o) == 2) co = o; }
+    if (co) {
+        uint32_t o = co, l, in;
+        for (l = LD32(o + 0x38); l && (in = LD32(l + 8)); l = LD32(l)) if (!(LD8(in + 0x74) & 3) && cur_n < 8) {
+            bbox_ready(sp, in, 1); float *b = cur_b[cur_n++];
+            b[0] = (float)((int32_t)LD32(in + 0xD4) - 32); b[1] = (float)((int32_t)LD32(in + 0xD8) - 32); b[2] = (float)((int32_t)LD32(in + 0xDC) + 32); b[3] = (float)((int32_t)LD32(in + 0xE0) + 32);
+            for (int j = 0; j < 4; j++) cur_i[cur_n - 1][j] = sat16((int32_t)b[j]);
+        }
+    }
+}
+/* sin leer la instancia (cientos de fallos de cache por imagen): vale el sitio que tenia la ultima vez, hace 8 imagenes como mucho */
+static inline int turn_skip(uint32_t in) {
+    uint32_t i = (in >> 5) % TN; if (turn_all || tb[i].in != in || tb[i].own || !((turn_f + tb[i].ph) & 7u)) return 0;
+    const int16_t *b = tb[i].b; for (int k = 0; k < cur_n; k++) if (b[0] <= cur_i[k][2] && b[2] >= cur_i[k][0] && b[1] <= cur_i[k][3] && b[3] >= cur_i[k][1]) return 0;
+    g_turn_n[1]++; return 1;
+}
+static void turn_step(uint32_t sp, uint32_t in) {
+    uint32_t i = (in >> 5) % TN, id = LD32(in + 0x78); int near = 0, nw = tb[i].in != in || tb[i].id != id;
+    bbox_ready(sp, in, 1);
+    float a = (float)(int32_t)LD32(in + 0xD4), b = (float)(int32_t)LD32(in + 0xD8), c = (float)(int32_t)LD32(in + 0xDC), d = (float)(int32_t)LD32(in + 0xE0);
+    tb[i].b[0] = sat16((int32_t)a); tb[i].b[1] = sat16((int32_t)b); tb[i].b[2] = sat16((int32_t)c); tb[i].b[3] = sat16((int32_t)d); tb[i].ph = id & 7u;
+    for (int k = 0; k < cur_n; k++) if (a <= cur_b[k][2] && c >= cur_b[k][0] && b <= cur_b[k][3] && d >= cur_b[k][1]) near = 1;
+    if (!nw && !near && !turn_all && !tb[i].own && ((turn_f + (id & 7u)) & 7u)) { g_turn_n[1]++; return; }
+    g_turn_n[0]++; ev_self(sp, in, 3, 0);
+    if (LD8(in + 0x74) & 3) { tb[i].in = 0; return; }
+    uint32_t p = but_place(in); int ch = !nw && p != tb[i].p; tb[i].p = p;
+    if (nw) { tb[i].in = in; tb[i].id = id; tb[i].own = 12; tb[i].sin = 0; tb[i].h = 0; return; }
+    if (near) { tb[i].own = 12; tb[i].h = 0; if (!ch) return; }
+    else if (!turn_all && !ch && (tb[i].own || !(++tb[i].run & 3))) { uint32_t h = but_hash(in); ch = tb[i].h && h != tb[i].h; tb[i].h = h; }
+    if (ch) { g_turn_n[2]++; tb[i].own = 12; if (tb[i].sin < 40) { tb[i].sin++; if (!near) turn_all = 12; } } else if (tb[i].own) tb[i].own--; else tb[i].sin = 0;
+}
+FN(56c5240) { MARK(0x56c5240u);  /* evento de paso num (0 normal, 1 principio, 2 final) */
     if (LD8(D(0x606f908u))) return orig_56c5240(esp, ecx, edx);
-    uint32_t num = LD32(esp + 4), sp = (esp - 64u) & ~15u; int64_t t = born_mark(); int32_t n = (int32_t)LD32(D(0x629a360u) + num * 4u);
+    uint32_t num = LD32(esp + 4), sp = (esp - 64u) & ~15u; int64_t t = born_mark(); int32_t n = (int32_t)LD32(D(0x629a360u) + num * 4u); int tu = !num && rt_turnos && LD32(D(0x6066780u)) == 3u; if (tu) turn_begin(sp, n);
     for (int32_t k = 0; k < n; k++) {
         uint32_t o = obj_find(LD32(LD32(D(0x6293764u) + num * 8u) + 4u * (uint32_t)k)), l = o ? LD32(o + 0x38) : 0, in;
-        while (l && (in = LD32(l + 8))) { l = LD32(l); if (!(LD8(in + 0x74) & 3) && BORN(in) <= t) ev_self(sp, in, 3, num); }
+        int bu = tu && o && but_kind(o) == 1;
+        while (l && (in = LD32(l + 8))) { l = LD32(l); if (bu && turn_skip(in)) continue; if (l) { uint32_t q = LD32(l + 8); if (q) { __builtin_prefetch(P(q + 0x60)); if (bu) __builtin_prefetch(P(q + 0xD4)); } } if (!(LD8(in + 0x74) & 3) && BORN(in) <= t) { if (bu) turn_step(sp, in); else ev_self(sp, in, 3, num); } }
     }
     g_esp = esp + 4; return 0;
 }
-FN(56c3790) {  /* alarmas */
+/* 0x55fdfb0(vista, tipo, num): eventos de dibujo por capas (principio, fin y GUI). La original pasaba por todos los elementos de
+   todas las capas (640 instancias, varias veces por imagen) para lanzar un evento que tienen 2 o 3 objetos. El motor ya lleva la
+   lista de objetos con cada evento: solo se recorren las capas que tienen alguna instancia suya. Dentro de la capa, como la original. */
+extern uint64_t f_55fe330(uint32_t, uint32_t, uint32_t), f_562b770(uint32_t, uint32_t, uint32_t);
+uint32_t g_capas_n[2];  /* capas recorridas y ahorradas */
+FN(55fdfb0) { MARK(0x55fdfb0u);
+    uint32_t type = LD32(esp + 8), num = LD32(esp + 12), room = LD32(D(0x6066758u)), key = type * 256u + num, sp = (esp - 64u) & ~15u, l;
+    int32_t n; if (!room || (int32_t)LD32(room + 0xDC) <= 0 || (n = (int32_t)LD32(D(0x6299760u) + 4u * key)) <= 0) return orig_55fdfb0(esp, ecx, edx);
+    uint32_t ids = LD32(D(0x6291f64u) + 8u * key), k, any = 0;
+    if (!LD32(D(0x606f8bcu))) {  /* sin ninguna instancia de esos objetos no hay nada que hacer (lo resuelve la original) */
+        for (int32_t i = 0; i < n && !any; i++) { uint32_t o = obj_find(LD32(ids + 4u * (uint32_t)i)); any = o && (k = LD32(o + 0x38)) && LD32(k + 8); }
+        if (!any || (n == 1 && !LD32(k))) return orig_55fdfb0(esp, ecx, edx);  /* ninguna, o una sola: la original va directa */
+    }
+    for (l = LD32(room + 0xD8); l; l = LD32(l + 0x40)) if (LD8(l + 0x18) && LD32(l + 0x28) != 0xFFFFFFFFu) return orig_55fdfb0(esp, ecx, edx);  /* capa con shader */
+    memcpy(P(D(0x6064578u)), P(LD32(esp + 4)), 16); ST8(D(0x5fc42d0u), 1);
+    for (l = LD32(LD32(D(0x6066758u)) + 0xD8); l; l = LD32(l + 0x40)) {
+        if (!LD8(l + 0x18)) continue;
+        uint32_t id = LD32(l); int run = 0;
+        ST32(sp, id); ST32(sp + 4, LD32(l + 0x20)); ST32(sp + 8, type); ST32(sp + 12, num);
+        if (LD32(l + 0x20) != 0xFFFFFFFFu) call(f_55fe330, sp, 0);
+        if (LD8(D(0x606f8ccu))) ST32(D(0x6072724u), LD32(D(0x606f8d0u)));
+        else { STF(sp, (float)(int32_t)LD32(l + 4)); call(f_562b770, sp, 0); }
+        n = (int32_t)LD32(D(0x6299760u) + 4u * key); ids = LD32(D(0x6291f64u) + 8u * key);
+        for (int32_t i = 0; i < n && !run; i++) {
+            uint32_t o = obj_find(LD32(ids + 4u * (uint32_t)i)), in;
+            for (k = o ? LD32(o + 0x38) : 0; k && (in = LD32(k + 8)); k = LD32(k)) if (LD32(in + 0x124) == id) { run = 1; break; }
+        }
+        g_capas_n[!run]++;
+#ifdef CMP_EV
+        if (!run) { static uint32_t c, bad; for (uint32_t e = LD32(l + 0x2C); e && LD32(e) == 2; e = LD32(e + 0x14)) { uint32_t in = LD32(e + 0x20), o; if (in && LD32(in + 0x74) & 2) break; if (in && (LD32(in + 0x74) & 0x13) == 0x10 && (o = LD32(in + 0x68)) && ev_find(o, type, num)) bad++; }
+          if (++c % 5000 == 0) h2_log("CAPAS: %u saltadas, %u con algun evento\n", c, bad); }
+#endif
+        if (run) for (uint32_t e = LD32(l + 0x2C); e && LD32(e) == 2; e = LD32(e + 0x14)) {
+            uint32_t in = LD32(e + 0x20), f, o; if (!in) continue;
+            f = LD32(in + 0x74); if (f & 2) break;
+            if ((f & 0x13) != 0x10 || !(o = LD32(in + 0x68)) || !ev_find(o, type, num)) continue;
+            if (ev_allowed(in, type)) ev_run(sp, in, in, LD32(in + 0x7C), type, num);
+        }
+        ST32(sp, LD32(l)); ST32(sp + 4, LD32(l + 0x24)); ST32(sp + 8, type); ST32(sp + 12, num);
+        if (LD32(l + 0x24) != 0xFFFFFFFFu) call(f_55fe330, sp, 0);
+    }
+    g_esp = esp + 4; return 0;
+}
+/* elemento de capa que es una instancia: lo normal es que no se vea (0x55fbd00; el 1 = marcada para borrar) */
+FN(55fbd00) { MARK(0x55fbd00u);
+    uint32_t e = LD32(esp + 12), in = LD32(e + 0x20), nx = LD32(e + 0x14); if (nx) __builtin_prefetch(P(nx));
+    if (!in) { g_esp = esp + 4; return 0; }
+    uint32_t f = LD32(in + 0x74);
+    if ((f & 0x13) == 0x10 && LD32(in + 0x68)) return orig_55fbd00(esp, ecx, edx);
+    g_esp = esp + 4; return (f & 0x13) != 0x10 && (f & 2) ? 1 : 0;
+}
+FN(56c3790) { MARK(0x56c3790u);  /* alarmas */
     if (LD8(D(0x606f908u))) return orig_56c3790(esp, ecx, edx);
     uint32_t sp = (esp - 64u) & ~15u; int64_t t = born_mark();
     for (uint32_t a = 0; a < 12; a++) for (int32_t k = 0; k < (int32_t)LD32(D(0x6299f60u) + a * 4u); k++) {
         uint32_t o = obj_find(LD32(LD32(D(0x6292f64u) + a * 8u) + 4u * (uint32_t)k)), l = o ? LD32(o + 0x38) : 0, in;
         while (l && (in = LD32(l + 8))) {
-            l = LD32(l); if ((LD8(in + 0x74) & 3) || BORN(in) > t) continue;
+            l = LD32(l); if (l) { uint32_t q = LD32(l + 8); if (q) __builtin_prefetch(P(q + 0xE4u + 4u * a)); }
+            if ((int32_t)LD32(in + 0xE4u + 4u * a) < 0 || (LD8(in + 0x74) & 3) || BORN(in) > t) continue;
             uint32_t p = in + 0xE4u + 4u * a; int32_t v = (int32_t)LD32(p); if (v < 0) continue;
             ST32(p, (uint32_t)(v - 1)); if (v == 1) ev_self(sp, in, 2, a);
         }
@@ -768,7 +948,7 @@ FN(56c3790) {  /* alarmas */
     g_esp = esp + 4; return 0;
 }
 static inline uint32_t spr_idx(uint32_t in) { int32_t i = (int32_t)LD32(in + 0x80); return i >= 0 && i < (int32_t)LD32(D(0x605b47cu)) ? LD32(LD32(D(0x605b484u)) + 4u * (uint32_t)i) : 0; }
-FN(5629080) {  /* movimiento: friccion, gravedad, camino y velocidad */
+FN(5629080) { MARK(0x5629080u);  /* movimiento: friccion, gravedad, camino y velocidad */
     uint32_t room = LD32(D(0x6066758u)), sp = (esp - 64u) & ~15u;
     if (LD8(D(0x606f908u)) || LD32(room + 0xB4)) return orig_5629080(esp, ecx, edx);
     int64_t t = born_mark();
@@ -782,8 +962,8 @@ FN(5629080) {  /* movimiento: friccion, gravedad, camino y velocidad */
     }
     g_esp = esp + 4; return 0;
 }
-FN(5629220) {  /* avanzar la imagen; al dar la vuelta (o sin sprite), evento de fin de animacion */
-    uint32_t in = LD32(esp + 4), s = spr_idx(in); float v = LDF(in + 0x88), i = LDF(in + 0x84), n;
+FN(5629220) { MARK(0x5629220u);  /* avanzar la imagen; al dar la vuelta (o sin sprite), evento de fin de animacion */
+    uint32_t in = LD32(esp + 4), nx = LD32(in + 0x130); if (nx) __builtin_prefetch(P(nx + 0x70)); uint32_t s = spr_idx(in); float v = LDF(in + 0x88), i = LDF(in + 0x84), n;
     if (LD32(in + 0x70) || (s && LD32(s + 0x78) == 2)) return orig_5629220(esp, ecx, edx);
     if (LD8(D(0x60667d4u)) && s) {
         if (LD32(s + 0x74) == 1) i = (float)((double)i + (double)(LDF(s + 0x70) * v));
@@ -792,6 +972,25 @@ FN(5629220) {  /* avanzar la imagen; al dar la vuelta (o sin sprite), evento de 
     n = s ? (float)(int32_t)LD32(s + 0x4C) : 0; g_ev_n[3]++;
     if (!(i < n)) i = (float)((double)i - (double)n); else if (0.0f > i) i = (float)((double)n + (double)i); else { STF(in + 0x84, i); g_esp = esp + 4; return 0; }
     STF(in + 0x84, i); ev_self((esp - 64u) & ~15u, in, 7, 7); g_esp = esp + 4; return 0;
+}
+
+/* are_submenus_closed(): 1 si las nueve tablas globales de submenus valen 0 para el jugador de esta instancia. Lo preguntan casi
+   todos los botones de la seleccion de personaje, varias veces por imagen. En el PC, -DCMP_EV compara con la original. */
+FN(ec1e80) {
+    static const uint16_t T[9] = {0x12b3, 0x12a2, 0x12b9, 0x12c4, 0x12bb, 0x129e, 0x12b6, 0x1288, 0x12cb};
+    uint32_t self = LD32(esp + 4), res = LD32(esp + 12), g = LD32(D(0x604a8d8u)), sp = (esp - 64u) & ~15u; int32_t pl; int r = 1;
+    if (rv_heavy(res) || !num_int(yyref(LD32(LD32(self) + 4), self, 0x1275, sp), &pl)) return orig_ec1e80(esp, ecx, edx);
+    double prec = LDD(D(0x5fc3840u));
+    for (int i = 0; i < 9 && r; i++) {
+        uint32_t v = yyref(LD32(LD32(g) + 4), g, T[i], sp), a, row;
+        if (RV_KIND(v) != K_ARRAY || !(a = LD32(v)) || (int32_t)LD32(a + 16) < 1 || (uint32_t)pl >= LD32(row = LD32(a + 4))) return orig_ec1e80(esp, ecx, edx);
+        uint32_t e = LD32(row + 4) + 16u * (uint32_t)pl, k = RV_KIND(e); if (k != K_REAL && k != K_BOOL) return orig_ec1e80(esp, ecx, edx);
+        double d = LDD(e); if (!(d <= prec && -d <= prec)) r = 0;
+    }
+#ifdef CMP_EV
+    { static uint32_t c, bad; orig_ec1e80(esp, ecx, edx); bad += LDD(res) != r || RV_KIND(res) != K_REAL; if (++c % 20000 == 0) h2_log("SUBMENUS: %u, %u distintas\n", c, bad); }
+#endif
+    set_real(res, r); g_esp = esp + 4; return res;
 }
 
 /* textos con borde de una pieza (rt_text.c) */
@@ -808,6 +1007,50 @@ FN(4097b0) {
     uint32_t res = LD32(esp + 12), sp = (esp - 96u) & ~15u, v = sp + 32; int32_t h;
     if ((int32_t)LD32(esp + 16) < 1 || !num_int(LD32(LD32(esp + 20)), &h)) return orig_4097b0(esp, ecx, edx);
     res_clear(esp, res); set_real(v, h); builtin(sp, D(0x5fb3974u), v + 16, LD32(esp + 4), LD32(esp + 8), 1, v); g_esp = esp + 4; return res;
+}
+/* draw_sprite_2x(sprite, imagen, x, y [, xs, ys, giro, color, alfa]): draw_sprite_ext al doble de tamano. Un milisegundo por
+   imagen en la seleccion de personaje solo en copiar argumentos. Con algo que no sea un numero, la original. */
+extern uint64_t f_5586db0(uint32_t, uint32_t, uint32_t);
+FN(3118220) {
+    uint32_t self = LD32(esp + 4), res = LD32(esp + 12), args = LD32(esp + 20), sp = (esp - 96u) & ~15u; int32_t n = (int32_t)LD32(esp + 16);
+    double v[9] = {0, 0, 0, 0, 1, 1, 0, 16777215, 1};
+#ifndef __vita__
+    { static int sin = -1; if (sin < 0) sin = getenv("H2_SIN2X") != NULL; if (sin) return orig_3118220(esp, ecx, edx); }  /* para comparar */
+#endif
+    if (n < 4) return orig_3118220(esp, ecx, edx);
+    if (n > 9) n = 9;
+    for (int i = 0; i < n; i++) { uint32_t a = LD32(args + 4u * (uint32_t)i); if (RV_KIND(a) != K_REAL) return orig_3118220(esp, ecx, edx); v[i] = LDD(a); }
+    if (n < 9) { uint32_t r = sp + 64; set_real(r, 0); builtin(sp, D(0x5fb42bcu), r, self, LD32(esp + 8), 0, sp + 32); v[8] = LDD(r); }
+    res_clear(esp, res);
+    ST32(sp, self); ST32(sp + 4, (uint32_t)CVTT(v[0])); ST32(sp + 8, (uint32_t)CVTT(v[1])); STF(sp + 12, (float)v[2]); STF(sp + 16, (float)v[3]);
+    STF(sp + 20, (float)(v[4] * 2.0)); STF(sp + 24, (float)(v[5] * 2.0)); STF(sp + 28, (float)v[6]); ST32(sp + 32, (uint32_t)CVTT(v[7])); STF(sp + 36, (float)v[8]);
+    call(f_5586db0, sp, 0); g_esp = esp + 4; return res;
+}
+/* bottombar, Draw_72: pinta en su propia superficie la parte de abajo de la seleccion de personaje. Si nadie toca nada (turnos) y
+   el desplazamiento (follow_y, follow_y_real) no se ha movido la ultima vez, se repinta una imagen si y otra no. */
+FN(42e9230) {
+    static uint32_t last; uint32_t self = LD32(esp + 4), t = LD32(D(0x60667a8u)), sp = (esp - 64u) & ~15u, tb_ = LD32(LD32(self) + 4), g = LD32(D(0x604a8d8u)); static int quieto; uint8_t a[2][32];
+    int turnos = rt_turnos && LD32(D(0x6066780u)) == 3u && !turn_all;
+    if (turnos && quieto && t == last + 1u) { uint32_t f = yyref(LD32(LD32(g) + 4), g, 0x5cf, sp); if (RV_KIND(f) == K_REAL) { set_real(f, 0); g_esp = esp + 4; return 0; } }
+    memcpy(a[0], P(yyref(tb_, self, 0x8d6, sp)), 16); memcpy(a[0] + 16, P(yyref(tb_, self, 0x8d7, sp)), 16);
+    uint64_t r = orig_42e9230(esp, ecx, edx);
+    memcpy(a[1], P(yyref(tb_, self, 0x8d6, sp)), 16); memcpy(a[1] + 16, P(yyref(tb_, self, 0x8d7, sp)), 16);
+    quieto = !memcmp(a[0], a[1], 8) && !memcmp(a[0] + 16, a[1] + 16, 8); last = t; g_esp = esp + 4;
+#ifndef __vita__
+    { static uint32_t n, q; q += quieto; if (++n % 300 == 0) h2_log("BARRA: %u pintadas, %u quietas\n", n, q); }
+#endif
+    return r;
+}
+/* css_bg_step: repinta en su superficie el fondo animado de los menus. La animacion sale del reloj (get_timer), no de contar pasos:
+   se repinta una imagen si y otra no y el fondo va igual de rapido. Se ejecutan todos mientras cambia de color (bg_ready_alpha
+   va de 0 a 1 de 0,05 en 0,05). */
+FN(f3ed90) {
+    static uint32_t last; uint32_t self = LD32(esp + 4), res = LD32(esp + 12), t = LD32(D(0x60667a8u)), sp = (esp - 64u) & ~15u;
+    if (t == last + 1u) {
+        uint32_t a = yyref(LD32(LD32(self) + 4), self, 0x1bd, sp);
+        if (RV_KIND(a) == K_REAL && (LDD(a) == 0.0 || LDD(a) == 1.0)) { res_clear(esp, res); g_esp = esp + 4; return res; }
+    }
+    last = t; return orig_f3ed90(esp, ecx, edx);
 }
 /* gamepad_is_connected_ext(n): se recuerda 4 pasos; player_assign_free_gamepad (buscar mandos sin dueno): 1 de cada 4 pasos */
 FN(cfca80) {

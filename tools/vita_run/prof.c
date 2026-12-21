@@ -21,6 +21,11 @@ static struct { uint32_t name, line, n; } tab[N];
 static struct { uint32_t name, n, seen; } inc[1024];  /* por script, con todo lo que llama */
 static volatile uint32_t count[5], total, hold, kind[3];  /* kind: logica, dibujo, motor */
 
+#ifdef MARCAS
+extern volatile uint32_t g_mark, g_hot;
+static struct { uint32_t k, a, n; } mt[512];  /* k: 0 funcion integrada en marcha, 1 parte del motor (sin script), 2 ayudante, 3 script sin funcion integrada */
+static void mt_add(uint32_t k, uint32_t a) { uint32_t h = (a * 2654435761u >> 23) ^ k; for (int i = 0; i < 512; i++, h = (h + 1) & 511u) { h &= 511u; if (!mt[h].n) { mt[h].k = k; mt[h].a = a; } if (mt[h].k == k && mt[h].a == a) { mt[h].n++; return; } } }
+#endif
 static int ok_ptr(uint32_t p) { return p >= 0x81000000u && p < 0xA0000000u; }
 static int sampler(SceSize a, void *b) {
     (void)a; (void)b;
@@ -33,6 +38,9 @@ static int sampler(SceSize a, void *b) {
         if (w) continue;
         uint32_t p = LD32(D(0x604a560u)), nm = 0, ln = 0;
         if (ok_ptr(p)) { nm = LD32(p + 4); ln = LD32(p + 8) & ~SEEN; }
+#ifdef MARCAS
+        { uint32_t b = LD32(D(0x604ba5cu)); if (ok_ptr(p) && ok_ptr(b)) mt_add(0, b); else if (ok_ptr(p)) mt_add(3, 0); else mt_add(1, g_mark); if (g_hot) mt_add(2, g_hot); }
+#endif
         {   /* evento que empezo todo: si es de dibujo o de logica */
             uint32_t r = p, g = 0;
             while (ok_ptr(r) && g++ < 60) {
@@ -121,6 +129,14 @@ void vr_prof_dump(uint32_t frames) {
                (int)tab[best].line, ms * sum / t);
         tab[best].line |= SEEN;
     }
+#ifdef MARCAS
+    { static const char *const K[] = {"integrada", "motor", "ayudante", "script puro"};
+      for (int j = 0; j < 80; j++) { int b = 0; for (int i = 1; i < 512; i++) if (mt[i].n > mt[b].n) b = i;
+        if (ms * mt[b].n / t < 0.04) break;
+        if (!mt[b].k) vr_log("  marca: %5.2f ms %s %.60s\n", ms * mt[b].n / t, K[0], (const char *)P(mt[b].a)); else vr_log("  marca: %5.2f ms %s %x\n", ms * mt[b].n / t, K[mt[b].k], (unsigned)mt[b].a);
+        mt[b].n = 0; }
+      memset(mt, 0, sizeof mt); }
+#endif
     for (int j = 0; j < 90; j++) {
         uint32_t k = 0; for (uint32_t i = 1; i < 1024; i++) if (inc[i].n > inc[k].n) k = i;
         if (ms * inc[k].n / t < 0.15) break;

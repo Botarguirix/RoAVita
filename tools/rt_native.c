@@ -2,6 +2,13 @@
    en linea en las ~25 000 llamadas agrandaba el ARM un 71 % (docs/RUNTIME_NATIVO.md).
    Lo que no es comun se delega a la original rt_XXXX. */
 #include "rt_native.h"
+#ifdef MARCAS
+extern volatile uint32_t g_hot;
+static inline void hot_end(uint32_t *o) { g_hot = *o; }
+#define HOT(a) __attribute__((cleanup(hot_end))) uint32_t hot_o = g_hot; g_hot = a
+#else
+#define HOT(a) ((void)0)
+#endif
 #include <math.h>
 
 /* Llamada a la original: los argumentos ya estan en [esp]; hueco para la direccion de vuelta. */
@@ -24,7 +31,7 @@ static void rtn_refstring_release(uint32_t sp, uint32_t s) {
 }
 
 /* 0x401680 FREE_RValue(RValue*) cdecl. Nativo: STRING y kinds sin nada que liberar. */
-uint64_t rtn_401680_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
+uint64_t rtn_401680_slow(uint32_t esp, uint32_t ecx, uint32_t edx) { HOT(3);
     uint32_t rv = LD32(esp), k = RV_KIND(rv);
     if (k == K_STRING) {
         uint32_t s = LD32(rv);
@@ -141,6 +148,7 @@ static int32_t cmp_float(float x, float y, double prec) {  /* I/R y R/I: en floa
     return (0.0f <= d || d != d) ? 1 : -1;  /* NaN: comiss desordenado -> setbe -> 1 */
 }
 uint64_t rtn_5577260_slow(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    HOT(2);
     uint32_t a = LD32(esp), b = LD32(esp + 4);
     double prec = LDD(esp + 8);
     uint32_t ka = RV_KIND(a), kb = RV_KIND(b);

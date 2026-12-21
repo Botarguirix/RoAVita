@@ -2,6 +2,38 @@
 
 Para seguir el port en otra PC sin repetir la compilación (casi 2 h en el portátil). En la sesión nueva de Claude, abrir la carpeta del repo y decir: **«lee docs/TRASPASO.md y sigue»**.
 
+## 21-12 (noche): meta 50–60 img/s en todas las pantallas (✅ visto en la .76, CPU a 500, GPU a 222)
+
+Meta del usuario: **mínimo 50 y hasta 60 img/s** en cada pantalla antes de seguir con el resto del roadmap.
+
+| Pantalla | Antes | Ahora | Límite |
+|---|---|---|---|
+| Menús principal, local y opciones | 60 | 60 | — |
+| Modo Historia: mapa, aviso, cinemática y combate de la fase 1 | — | 58–60 | — |
+| Selección de personaje, 1 jugador | 43 | 52–54 (18,6 ms) | [CPU-bound] |
+| Selección de personaje, 2 jugadores (HMN + CPU) | 47 | **51** (19,5 ms) | [CPU-bound] |
+| Selección de escenario | 44 | 59–60 | — |
+| Mandos y perfiles | 43–44 | 56–58 | [CPU-bound] |
+| 1 contra 1 (CPU nivel 5, dos escenarios) | 53–57 | 58–59 | — |
+
+GPU (`tools/vita_run/gfx.c`): de 20,1 a 9,5 ms por imagen en la selección.
+- **Recorte cacheado** (`sci()`): en vitaGL cada `glScissor`/`glEnable`/`glDisable(GL_SCISSOR_TEST)` repinta una máscara de pantalla completa (~60 µs por dibujo). Solo se llama si cambia; el recorte que abarca toda la superficie cuenta como «sin recorte». 17,1 → 9,5 ms.
+- **Copias de superficie entera evitadas** (`al_*`): tras 30 veces seguidas sin que nadie lea el destino antes de machacarlo, no se copia; si alguna vez hacía falta, se avisa en el registro («copia que si hacia falta») y se vuelve a copiar 600 veces.
+- **Dibujos aplazados** (`df_*`): lo pintado en una superficie que se borra antes de usarse no se envía.
+- Shaders sin niebla cuando no hay niebla (sin ganancia medible; equivalente).
+
+CPU (`tools/rt_engine.c`):
+- Botones por turnos (`turn_skip`): los que no tocan ese turno ni se leen (se usa su sitio de la última vez, como mucho de hace 8 imágenes).
+- `bottombar` Draw_72 (`FN(42e9230)`) y `css_bg_step` (`FN(f3ed90)`): pintan en su propia superficie; si nada se mueve, una imagen sí y otra no. El fondo va por reloj (`get_timer`): no cambia de velocidad.
+- `draw_sprite_2x` nativo (`FN(3118220)`): en el PC, 25 000 llamadas con los mismos argumentos que la original; en la Vita apenas se nota.
+- Comprobado en el PC: banco de 41 resúmenes idéntico al del motor original; capturas de la selección correctas.
+
+Pendiente de esta meta:
+- Medir con la consola Abyss, tutoriales y entrenamiento.
+- Lo que más pesa aún con 2 jugadores: motor 5,2 ms, `bottombar` 1,4, reloj del menú 0,9, `cs_playercursor` 0,7, `cs_rules_but`/`cs_cpu_lvl_up_but` Draw 0,6 cada uno.
+- ⚠️ Un VPK se cerró antes de `main` (en `__libc_init_array`) sin causa clara: dependía de cómo quedaba el ejecutable, porque con 1500 instrucciones de relleno (`-DRELLENO`) arrancaba. **Ver arrancar cada VPK antes de publicarlo.**
+- RAM y VRAM sin cambios (no hay reservas nuevas): CDRAM de vitaGL 78 MiB al arrancar.
+
 ## 21-12 (tarde): selección de personaje y menú MODS (✅ visto en la .76, CPU a 500, GPU a 222)
 
 **Selección de personaje: de 28,9 a 23,5 ms por imagen, de ~34 a 43 img/s [CPU-bound].** No llega a 60: faltan ~7 ms, y lo que queda es plano (decenas de piezas de 0,2–0,5 ms).

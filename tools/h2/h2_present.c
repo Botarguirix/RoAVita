@@ -92,7 +92,7 @@ static void keys_frame(IDXGISwapChain *sc, LONG n) {
     for (int i = 0; i < nkeys; i++) {
         int down = keys[i].f == n, up = keys[i].f + keys[i].hold == n;
         if (!down && !up) continue;
-        h2_keys_down[keys[i].vk & 255] = down;
+        h2_keys_down[keys[i].vk & 255] = down; { extern volatile uint32_t rt_input_edge; rt_input_edge = 1; }
         DXGI_SWAP_CHAIN_DESC d; IDXGISwapChain_GetDesc(sc, &d);
         UINT vsc = MapVirtualKeyA(keys[i].vk, MAPVK_VK_TO_VSC);
         LPARAM lp = 1 | (vsc << 16) | (up ? (3u << 30) : 0);
@@ -166,12 +166,20 @@ static void h2_builtins(void) {
 }
 static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UINT flags) {
     LONG n = InterlockedIncrement(&nframes);
+#ifdef CUENTA
+    { extern void cnt_dump(long); cnt_dump(n); }  /* veces que pasa por cada linea de C (work/tmp/cnt.c) */
+#endif
     if (n == 300) h2_builtins();
+    { extern int rt_turnos; if (n == 1 && getenv("H2_TURNOS")) rt_turnos = atoi(getenv("H2_TURNOS")); }
+    if (n % 600 == 0) { extern uint32_t g_turn_n[4]; h2_log("turnos: sala %d, %u hechos, %u ahorrados, %u cambios, %u fotogramas con todos\n", LD32(D(0x6066780u)), g_turn_n[0], g_turn_n[1], g_turn_n[2], g_turn_n[3]); }
     { static int a, c; extern void h2_leak(int); const char *e = getenv("H2_LEAK"); if (e && !a) sscanf(e, "%d:%d", &a, &c); if (a && n == a) h2_leak(0); if (a && n == c) h2_leak(1); }
     if (n % 300 == 0) h2_log("memoria de GameMaker en %ld: %u KiB en %u bloques\n", n, LD32(D(0x605b230u)) >> 10, LD32(D(0x605b23cu)));
     if (n % 600 == 0) { extern unsigned char g_cov[]; const char *e = getenv("H2_COV"); FILE *o = e ? fopen(e, "wb") : NULL; if (o) { fwrite(g_cov, 1, 32u << 20, o); fclose(o); } }
     if (n == 1 || n % 600 == 0) h2_log("present: %ld fotogramas; muestras de prof %ld\n", n, prof_n);
-    if (n % 600 == 0) { extern uint32_t g_ev_n[4], g_adv_n[3], g_outl_n[3], g_strm_n[3]; h2_log("medidas de texto: %u repetidas, %u hechas, %u distintas\n", g_strm_n[0], g_strm_n[1], g_strm_n[2]); h2_log("bordes: %u repetidos, %u hechos, %u no\n", g_outl_n[0], g_outl_n[1], g_outl_n[2]); h2_log("eventos: %u directos, %u por el motor, %u sin evento; %u imagenes; event_user: %u si, %u ahorrados, %u vueltas mal contadas\n", g_ev_n[0], g_ev_n[1], g_ev_n[2], g_ev_n[3], g_adv_n[0], g_adv_n[1], g_adv_n[2]); }
+#ifdef CMP_QUAD
+    if (n % 600 == 0) { extern uint32_t g_quad_n[2]; h2_log("QUADCMP: %u iguales, %u distintos\n", g_quad_n[0] - g_quad_n[1], g_quad_n[1]); }
+#endif
+    if (n % 600 == 0) { extern uint32_t g_ev_n[4], g_adv_n[3], g_outl_n[3], g_strm_n[3]; h2_log("medidas de texto: %u repetidas, %u hechas, %u distintas\n", g_strm_n[0], g_strm_n[1], g_strm_n[2]); extern uint32_t g_capas_n[2]; h2_log("capas: %u recorridas, %u ahorradas\n", g_capas_n[0], g_capas_n[1]); h2_log("bordes: %u repetidos, %u hechos, %u no\n", g_outl_n[0], g_outl_n[1], g_outl_n[2]); h2_log("eventos: %u directos, %u por el motor, %u sin evento; %u imagenes; event_user: %u si, %u ahorrados, %u vueltas mal contadas\n", g_ev_n[0], g_ev_n[1], g_ev_n[2], g_ev_n[3], g_adv_n[0], g_adv_n[1], g_adv_n[2]); }
     if (n % 600 == 0) { extern uint32_t g_str_n[3]; h2_log("textos constantes: %u compartidos, %u creados, %u cambiados\n", g_str_n[0], g_str_n[1], g_str_n[2]); extern uint32_t g_ap_hit, g_ap_new; h2_log("arrays de 4: %u reusados, %u pedidos\n", g_ap_hit, g_ap_new); extern uint32_t g_igr_n[2]; h2_log("is_gameplay_room: %u guardados, %u llamadas\n", g_igr_n[0], g_igr_n[1]); extern uint32_t g_gt_n[3]; h2_log("gtxt: %u guardados, %u llamadas, %u distintos\n", g_gt_n[0], g_gt_n[1], g_gt_n[2]); extern uint32_t g_vg_n[2]; h2_log("var_get: %u nativas, %u originales\n", g_vg_n[0], g_vg_n[1]); }
     { /* H2_LENTO=ms: cada imagen tarda al azar hasta ms de mas (prueba de que el banco no depende del tiempo); H2_FIJO=1: 1 paso de partida por imagen */
       static int lento = -1, fijo; extern int rt_adv_cap, rt_adv_n; if (lento < 0) { const char *e = getenv("H2_LENTO"); lento = e ? atoi(e) : 0; fijo = getenv("H2_FIJO") != NULL; srand(GetTickCount()); }

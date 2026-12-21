@@ -88,6 +88,7 @@ static void pad_read(uint8_t g[12]) {
 static uint64_t xinput_get_state(uint32_t esp) {
     if (ARG(0)) RET(2, 1167);
     static uint32_t packet; static uint8_t old[12]; uint8_t g[12]; pad_read(g);
+    if (memcmp(g, old, 4)) { extern volatile uint32_t rt_input_edge; rt_input_edge = 1; }  /* pulsacion: ver turnos en rt_engine.c */
     if (memcmp(g, old, 12)) { memcpy(old, g, 12); packet++; }
     ST32(ARG(1), packet); memcpy(P(ARG(1) + 4), g, 12);
     RET(2, 0);
