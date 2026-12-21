@@ -237,8 +237,8 @@ void vr_snd_init(void) {
     for (int i = 0; i < n + NX; i++) AG[i].g = i < n ? S[i].vol : 1;
     for (int i = 0; i < NM; i++) M[i].fd = -1;
     sem = sceKernelCreateSema("sonido", 0, 0, 64, NULL); ns = n;
-    SceUID a = sceKernelCreateThread("sonido_carga", loader, 0x10000100 - 4, 128 << 10, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL),
-           c = sceKernelCreateThread("sonido", mixer, 0x10000100 - 32, 32 << 10, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL);
+    SceUID a = sceKernelCreateThread("sonido_carga", loader, 0x10000100 - 4, 128 << 10, 0, VR_CPU_AUX, NULL),
+           c = sceKernelCreateThread("sonido", mixer, 0x10000100 - 32, 32 << 10, 0, VR_CPU_AUX, NULL);
     if (a < 0 || c < 0) { vr_log("sonido: sin hilos (%08x %08x)\n", (unsigned)a, (unsigned)c); ns = 0; return; }
     sceKernelStartThread(a, 0, NULL); sceKernelStartThread(c, 0, NULL);
     vr_log("sonido: %d sonidos, cache de %d KiB, hilos %08x %08x\n", n, npg * PG / 1024, (unsigned)a, (unsigned)c);

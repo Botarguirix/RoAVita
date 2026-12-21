@@ -80,7 +80,7 @@ static void raise_clocks(void) {
 }
 void vr_prof_init(void) {
     clocks(); raise_clocks(); clocks(); tlb_test();
-    SceUID t = sceKernelCreateThread("medidor", sampler, 0x10000100 - 32, 0x4000, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL);
+    SceUID t = sceKernelCreateThread("medidor", sampler, 0x10000100 - 32, 0x4000, 0, VR_CPU_AUX, NULL);
     if (t >= 0) sceKernelStartThread(t, 0, NULL); else vr_log("medidor: sin hilo (%08x)\n", (unsigned)t);
 }
 void vr_prof_dump(uint32_t frames) {

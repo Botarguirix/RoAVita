@@ -5,6 +5,13 @@
 #include <stdint.h>
 #include <string.h>
 #include "x86rt.h"
+/* Nucleo de los hilos auxiliares (sonido, carga de sonido, medidor, tiempo de GPU). Con -DNUCLEO3 van al 4.o nucleo (el 3),
+   que solo existe con el plugin CapUnlocker cargado (*KERNEL); sin el, el 2. Logica: nucleo 0; dibujo: nucleo 1. */
+#ifdef NUCLEO3
+#define VR_CPU_AUX 0x80000
+#else
+#define VR_CPU_AUX SCE_KERNEL_CPU_MASK_USER_2
+#endif
 
 void vr_log(const char *fmt, ...);
 extern volatile int vr_where;  /* capa en marcha, para el medidor (prof.c) */

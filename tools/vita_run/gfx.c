@@ -67,7 +67,7 @@ int __real_sceGxmEndScene(SceGxmContext *c, const SceGxmNotification *v, const S
 int __wrap_sceGxmEndScene(SceGxmContext *c, const SceGxmNotification *v, const SceGxmNotification *f) {
     if (f && f->address) {
         gt_q[f->value & 255].dim = gt_dim | gt_disp << 15; gt_q[f->value & 255].t = sceKernelGetProcessTimeLow(); gt_sent = f->value;
-        if (gt_th < 0) { gt_addr = f->address; gt_th = sceKernelCreateThread("gpu_tiempo", gt_run, 0x10000100 - 20, 16384, 0, SCE_KERNEL_CPU_MASK_USER_2, NULL); sceKernelStartThread(gt_th, 0, NULL); }
+        if (gt_th < 0) { gt_addr = f->address; gt_th = sceKernelCreateThread("gpu_tiempo", gt_run, 0x10000100 - 20, 16384, 0, VR_CPU_AUX, NULL); sceKernelStartThread(gt_th, 0, NULL); }
     }
     return __real_sceGxmEndScene(c, v, f);
 }
