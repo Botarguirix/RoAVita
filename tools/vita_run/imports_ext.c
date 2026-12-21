@@ -50,7 +50,7 @@ static uint64_t ext_generic(uint32_t esp) {  /* extension de GameMaker: real 0.0
 }
 static uint64_t steam_false(uint32_t esp) { return ret_cdecl(esp, 0); }
 static uint64_t steam_void(uint32_t esp) { return ret_cdecl(esp, 0); }
-/* XINPUT_GAMEPAD desde sceCtrl. L es LB y R es RT (en el juego se pueden reasignar). 1167: no conectado */
+/* XINPUT_GAMEPAD desde sceCtrl. L es LB y R es RB, los dos de esquivar/bloquear por defecto; la Vita no tiene LT ni RT. 1167: no conectado */
 /* Holgura del stick: circular, para no torcer el angulo (el juego calcula la direccion en grados). Fuera de ella, el valor tal
    cual, como un mando de XInput: los umbrales y la sensibilidad son los del juego y los del perfil. */
 static void stick(int x, int y, int16_t o[2]) {
@@ -62,7 +62,7 @@ static void stick(int x, int y, int16_t o[2]) {
 static void pad_read(uint8_t g[12]) {
     static const struct { uint32_t vita; uint16_t x; } B[] = {
         {SCE_CTRL_UP, 0x0001}, {SCE_CTRL_DOWN, 0x0002}, {SCE_CTRL_LEFT, 0x0004}, {SCE_CTRL_RIGHT, 0x0008},
-        {SCE_CTRL_START, 0x0010}, {SCE_CTRL_SELECT, 0x0020}, {SCE_CTRL_LTRIGGER, 0x0100},
+        {SCE_CTRL_START, 0x0010}, {SCE_CTRL_SELECT, 0x0020}, {SCE_CTRL_LTRIGGER, 0x0100}, {SCE_CTRL_RTRIGGER, 0x0200},
         {SCE_CTRL_CROSS, 0x1000}, {SCE_CTRL_CIRCLE, 0x2000}, {SCE_CTRL_SQUARE, 0x4000}, {SCE_CTRL_TRIANGLE, 0x8000}};
     static int mode;
     if (!mode) { mode = 1; sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG); }
@@ -82,7 +82,7 @@ static void pad_read(uint8_t g[12]) {
     uint16_t b = 0;
     for (unsigned i = 0; i < sizeof B / sizeof B[0]; i++) if (c.buttons & B[i].vita) b |= B[i].x;
     int16_t s[4]; stick(c.lx, c.ly, s); stick(c.rx, c.ry, s + 2);
-    memcpy(g, &b, 2); g[2] = 0; g[3] = c.buttons & SCE_CTRL_RTRIGGER ? 255 : 0; memcpy(g + 4, s, 8); memcpy(last_g, g, 12);
+    memcpy(g, &b, 2); g[2] = g[3] = 0; memcpy(g + 4, s, 8); memcpy(last_g, g, 12);
     static uint32_t last; if (c.buttons != last) { static int n; last = c.buttons; if (n++ < 60) vr_log("  botones %08x\n", (unsigned)last); }
 }
 static uint64_t xinput_get_state(uint32_t esp) {

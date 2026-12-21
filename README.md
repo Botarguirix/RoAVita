@@ -64,7 +64,7 @@ Las direcciones del código están fijadas para ese `.exe`: con otra build no fu
 2. **Runtime nativo** (`tools/rt_native.c`): las funciones de GameMaker más usadas, reescritas a mano en C.
 3. **Arnés de PC** (`tools/h2/`): ejecuta el juego traducido en Windows para comprobar cada cambio antes de llevarlo a la consola.
 4. **Capa de la Vita** (`tools/vita_run/`): archivos, memoria, hilos, ventana y mando de Windows, y Direct3D 11 sobre vitaGL.
-5. **Datos**: `texconv.py` pasa las texturas a 8 bits con paleta y `texpack.py` las junta comprimidas, `shdrconv.py` extrae los shaders, `datacut.py` recorta `data.win` y `fontcut.py` la fuente japonesa, para que todo quepa en la memoria de la Vita.
+5. **Datos**: `texconv.py` pasa las texturas a 8 bits con paleta y `texpack.py` las junta comprimidas, `shdrconv.py` extrae los shaders, `datacut.py` recorta `data.win`, `vitabot.py` pone los botones de la Vita en los avisos y `fontcut.py` la fuente japonesa, para que todo quepa en la memoria de la Vita.
 
 ### Requisitos
 
@@ -89,11 +89,11 @@ La Vita se presenta al juego como un mando de Xbox; se pueden reasignar en el me
 | Vita | Mando de Xbox |
 |---|---|
 | ✕ ○ □ △ | A B X Y |
-| L / R | LB / RT |
+| L / R | LB / RB (esquivar y bloquear) |
 | START / SELECT | Start / Back |
 | Cruceta y sticks | Igual |
 
-Comprobados en la consola: START, ✕, ○, △, la cruceta y los dos sticks. L y R en combate, sin comprobar.
+Comprobados en la consola: START, ✕, ○, △, la cruceta, los dos sticks, y L y R (esquiva con dirección, bloqueo sin ella). LT y RT hacían lo mismo por defecto, así que no se pierde ninguna acción. Los avisos del juego muestran ✕ ○ □ △, L, R, START y SELECT.
 
 **Menú MODS: SELECT + START** durante el juego. Los cambios se aplican al momento y se guardan en la tarjeta. Cada recorte se puede volver a «original»; ninguno cambia las reglas, el daño ni los controles.
 
@@ -162,4 +162,4 @@ Steam App ID **383980**, version 2.1.9.1, build **18481652**; hashes in the Span
 
 ### Building and controls
 
-There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RT, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **SELECT + START** opens the MODS menu: fps (60, fixed 30, automatic), effects (all, reduced, automatic), half-rate HUD, no far background, half-rate CPU players, counter. Every cut can be set back to original and none changes the rules, damage or controls.
+There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RB, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **SELECT + START** opens the MODS menu: fps (60, fixed 30, automatic), effects (all, reduced, automatic), half-rate HUD, no far background, half-rate CPU players, counter. Every cut can be set back to original and none changes the rules, damage or controls.

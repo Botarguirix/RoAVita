@@ -123,6 +123,15 @@ static int game_thread(SceSize args, void *argp) {
     vr_pool_lo = img.base + (img.text_lo - img.base0);
     vr_pool_hi = img.base + (img.text_hi - img.base0);
     vr_log("hueco de .text para el heap del juego: %u KiB en %p\n", (unsigned)((vr_pool_hi - vr_pool_lo) >> 10), (void *)vr_pool_lo);
+    /* textos fijos del .exe con nombres del mando de Xbox: "PULSA MENU" (ocupa tambien el "+" de Switch, que no se usa),
+       y los LB/RB de la pausa y del editor de escenarios. El resto de avisos: vitabot.py */
+    { static const struct { uint32_t a; const char *o, *n; int len; } T[] = {
+          {0x5f00bb8u, "MENU\0+", "START\0", 7}, {0x5f853e2u, "LB\0RB", "L\0\0R\0", 6}, {0x5f8affeu, "LB\0RB", "L\0\0R\0", 6}};
+      for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) {
+          uint8_t *q = P(D(T[i].a));
+          if (memcmp(q, T[i].o, T[i].len)) vr_log("texto de boton %08x: no es el esperado\n", (unsigned)T[i].a);
+          else memcpy(q, T[i].n, T[i].len);
+      } }
     imp_init();
     { extern void rt_text_init(void); rt_text_init(); extern void vr_opt_init(void); vr_opt_init(); }
     { extern void vr_prof_init(void); vr_prof_init(); }
