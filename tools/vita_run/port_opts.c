@@ -121,7 +121,7 @@ uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
     int dt = last ? (int)(t - last) : 16667; last = t; steps++;
     if (t - sec >= 1000000u) { f_steps = steps; f_draws = draws; steps = draws = 0; sec = t; if (!red_on || !(red_desync() || red_alone())) text(); }
     /* en combate el juego ya recupera el tiempo el solo (NetworkAdvanceFrame): saltar dibujos pagaria dos veces lo fijo */
-    extern int rt_adv_cap, rt_adv_n; int fight = 0;
+    extern int rt_adv_cap, rt_adv_n, rt_gameplay(void); int fight = 0;
 #ifndef SIN_TOPE
     fight = rt_adv_n > 0; rt_adv_cap = opt.v[M_FRAMES] == 3 ? TOPE + 1 : TOPE;
 #ifdef BANCO_FIJO
@@ -132,8 +132,10 @@ uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
       if (red_on) rt_ai_half = 0;
       if (opt.v[M_FX] == 2) { if (fx_auto) rt_fx_auto_on++; else rt_fx_auto_off++; } }
     if (!skipped) rt_adv_n = 0;
+    if (red_on) { extern double red_wait_ms; dt -= (int)(red_wait_ms * 1000); }  /* esperar al otro no es ir atrasado: saltar dibujos no lo arregla */
     debt += dt - 16667; if (debt < 0) debt = 0; if (debt > 33000) debt = 33000;
-    int skip = !red_on && (opt.v[M_FRAMES] == 3 ? !skipped : !fight && debt > 6000 && skipped < opt.v[M_FRAMES]) && LD32(D(0x60667a8u)) > 300;  /* no durante la carga */
+    /* en red cada paso del motor es uno de partida: en combate, si va atrasado, se salta un dibujo de cada dos como mucho */
+    int skip = (red_on ? fight && rt_gameplay() && debt > 6000 && !skipped : opt.v[M_FRAMES] == 3 ? !skipped : !fight && debt > 6000 && skipped < opt.v[M_FRAMES]) && LD32(D(0x60667a8u)) > 300;  /* no durante la carga */
     if (skip) { if (!skipped && !LD8(D(0x6066797u))) skip = 0; else ST8(D(0x6066797u), 0); }  /* el juego ya lo habia quitado */
     else if (skipped) ST8(D(0x6066797u), 1);
     skipped = skip ? skipped + 1 : 0;

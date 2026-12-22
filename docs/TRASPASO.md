@@ -327,3 +327,13 @@ El arnés de PC no viaja (3,7 GB): `bash tools/h2/gen.sh` en WSL y `tools/h2/bui
 - **Combate en red a 35–48 pasos/s con la CPU a 444 MHz [CPU-bound]:** lógica ~10,7 + dibujo ~6,3 + motor 2,4–10 ms. La espera de red media fue de 0–6 ms. No es comparable con los 60 de 1 contra 1 sin red (500 MHz, otros personajes): falta medir el mismo combate con y sin red.
 - Al cerrar Vita3K, la .73 lo da por perdido a los 10 s y sigue sola. El aviso «CONEXION PERDIDA» sale arriba a la izquierda y **el recuadro de PSVshell lo tapa**: hay que moverlo.
 - Agente: `call input.submit` no pide el turno de mando y se rechaza; usar `input submit <archivo>`.
+
+### Velocidad en red: saltar dibujos en combate (22-12, `ab_v42.vpk`)
+- **[CPU-bound]** El combate de la noria (Sylvanos-Ori) pide ~19,5 ms por paso a 444 MHz, y en red se dibujaban todos los pasos. Sin red, un combate más ligero (Fortaleza Gélida, ~16,5 ms) va a 60; no es el mismo combate, así que no mide el coste de la red.
+- Ahora, en red y en sala de combate (`rt_gameplay()`), si la consola va atrasada se salta como mucho un dibujo de cada dos. La espera al otro no cuenta como atraso (`red_wait_ms`).
+- **Fuera del combate NO se puede saltar:** los menús gastan azar al dibujar y las copias se separan (paso 360). En combate, 4 parejas en PC con copias que saltan a ritmos distintos (`H2_SALTA=n`, `EXTRA1`/`EXTRA2` en `red_pc.sh`): 0 diferencias en unos 60 000 pasos, menús incluidos.
+- Dos Vita3K con v42: 57 pasos/s, huellas iguales hasta el paso 5999.
+- **✅ Medido en la .73 contra Vita3K, 444 MHz (`work/r73_v42n.txt`):** la noria, mismos luchadores y golpes parecidos: de 35–48 a **57–59 pasos/s, con 32–40 imágenes/s**; huellas iguales hasta el paso 8399. Estuario Pantanoso: 57–59 pasos/s con 55–57 imágenes, iguales hasta el 14 399. Bajar el coste de la lógica (~10,7 ms por paso con Sylvanos y Ori) es lo que falta para 60 imágenes.
+- ✅ El aviso de conexión perdida sale centrado bajo el reloj y se lee con PSVshell puesto.
+- Agente: `fs upload` del mismo archivo al mismo sitio contesta «complete» sin volver a enviarlo; para `red.txt`, que el juego borra al leer, usar cada vez un nombre local nuevo.
+- La .73 perdió la conexión unos minutos (12:11–12:23) sin reiniciarse y sin nada nuestro abierto; causa desconocida.

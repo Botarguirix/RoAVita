@@ -422,6 +422,7 @@ FN(34c7280) { HOT(0x34c7280u);
    Se guarda el resultado de la original por valor (0..1023); otro tipo de valor, la original. */
 extern uint64_t f_554b070(uint32_t, uint32_t, uint32_t);
 static uint8_t igr_k[1024]; static uint32_t igr_v[1024][4]; uint32_t g_igr_n[2];
+int rt_gameplay(void) { uint32_t r = LD32(D(0x6066780u)); double v; if (r >= 1024 || !igr_k[r]) return 0; memcpy(&v, igr_v[r], 8); return v > 0.5; }  /* la sala actual es de combate */
 FN(2272980) {
     uint32_t res = LD32(esp + 12), fr = (esp - 96u) & ~15u, tmp = fr, sp = fr - 64;
     if (rv_heavy(res)) return orig_2272980(esp, ecx, edx);
@@ -1362,7 +1363,7 @@ static void red_dump(void) {
     if (o) for (k = LD32(o + 0x44); k && (in = LD32(k + 8)); k = LD32(k)) fprintf(red_lf, " (%.9g %.9g)", LDF(in + 0xA0), LDF(in + 0xA4));
     fputc(10, red_lf);
 }
-FN(560d1f0) { if (red_on) { uint8_t g[12]; h2_red_pad(g); { extern int h2_nan_ask; if (h2_nan_ask) { h2_nan_ask = 0; h2_nan(esp); } } red_dump(); { static int tb = -1; if (tb < 0) tb = getenv("H2_TURBO") != NULL; if (tb) { uint64_t t = LD64(D(0x60719e8u)); if (t > 20000) ST64(D(0x60719e8u), t - 17000); } } red_step(g, rt_red_hash()); { extern int rt_adv_cap, rt_adv_n; rt_adv_cap = 1; rt_adv_n = 0; } } return orig_560d1f0(esp, ecx, edx); }  /* en la Vita, port_opts.c */
+FN(560d1f0) { if (red_on) { uint8_t g[12]; h2_red_pad(g); { extern int h2_nan_ask; if (h2_nan_ask) { h2_nan_ask = 0; h2_nan(esp); } } red_dump(); { static int tb = -1; if (tb < 0) tb = getenv("H2_TURBO") != NULL; if (tb) { uint64_t t = LD64(D(0x60719e8u)); if (t > 20000) ST64(D(0x60719e8u), t - 17000); } } red_step(g, rt_red_hash()); { extern int rt_adv_cap, rt_adv_n; static int sa = -1, sk; static unsigned ns; if (sa < 0) sa = getenv("H2_SALTA") ? atoi(getenv("H2_SALTA")) : 0; /* H2_SALTA=2: en combate no dibuja uno de cada 2 pasos, como la Vita si va atrasada */ int q = sa && rt_adv_n > 0 && rt_gameplay() && red_n % sa == 0 && !sk; if (q && LD8(D(0x6066797u))) { ST8(D(0x6066797u), 0); sk = 1; if (++ns % 600 == 0) fprintf(stderr, "saltados %u dibujos\n", ns); } else if (sk) { ST8(D(0x6066797u), 1); sk = 0; } rt_adv_cap = 1; rt_adv_n = 0; } } return orig_560d1f0(esp, ecx, edx); }  /* en la Vita, port_opts.c */
 #endif
 FN(5589ee0) { if (red_on) { bench_seed(esp, red_seed ^ red_n * 2654435761u); set_real(LD32(esp + 4), 1); g_esp = esp + 4; return 0; } if (!rt_bench) return orig_5589ee0(esp, ecx, edx); bench_seed(esp, 20261207u + bench_k); set_real(LD32(esp + 4), 1); g_esp = esp + 4; return 0; }  /* randomize() */
 /* random_set_seed(): start_attract_mode pone la hora, que es lo que hacia distinto cada combate */

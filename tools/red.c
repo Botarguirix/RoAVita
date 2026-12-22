@@ -184,6 +184,7 @@ static void recv_steps(void) {
         if (m.hstep != 0xFFFFFFFFu) for (int i = 0; i < 16; i++) if (hsn[i] == m.hstep && hs[i] != m.hash && !desync) { desync = 1; rlog("red: DESINCRONIZADO con el jugador %d en el paso %u (%08x, %08x)\n", k + 1, (unsigned)m.hstep, (unsigned)hs[i], (unsigned)m.hash); }
     }
 }
+double red_wait_ms;  /* lo que se espero al otro en el ultimo paso */
 void red_step(const uint8_t local[12], uint32_t hash) {
     if (!red_on) return;
     static int first = 1; if (first) first = 0; else red_n++;
@@ -199,7 +200,7 @@ void red_step(const uint8_t local[12], uint32_t hash) {
         if (!miss) break;
         nap(); recv_steps(); if (now() - rep > 15) { rep = now(); send_steps(); }
     }
-    double w = now() - t0; if (red_n > 300) { w_sum += w; if (w > w_max) w_max = w; w_late += w > 5; w_n++; }
+    double w = now() - t0; red_wait_ms = w; if (red_n > 300) { w_sum += w; if (w > w_max) w_max = w; w_late += w > 5; w_n++; }
     if (red_n % 1200 == 1199 && w_n) { rlog("red: paso %u, espera media %.2f ms, peor %.1f, mas de 5 ms: %u de %u%s\n", (unsigned)red_n, w_sum / w_n, w_max, (unsigned)w_late, (unsigned)w_n, desync ? ", DESINCRONIZADO" : ", huellas iguales"); w_sum = w_max = 0; w_late = w_n = 0; }
 }
 int red_pad(int k, uint8_t g[12]) { if (k < 0 || k >= N || gone[k]) return 0; memcpy(g, P[k][red_n % HIST].g, 12); return 1; }

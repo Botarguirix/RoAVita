@@ -984,7 +984,7 @@ static void ui_draw(void) {
         if (!tex) tex = ui_tex(256, 80, px);
         else { glBindTexture(GL_TEXTURE_2D, tex); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 80, GL_RGBA, GL_UNSIGNED_BYTE, px); }
     }
-    ui_quad(tex, 60, 6, 512, 160, 1);
+    { extern int red_on; if (red_on) ui_quad(tex, 354, 84, 512, 160, 1); else ui_quad(tex, 60, 6, 512, 160, 1); }  /* aviso de red: centrado y mas abajo, que PSVshell tapa la esquina */
 }
 void vr_gfx_present(void) {
     if (!ready) return;

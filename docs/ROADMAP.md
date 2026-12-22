@@ -191,7 +191,7 @@ Lo que trae el juego (nombres del `.exe`): biblioteca `dp_*` con rollback, adapt
 |---|---|---|---|
 | 10.1 | Partida repetible: misma semilla y mismos botones → mismo estado | 🖥️ | Reloj, fecha y azar comunes; partidas en red aparte (`home_red`), nunca las del jugador |
 | 10.2 | Intercambio de botones por UDP, con retardo, reenvío y huellas | 🖥️ | `tools/red.c`. Dos copias en PC, 5 y 10 % de pérdida: hasta 17 900 pasos idénticos con KO, resultados y vuelta. La espera depende del equipo |
-| 10.3 | LAN (misma red wifi) | 🔶 | ✅ Vista en una Vita real (.73) contra Vita3K, por dirección directa: 14 399 pasos iguales; al cortar al otro, lo da por perdido y sigue; la consola conserva el Wi-Fi. Falta entre dos consolas, encontrándose solas |
+| 10.3 | LAN (misma red wifi) | 🔶 | ✅ Vista en una Vita real (.73) contra Vita3K, por dirección directa: 14 399 pasos iguales; al cortar al otro, lo da por perdido y sigue; combate pesado a 57–59 pasos/s (32–40 imágenes); la consola conserva el Wi-Fi. Falta entre dos consolas, encontrándose solas |
 | 10.4 | Ad hoc (sin router) | ⬜ | Escrito, sin probar. Desde el 22-12 se apaga en todas las salidas para que la consola vuelva al Wi-Fi (`vr_red_down`). Solo se prueba con alguien junto a las consolas |
 | 10.5 | Internet | ⬜ | Escrito (editor de IP:puerto en pantalla), sin probar. Hace falta un puerto abierto en el router del anfitrión (27990 UDP) |
 | 10.6 | Partida completa entre dos Vitas, fluida | ⬜ | Huellas iguales en ambas y espera media por paso; dos consolas a la vez |
