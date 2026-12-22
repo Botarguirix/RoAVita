@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdlib.h>
 #ifndef __vita__
 void h2_log(const char *fmt, ...);
@@ -28,17 +29,74 @@ PASAH(5586e60) PASAH(5643e60) PASAH(5586db0) PASAH(554bc00) PASAH(5594260) PASAH
 
 static inline int rv_heavy(uint32_t rv) { return !((LD32(rv + 0xC) - 1) & 0xFFFFFCu); }  /* cadena, array, puntero u objeto */
 
+/* string_length y string_char_at (los textos del tutorial se recorren letra a letra cada imagen: ~400 llamadas). string_char_at
+   de una letra ASCII devuelve un RefString compartido: la tabla guarda una referencia propia y nunca llega a 0. Lo demas
+   (letras de varios bytes, posiciones fuera del texto o no enteras), la integrada. 1 si lo ha resuelto. */
+static void set_real(uint32_t rv, double v);
+static uint32_t chr_tab[128];
+typedef struct { uint32_t font; char t[8]; double w; } wtent; static wtent wt[512];
+static int str_fast(uint32_t esp, uint32_t id, uint32_t res, uint32_t argc, uint32_t av) {
+#ifndef __vita__
+    { static int sin = -1; if (sin < 0) sin = getenv("H2_SINSTR") != NULL; if (sin) return 0; }
+#endif
+    uint32_t a0 = av, st, p;  /* av: las copias de los argumentos, seguidas */ if (!argc || RV_KIND(a0) != K_STRING || !(st = LD32(a0)) || !(p = LD32(st))) return 0;
+    const unsigned char *t = P(p);
+    if (id == LD32(D(0x5fb3ca4u)) && argc == 1) {  /* string_length: letras UTF-8 */
+        uint32_t n = 0; for (; *t; t++) n += (*t & 0xC0) != 0x80;
+        set_real(res, n); return 1;
+    }
+    if (id == LD32(D(0x5fb3dbcu)) && argc == 1) {  /* string_width de textos cortos (letras): por fuente y texto */
+        char k[8] = {0}; uint32_t n = 0, font = LD32(D(0x5fc79e8u));
+        for (; t[n]; n++) { if (n == 7) return 0; k[n] = (char)t[n]; }
+        uint32_t h = font * 0x9E3779B1u; for (int j = 0; j < 8; j++) h = (h ^ (uint8_t)k[j]) * 16777619u; h = (h ^ (h >> 15)) & 511u;
+        if (wt[h].font == font && font && !memcmp(wt[h].t, k, 8)) { set_real(res, wt[h].w); return 1; }
+        return -(int)h - 1;  /* la integrada, y se guarda */
+    }
+    if (id == LD32(D(0x5fb3cacu)) && argc == 2) {  /* string_char_at(texto, i) */
+        uint32_t a1 = av + 16; if (RV_KIND(a1) != K_REAL) return 0;
+        double d = LDD(a1); if (!(d >= 1 && d < 1e6) || d != (double)(int32_t)d) return 0;
+        uint32_t i = (uint32_t)d, k = 1; const unsigned char *q = t;
+        for (; *q && k < i; q++) { if (*q & 0x80) return 0; k++; }
+        unsigned char c = *q; if (!c || (c & 0x80)) return 0;
+        uint32_t r = chr_tab[c];
+        if (!r) {
+            uint32_t sp = (esp - 96u) & ~15u, s = yy_new(sp, 12), b; if (!s) return 0;
+            b = yy_alloc(sp, 2); if (!b) return 0; ST8(b, c); ST8(b + 1, 0);
+            ST32(s, b); ST32(s + 4, 1); ST32(s + 8, 1); chr_tab[c] = r = s;
+        }
+        ST32(r + 4, LD32(r + 4) + 1); ST32(res, r); ST32(res + 4, 0); ST32(res + 8, 0); ST32(res + 12, K_STRING); return 1;
+    }
+    return 0;
+}
+static int tt_rec; static void tt_logb(uint32_t id, uint32_t argc, uint32_t a);
 /* CallLegacyFunction(self, other, RValue &res, argc, id, RValue **args): puente del GML a las integradas */
 FN(5549fd0) { HOT(0x5549fd0u);
     uint32_t res = LD32(esp + 12), argc = LD32(esp + 16), ent = LD32(D(0x6063b90u)) + LD32(esp + 20) * 0x4Cu, av = LD32(esp + 24);
     uint32_t a = (esp - 64u - 16u * argc) & ~15u, sp = a - 32u;
     for (uint32_t i = 0; i < argc; i++) memcpy(P(a + 16u * i), P(LD32(av + 4u * i)), 16);
+    if (tt_rec) tt_logb(LD32(esp + 20), argc, a);
     if (rv_heavy(res)) { ST32(sp, res); rtn_401680_slow(sp, ecx, edx); }
     ST32(res + 8, 0); ST32(res + 12, 5); ST32(res, 0);
+#ifdef CMP_EV
+    int sf = str_fast(esp, LD32(esp + 20), res, argc, a);
+    if (sf > 0) { static uint32_t c, bad; uint32_t mine = (esp - 4096u) & ~15u; memcpy(P(mine), P(res), 16);
+        ST32(res + 12, 5); ST32(res, 0); ST32(res + 4, 0);
+        { uint32_t prev = LD32(D(0x604ba5cu)); ST32(D(0x604ba5cu), ent); ST32(sp, res); ST32(sp + 4, LD32(esp + 4)); ST32(sp + 8, LD32(esp + 8)); ST32(sp + 12, argc); ST32(sp + 16, a); dispatch(LD32(ent + 0x40))(sp - 4, ent, edx); ST32(D(0x604ba5cu), prev); }
+        int ok = RV_KIND(res) == RV_KIND(mine) && (RV_KIND(res) == K_REAL ? LDD(res) == LDD(mine) : !strcmp(P(LD32(LD32(res))), P(LD32(LD32(mine)))));
+        bad += !ok; if (++c % 20000 == 0) h2_log("TEXTOS: %u, %u distintos\n", c, bad);
+        if (RV_KIND(mine) == K_STRING) ST32(LD32(mine) + 4, LD32(LD32(mine) + 4) - 1);
+        g_esp = esp + 4; return res; }
+#else
+    int sf = str_fast(esp, LD32(esp + 20), res, argc, a);
+    if (sf > 0) { g_esp = esp + 4; return res; }
+#endif
     uint32_t prev = LD32(D(0x604ba5cu)); ST32(D(0x604ba5cu), ent);
     ST32(sp, res); ST32(sp + 4, LD32(esp + 4)); ST32(sp + 8, LD32(esp + 8)); ST32(sp + 12, argc); ST32(sp + 16, a);
     dispatch(LD32(ent + 0x40))(sp - 4, ent, edx);
     ST32(D(0x604ba5cu), prev);
+    if (sf < 0 && RV_KIND(res) == K_REAL) {  /* string_width: guardar */
+        wtent *e = &wt[-sf - 1]; memset(e->t, 0, 8); strncpy(e->t, P(LD32(LD32(a))), 7); e->font = LD32(D(0x5fc79e8u)); e->w = LDD(res);
+    }
     g_esp = esp + 4; return res;
 }
 
@@ -1002,7 +1060,13 @@ FN(ec1e80) {
 extern uint64_t text_outline(uint32_t, uint32_t, uint32_t, uint64_t (*)(uint32_t, uint32_t, uint32_t), uint32_t);
 FN(d8ca30) { return text_outline(esp, ecx, edx, orig_d8ca30, 1); }  /* draw_white_text_outline */
 FN(d8b1f0) { return text_outline(esp, ecx, edx, orig_d8b1f0, 2); }  /* draw_text_outline_color */
+static uint64_t text_outline_(uint32_t esp, uint32_t ecx, uint32_t edx);
+static void tt_logs(uint32_t kind, uint32_t esp);
 FN(da4f30) {
+    if (tt_rec) { tt_logs(3, esp); tt_rec = 0; uint64_t r = text_outline_(esp, ecx, edx); tt_rec = 1; return r; }
+    return text_outline_(esp, ecx, edx);
+}
+static uint64_t text_outline_(uint32_t esp, uint32_t ecx, uint32_t edx) {
 #ifndef __vita__
     { static int sin = -1; if (sin < 0) sin = getenv("H2_SINEXT") != NULL; if (sin) return orig_da4f30(esp, ecx, edx); }  /* para comparar */
 #endif
@@ -1010,6 +1074,112 @@ FN(da4f30) {
 
 /* ---- scripts de GML recortados: f(self, other, res, argc, args) */
 static inline void res_clear(uint32_t esp, uint32_t res) { if (rv_heavy(res)) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, res); rtn_401680_slow(sp, 0, 0); } ST32(res, 0); ST32(res + 4, 0); ST32(res + 8, 0); ST32(res + 12, 0); }
+
+/* draw_tutorial_text(texto, letras, ...): el cuadro de texto del tutorial. Cada imagen recorre el texto letra a letra (string_char_at,
+   string_insert, string_width...) para montar lo visible y luego pinta: draw_sprite_stretched_ext y draw_sprite_stretched (el cuadro),
+   dos draw_set_blend_mode, draw_text_outline_color_ext y la flecha (draw_sprite_ext, que parpadea con una variable). Se graban esas
+   llamadas con sus argumentos y, mientras argumentos, x, y, fuente y fase del parpadeo sean los mismos, se repiten sin montar el texto. */
+extern uint64_t f_5586db0(uint32_t, uint32_t, uint32_t), f_32f3d70(uint32_t, uint32_t, uint32_t);
+#define TT_OPS 16
+#define TT_OPB 144
+static uint32_t tt_fend, tt_g, tt_log, tt_n, tt_bad, tt_valid, tt_klen; static uint8_t tt_key[2048];
+static void tt_op_add(uint32_t kind, uint32_t id, uint32_t n, uint32_t src, int ptrs) {
+    if (tt_n >= TT_OPS || n > 8) { tt_bad = 1; return; }
+    uint32_t o = tt_log + TT_OPB * tt_n++; ST32(o, kind); ST32(o + 4, n); ST32(o + 8, id); ST32(o + 12, 0);
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t r = ptrs ? LD32(src + 4u * i) : src + 16u * i, k = RV_KIND(r), d = o + 16 + 16 * i;
+        if (k != K_REAL && k != K_STRING) { tt_bad = 1; ST32(o + 4, i); return; }
+        memcpy(P(d), P(r), 16); if (k == K_STRING) { uint32_t q = LD32(d); if (!q) { tt_bad = 1; ST32(o + 4, i); return; } ST32(q + 4, LD32(q + 4) + 1); }
+    }
+}
+static void tt_logb(uint32_t id, uint32_t argc, uint32_t a) {
+    if (id == LD32(D(0x5fb42c4u))) tt_op_add(1, D(0x5fb42c4u), argc, a, 0);  /* draw_sprite_stretched_ext */
+    else if (id == LD32(D(0x5fb3e0cu))) tt_op_add(1, D(0x5fb3e0cu), argc, a, 0);  /* draw_sprite_stretched */
+}
+static void tt_logs(uint32_t kind, uint32_t esp) { uint32_t j = tt_n; tt_op_add(kind, 0, LD32(esp + 16), LD32(esp + 20), 1); if (tt_n > j) ST32(tt_log + TT_OPB * j + 12, LD32(D(0x5fc79e8u))); }  /* con la fuente de ese momento */
+static void tt_free(uint32_t esp, uint32_t log) {
+    for (uint32_t j = 0; j < TT_OPS; j++) { uint32_t o = log + TT_OPB * j, k = LD32(o);
+        if (k && k != 4) for (uint32_t i = 0; i < LD32(o + 4); i++) { uint32_t d = o + 16 + 16 * i; if (rv_heavy(d)) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, d); rtn_401680_slow(sp, 0, 0); } }
+        ST32(o, 0); }
+}
+#ifndef MARCAS
+FN(5586db0) { if (tt_rec) { if (tt_n >= TT_OPS) tt_bad = 1; else { uint32_t o = tt_log + TT_OPB * tt_n++; ST32(o, 4); ST32(o + 4, 10); ST32(o + 8, 0); ST32(o + 12, 0); memcpy(P(o + 16), P(esp + 4), 40); } }
+    return orig_5586db0(esp, ecx, edx); }
+#endif
+FN(32f3d70) {  /* draw_set_blend_mode */
+    if (tt_rec) { tt_logs(2, esp); tt_rec = 0; uint64_t r = orig_32f3d70(esp, ecx, edx); tt_rec = 1; return r; }
+    return orig_32f3d70(esp, ecx, edx);
+}
+static int tt_var(uint32_t esp, uint32_t self, uint32_t ida, double *v) {
+    uint32_t fr = (esp - 96u) & ~15u, tmp = fr, sp = fr - 64;
+    ST32(tmp, 0); ST32(tmp + 4, 0); ST32(tmp + 8, 0); ST32(tmp + 12, 5);
+    ST32(sp, self); ST32(sp + 4, LD32(D(ida))); ST32(sp + 8, 0x80000000u); ST32(sp + 12, tmp); f_554b070(sp - 4, 0, 0);
+    if (RV_KIND(tmp) != K_REAL) { if (rv_heavy(tmp)) { ST32(sp, tmp); rtn_401680_slow(sp, 0, 0); } return 0; }
+    *v = LDD(tmp); return 1;
+}
+static void tt_play(uint32_t esp, uint32_t self, uint32_t other, uint32_t log) {
+    uint32_t fr = (esp - 640u) & ~15u, ar = fr, pt = fr + 160, rs = fr + 200, sp = fr - 96;
+    for (uint32_t j = 0; j < tt_n; j++) { uint32_t o = log + TT_OPB * j, k = LD32(o), n = LD32(o + 4);
+        if (k == 4) { memcpy(P(sp), P(o + 16), 40); call(f_5586db0, sp, 0); continue; }
+        memcpy(P(ar), P(o + 16), 16 * n); for (uint32_t i = 0; i < n; i++) ST32(pt + 4 * i, ar + 16 * i);
+        ST32(rs, 0); ST32(rs + 4, 0); ST32(rs + 8, 0); ST32(rs + 12, 5);
+        if (k == 3) ST32(D(0x5fc79e8u), LD32(o + 12));
+        if (k == 1) builtin(sp, LD32(o + 8), rs, self, other, n, ar);
+        else { ST32(sp, self); ST32(sp + 4, other); ST32(sp + 8, rs); ST32(sp + 12, n); ST32(sp + 16, pt); call(k == 2 ? f_32f3d70 : f_da4f30, sp, 0); }
+        res_clear(esp, rs);
+    }
+}
+#ifdef CMP_EV
+static int tt_same(uint32_t a, uint32_t b, uint32_t n) {
+    for (uint32_t j = 0; j < n; j++) { uint32_t o = a + TT_OPB * j, q = b + TT_OPB * j, k = LD32(o), m = LD32(o + 4);
+        if (k != LD32(q) || m != LD32(q + 4) || LD32(o + 8) != LD32(q + 8) || LD32(o + 12) != LD32(q + 12)) return 0;
+        if (k == 4) { if (memcmp(P(o + 16), P(q + 16), 40)) return 0; continue; }
+        for (uint32_t i = 0; i < m; i++) { uint32_t x = o + 16 + 16 * i, y = q + 16 + 16 * i;
+            if (RV_KIND(x) != RV_KIND(y)) return 0;
+            if (RV_KIND(x) == K_REAL ? LD64(x) != LD64(y) : strcmp(P(LD32(LD32(x))), P(LD32(LD32(y))))) return 0; }
+    }
+    return 1;
+}
+#endif
+FN(2f07e80) {
+#ifdef MARCAS
+    return orig_2f07e80(esp, ecx, edx);
+#endif
+    uint32_t self = LD32(esp + 4), other = LD32(esp + 8), res = LD32(esp + 12), argc = LD32(esp + 16), av = LD32(esp + 20);
+#ifndef __vita__
+    { static int sin = -1; if (sin < 0) sin = getenv("H2_SINTUT") != NULL; if (sin) return orig_2f07e80(esp, ecx, edx); }
+#endif
+    if (tt_rec || argc > 8) return orig_2f07e80(esp, ecx, edx);
+    if (!tt_g) { tt_g = yalloc(esp, 2 * TT_OPS * TT_OPB); if (!tt_g) return orig_2f07e80(esp, ecx, edx); memset(P(tt_g), 0, 2 * TT_OPS * TT_OPB); }
+    uint8_t k[2048]; uint32_t kl = 0; double v[3];
+    if (!tt_var(esp, self, 0x5faafdcu, &v[0]) || !tt_var(esp, self, 0x5faafe4u, &v[1]) || !tt_var(esp, self, 0x5faafa4u, &v[2])) return orig_2f07e80(esp, ecx, edx);
+    static double tt_raw, tt_rawk; tt_raw = v[2];
+    { double f = fmod(v[2], 400.0); if (fmod(f, 200.0) >= 194.0) return orig_2f07e80(esp, ecx, edx);  /* cerca del cambio de la flecha (se adelanta 1-2) */
+      v[2] = f < 200.0; }
+    memcpy(k, v, 24); kl = 24; uint32_t fo = LD32(D(0x5fc79e8u)); memcpy(k + kl, &fo, 4); kl += 4; memcpy(k + kl, &argc, 4); kl += 4;
+    for (uint32_t i = 0; i < argc; i++) { uint32_t r = LD32(av + 4u * i), t = RV_KIND(r); k[kl++] = (uint8_t)t;
+        if (t == K_REAL) { memcpy(k + kl, P(r), 8); kl += 8; }
+        else if (t == K_STRING && LD32(r)) { const char *s = P(LD32(LD32(r))); size_t n = strlen(s) + 1; if (kl + n > sizeof k - 16) return orig_2f07e80(esp, ecx, edx); memcpy(k + kl, s, n); kl += (uint32_t)n; }
+        else return orig_2f07e80(esp, ecx, edx);
+    }
+    if (tt_valid && kl == tt_klen && !memcmp(k, tt_key, kl)) {
+#ifdef CMP_EV
+        static uint32_t c, bad; uint32_t n0 = tt_n; tt_log = tt_g + TT_OPS * TT_OPB; tt_free(esp, tt_log); tt_n = 0; tt_bad = 0;
+        tt_rec = 1; uint64_t r = orig_2f07e80(esp, ecx, edx); tt_rec = 0;
+        { int d = tt_bad || tt_n != n0 || !tt_same(tt_g, tt_log, n0) || tt_fend != LD32(D(0x5fc79e8u)); bad += d;
+          if (d && bad < 8) { h2_log("TUT distinto: bad %u n %u/%u t %.3f grabado %.3f\n", tt_bad, tt_n, n0, tt_raw, tt_rawk); for (uint32_t j = 0; j < tt_n && j < n0; j++) { uint32_t o = tt_g + TT_OPB * j, q = tt_log + TT_OPB * j; h2_log("  op %u k %u/%u n %u/%u %s\n", j, LD32(o), LD32(q), LD32(o + 4), LD32(q + 4), tt_same(o, q, 1) ? "=" : "DISTINTO");
+            if (!tt_same(o, q, 1)) for (uint32_t i = 0; i < 10; i++) h2_log("    %08x %08x\n", LD32(o + 16 + 4 * i), LD32(q + 16 + 4 * i)); } } } if (++c % 200 == 0) h2_log("TUTORIAL: %u repetidos, %u distintos (%u llamadas)\n", c, bad, n0);
+        tt_free(esp, tt_log); tt_n = n0; tt_log = tt_g; return r;
+#else
+        res_clear(esp, res); tt_play(esp, self, other, tt_g); ST32(D(0x5fc79e8u), tt_fend); g_esp = esp + 4; return res;
+#endif
+    }
+    tt_log = tt_g; tt_free(esp, tt_log); tt_n = 0; tt_bad = 0; tt_valid = 0;
+    tt_rec = 1; uint64_t r = orig_2f07e80(esp, ecx, edx); tt_rec = 0;
+    tt_fend = LD32(D(0x5fc79e8u));
+    if (!tt_bad) { memcpy(tt_key, k, kl); tt_klen = kl; tt_valid = 1; tt_rawk = tt_raw; }
+    return r;
+}
 /* ds_list_create_track / ds_list_destroy_track: rastreador de depuracion que el juego dejo puesto; por cada lista guardaba la
    pila de llamadas entera en un mapa que solo lee ds_tracking_dump. Aqui, la lista y nada mas. */
 FN(408ed0) { uint32_t res = LD32(esp + 12), sp = (esp - 64u) & ~15u; res_clear(esp, res); builtin(sp, D(0x5fb394cu), res, LD32(esp + 4), LD32(esp + 8), 0, sp + 32); g_esp = esp + 4; return res; }

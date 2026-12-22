@@ -40,7 +40,7 @@ Abismo, tutoriales y Práctica (22-12, .76, misma configuración):
 
 - Los turnos de los botones ya no dependen de la sala 3: valen en cualquier sala con una instancia del cursor de selección (`css_room()`; el Abismo es la sala 78).
 - Textos del tutorial: `draw_text_outline_color_ext` (`FN(da4f30)`) va por `text_outline` y `draw_text_ext` (0x5581e50) por la grabación de `rt_text.c`; cadenas de hasta 255 letras. En el PC, píxeles iguales; 9 → 2,9 ms en la Vita.
-- Lo que queda en el tutorial: `draw_tutorial_text` monta el texto visible letra a letra cada imagen (`string_char_at`/`string_length` por `dispatch_builtin`: 5,7 ms solo en llamadas), cambia de modo de mezcla y dibuja los iconos de botones moviéndose. Para guardarlo hay que reproducir esos cambios de estado: sin hacer.
+- Tutorial (22-12, g11): `draw_tutorial_text` (`FN(2f07e80)`) graba sus llamadas de dibujo (dos draw_sprite_stretched, dos draw_set_blend_mode, el texto con la fuente de ese momento y la flecha) y las repite mientras argumentos, x, y, fuente y fase del parpadeo sean iguales; cerca del cambio de la flecha, la original. `string_length`/`string_char_at`/`string_width` rápidos en `str_fast`. PC: 1400 repeticiones comparadas, 0 distintas (`-DCMP_EV`); píxeles iguales. Vita: 6,5 → 1,7 ms; tutorial 44 → 51 img/s.
 - ⚠️ Navegar con el agente: tras instalar, la primera pulsación se pierde a veces; relanzar (`otra.sh`) y `start:120:20 cross:150:12`. Una pasada desviada cambió «Mi región» (En línea) de N/A a WC en la partida guardada.
 - La compilación con marcas necesita `MARCAS=1 DEFS=-DMARCAS` (sin `MARCAS=1`, `engine_over.sh` no recompila los `PASA` y el enlace falla).
 

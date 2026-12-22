@@ -1,5 +1,5 @@
 """Prepara el icono y la LiveArea de la VPK privada a partir de las imagenes del usuario.
-Entrada (work/livearea/orig): icono.png, carga.png (al abrir el juego), fondo.png (pagina) y logo.webp (boton de inicio).
+Entrada (work/livearea/orig): icono.png, carga.png (al abrir el juego), fondo.png (pagina) y logo.png sobre negro o logo.webp sobre blanco (boton de inicio).
 Salida (work/livearea): icon0 128x128, pic0 960x544, bg 840x500, startup 280x158, template.xml.
 La Vita solo acepta PNG de 8 bits con paleta de 256 colores y sin transparencia (si no, error 0x8010113D).
 Las imagenes llevan arte del juego: no van al repositorio.   Uso: python tools/vita_run/livearea.py"""
@@ -23,7 +23,13 @@ def save(im, name):
 
 
 def logo():
-    """El logo sin su fondo blanco (solo el blanco que toca el borde), sobre azul noche."""
+    """Boton de inicio: logo.png (sobre negro) o logo.webp (sobre blanco, se quita el blanco que toca el borde), centrado en 280x158."""
+    if os.path.exists(f"{D}/orig/logo.png"):
+        im = Image.open(f"{D}/orig/logo.png").convert("RGB")
+        box = im.point(lambda v: 255 if v > 24 else 0).convert("L").getbbox(); im = im.crop(box)
+        s = min(268 / im.width, 148 / im.height); z = (round(im.width * s), round(im.height * s))
+        bg = Image.new("RGB", (280, 158), (0, 0, 0)); bg.paste(im.resize(z, Image.LANCZOS), ((280 - z[0]) // 2, (158 - z[1]) // 2))
+        return bg
     im = Image.open(f"{D}/orig/logo.webp").convert("RGB"); w, h = im.size
     big = Image.new("RGB", (w + 40, h + 40), (255, 255, 255)); big.paste(im, (20, 20))
     m = big.copy(); ImageDraw.floodfill(m, (0, 0), (255, 0, 255), thresh=40)
