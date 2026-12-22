@@ -12,22 +12,24 @@
    - Rendimiento: pasos de juego y dibujos por segundo, arriba a la izquierda (vr_ui_text, gfx.c).
    Se guardan en ux0:data/rivals/mods.ini, una linea por opcion; si no existe se leen las de opciones.txt (hasta la v0.3.1). */
 #include <stdio.h>
+#include <errno.h>
 #include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
 #include "vr.h"
 #include <stdlib.h>
 #include "rt_native.h"
 #include "mods_ui.h"
+#include "fontmod.h"
 
 #ifndef TOPE
 #define TOPE 2  /* pasos de partida por imagen, como mucho */
 #endif
 #define FILE_INI "ux0:data/rivals/mods.ini"
 #define FILE_OLD "ux0:data/rivals/opciones.txt"
-enum { M_FRAMES, M_FX, M_HUD, M_BG, M_AI, M_PERF, M_CLOSE, M_COUNT };
-static struct { int v[M_CLOSE]; } opt = {{1, 0, 0, 0, 0, 1}};
-static const int MAXV[M_CLOSE] = {4, 3, 2, 2, 2, 2};
-static const char *const KEY[M_CLOSE] = {"frames", "fx", "hud", "background", "ai", "perf"};
+enum { M_FRAMES, M_FX, M_HUD, M_BG, M_AI, M_FONT, M_PERF, M_CLOSE, M_COUNT };
+static struct { int v[M_CLOSE]; } opt = {{1, 0, 0, 0, 0, 0, 1}};
+static int MAXV[M_CLOSE] = {4, 3, 2, 2, 2, FM_MAX, 2};
+static const char *const KEY[M_CLOSE] = {"frames", "fx", "hud", "background", "ai", "font", "perf"};
 extern int rt_hud_half, rt_fondo, rt_ai_half;
 char vr_ui_text[400]; volatile int vr_ui_ver;  /* contador: texto a pintar; vacio, nada */
 uint32_t *vr_mods_px; volatile int vr_mods_open, vr_mods_ver, vr_mods_up;  /* panel (gfx.c): puntos, abierto, version pintada y version subida */
@@ -51,11 +53,11 @@ static void text(void) {
 }
 /* etiquetas bilingues, como en Valdis: el menu se entiende antes de elegir el idioma del juego */
 static void panel(void) {
-    static const char *const N[M_COUNT] = {"Imágenes / Frame rate", "Efectos / Effects", "Marcador / HUD", "Fondo / Background", "IA / CPU players", "Rendimiento / Performance", "Cerrar / Close"};
+    static const char *const N[M_COUNT] = {"Imágenes / Frame rate", "Efectos / Effects", "Marcador / HUD", "Fondo / Background", "IA / CPU players", "Fuente / Font", "Rendimiento / Performance", "Cerrar / Close"};
     static const char *const V[M_CLOSE][4] = {{"60 (original)", "Automático 60-30 / Automatic", "Automático 60-20 / Automatic", "30 fijas / Locked 30"}, {"Original", "Reducidos / Reduced", "Automático / Automatic"},
-        {"Original", "A medio ritmo / Half rate"}, {"Original", "Sin fondo lejano / No far layers"}, {"Original", "A medio ritmo / Half rate"}, {"NO / OFF", "SÍ / ON"}};
+        {"Original", "A medio ritmo / Half rate"}, {"Original", "Sin fondo lejano / No far layers"}, {"Original", "A medio ritmo / Half rate"}, {""}, {"NO / OFF", "SÍ / ON"}};
     char r[M_COUNT][MUI_ROW];
-    for (int i = 0; i < M_COUNT; i++) { if (i < M_CLOSE) snprintf(r[i], MUI_ROW, "%s: < %s >", N[i], V[i][opt.v[i]]); else snprintf(r[i], MUI_ROW, "%s", N[i]); }
+    for (int i = 0; i < M_COUNT; i++) { if (i < M_CLOSE) snprintf(r[i], MUI_ROW, "%s: < %s >", N[i], i == M_FONT ? fm_name(opt.v[i]) : V[i][opt.v[i]]); else snprintf(r[i], MUI_ROW, "%s", N[i]); }
     while (vr_mods_up != vr_mods_ver) sceKernelDelayThread(1000);  /* el hilo de dibujo aun esta leyendo el panel anterior */
     mui_draw(vr_mods_px, "MODS", (const char (*)[MUI_ROW])r, M_COUNT, sel, "Cruceta: elegir y cambiar - Círculo o L+R+SELECT: cerrar\nD-pad: choose and change - Circle or L+R+SELECT: close");
     __sync_synchronize(); vr_mods_ver++;
@@ -63,6 +65,7 @@ static void panel(void) {
 static void change(int d) {
     static const int O[4] = {0, 3, 1, 2};  /* imagenes: 60, 30 y los automaticos */
     if (sel == M_FRAMES) { int k = 0; while (O[k] != opt.v[0]) k++; opt.v[0] = O[(k + 4 + d) % 4]; } else opt.v[sel] = (opt.v[sel] + MAXV[sel] + d) % MAXV[sel];
+    if (sel == M_FONT) while (!fm_select(opt.v[M_FONT]) && opt.v[M_FONT]) opt.v[M_FONT] = (opt.v[M_FONT] + MAXV[M_FONT] + (d < 0 ? -1 : 1)) % MAXV[M_FONT];  /* la que no se lee, se salta */
     apply(); save(); text();
 }
 static int combo(uint32_t b) {
@@ -152,8 +155,9 @@ FX(3cc65f0)  /* draw_clouds_fg_Draw_0 */
 FX(3cc6ee0)  /* draw_clouds_fg2_Draw_0 */
 FX(38aa1e0)  /* wind_obj_Draw_0 */
 void vr_opt_init(void) {
+    fm_init("ux0:data/rivals/data.win", "app0:fuentes", "ux0:data/rivals/fuentes"); MAXV[M_FONT] = fm_count();
     load();
-    { FILE *f = fopen("ux0:data/rivals/banco.txt", "r"); if (f) { rt_bench = fgetc(f) == '2' ? 2 : 1; fclose(f); opt.v[M_FRAMES] = opt.v[M_FX] = 0;
+    { FILE *f = fopen("ux0:data/rivals/banco.txt", "r"); if (f) { rt_bench = fgetc(f) == '2' ? 2 : 1; fclose(f); opt.v[M_FRAMES] = opt.v[M_FX] = opt.v[M_FONT] = 0;
 #ifdef HUD_BANCO
       opt.v[M_HUD] = 1;
 #else
@@ -177,8 +181,10 @@ void vr_opt_init(void) {
       vr_log("banco fijo: 1 paso de partida por imagen\n");
 #endif
       vr_log("banco de pruebas: semilla fija, HUD %s, fondo %s, IA %s, efectos %s\n", opt.v[M_HUD] ? "a medio ritmo" : "original", opt.v[M_BG] ? "sin fondo lejano" : "original", opt.v[M_AI] ? "a medio ritmo" : "original", opt.v[M_FX] == 2 ? "automaticos" : opt.v[M_FX] ? "reducidos" : "todos"); } }
-    { FILE *f = fopen("ux0:data/rivals/mods_prueba.txt", "r"); if (f) { test_combo = 1; fclose(f); vr_log("mods: SELECT + triangulo tambien abre el menu (prueba)\n"); } }
+    { FILE *f = fopen("ux0:data/rivals/mods_prueba.txt", "r"); if (f) { test_combo = 1; fclose(f); vr_log("mods: SELECT + triangulo tambien abre el menu (prueba)\n"); } else vr_log("mods: sin mods_prueba.txt (%d)\n", errno); }
     if (!mui_font("app0:fuentes/jersey15.ttf")) vr_log("mods: sin letra (app0:fuentes/jersey15.ttf)\n");
+    if (!fm_select(opt.v[M_FONT])) opt.v[M_FONT] = 0;
+    vr_log("fuente: %s (%d en la lista)\n", fm_name(fm_current()), fm_count());
     apply(); text();
     dispatch_override(0x46c8250u, fx_46c8250);
     dispatch_override(0x46d0780u, fx_46d0780);

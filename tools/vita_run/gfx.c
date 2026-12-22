@@ -19,6 +19,7 @@
 #include "vr.h"
 #include "gfxq_names.h"
 #include "gfx.h"
+#include "fontmod.h"
 
 #define SCREEN_H 544
 #define VRAM_POOL (98u << 20)     /* CDRAM para vitaGL; el resto, para el heap del juego */
@@ -319,6 +320,7 @@ static void page_load(gtex *t) {
         if (r != 1024 + sz) { vr_log("  pagina %08x: no se puede leer\n", (unsigned)t->page); t->page = 0; return; }
     }
     uint64_t t1 = sceKernelGetProcessTimeWide();
+    for (int i = 0; i < 256; i++) if (page_ids[i] == t->page && fm_page_used(i)) { uint32_t pc[256]; memcpy(pc, pal, 1024); fm_patch(i, page_buf, t->w, t->h, pc); break; }  /* fuente de MODS */
     memcpy(zone + (uint32_t)k * UNIT, page_buf, sz); memcpy(zpal + k * 1024, pal, 1024); memcpy(zcol[k], pal, 1024); t->slot = k;
     for (uint32_t i = 0; i < n; i++) owner[(uint32_t)k + i] = t;
     npages++; t->used = frame;
@@ -986,6 +988,8 @@ static void ui_draw(void) {
 }
 void vr_gfx_present(void) {
     if (!ready) return;
+    { static int seen; if (seen != vr_font_ver) { seen = vr_font_ver;  /* otra fuente en MODS: las paginas con letras se vuelven a leer */
+        for (int i = 0; i < 256; i++) if (page_ids[i] && fm_page_used(i)) for (uint32_t u = 0; u < NUNIT; u++) if (owner[u] && owner[u]->page == page_ids[i]) drop(owner[u]); } }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     mods_draw(); ui_draw();
     vglSwapBuffers(GL_FALSE);

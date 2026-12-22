@@ -55,7 +55,7 @@ void mui_draw(uint32_t *px, const char *title, const char (*row)[MUI_ROW], int n
     rect(px, 0, 0, MUI_W, MUI_H, C(16, 16, 32, 235)); rect(px, 0, 0, MUI_W, 3, C(255, 204, 0, 255));
     text(px, 20, 12, title, 34, C(255, 204, 0, 255));
     for (int k = 0; k < n; k++) {
-        int y = 56 + k * 34; if (k == sel) rect(px, 10, y - 4, MUI_W - 10, y + 28, C(32, 64, 96, 242));
+        int y = 54 + k * 31; if (k == sel) rect(px, 10, y - 4, MUI_W - 10, y + 28, C(32, 64, 96, 242));
         text(px, 24, y, row[k], 24, k == sel ? C(255, 224, 0, 255) : C(255, 255, 255, 255));
     }
     for (int y = MUI_H - 52; *help; y += 22) {  /* una o dos lineas */

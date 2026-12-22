@@ -66,7 +66,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 |---|---|
 | 8.3 Personajes y escenarios del Workshop (archivos locales) | ⬜ |
 | 8.4 Menú de trucos a partir de las herramientas de prueba | ⬜ |
-| Fuentes en el menú MODS (obligatorio en ports nuevos, `_VitaComun` 14) | ⬜ |
+| Fuentes en el menú MODS (obligatorio en ports nuevos, `_VitaComun` 14) | ✅ 22-12, en la .76: Original + las 15 del paquete + `.ttf` de `ux0:data/rivals/fuentes`; se cambian las letras de las 6 fuentes de data.win (los títulos grandes son dibujos y no cambian) |
 
 ---
 
