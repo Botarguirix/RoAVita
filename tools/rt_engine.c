@@ -1247,20 +1247,34 @@ FN(cfca80) {
     if (c[n].t == t && !rv_heavy(res)) { memcpy(P(res), c[n].v, 16); g_esp = esp + 4; return res; }
     uint64_t r = orig_cfca80(esp, ecx, edx); c[n].t = rv_heavy(res) ? 0 : t; memcpy(c[n].v, P(res), 16); return r;
 }
-#ifdef __vita__
 /* En cada paso mira todos los mandos y, si se toca uno sin dueno, anade un jugador. La Vita solo tiene el 0: cuando ya es de
-   alguien (gamepad_in_use) no hay nada que buscar, y se repite lo que contesto la ultima vez que paso eso. */
+   alguien (gamepad_in_use) no hay nada que buscar, y se repite lo que contesto la ultima vez que paso eso. En red hay uno por
+   jugador: tienen que tener dueno todos (si no, el tercero no podia entrar). En el PC, solo en red, para que las pruebas lo vean. */
+extern int red_players(void);
 extern uint64_t f_cfc660(uint32_t, uint32_t, uint32_t);
 FN(d75710) {
+#ifndef __vita__
+    if (!red_on) return orig_d75710(esp, ecx, edx);
+    static int one = -1; if (one < 0) one = getenv("H2_UNMANDO") != NULL;  /* repetir el fallo de la v43 */
+#endif
     static uint8_t last[16]; static int known; uint32_t res = LD32(esp + 12), sp = (esp - 128u) & ~15u, v = sp + 32; int used;
-    set_real(v, 0); ST32(v + 16, 0); ST32(v + 20, 0); ST32(v + 24, 0); ST32(v + 28, 5); ST32(v + 32, v);
-    ST32(sp, LD32(esp + 4)); ST32(sp + 4, LD32(esp + 8)); ST32(sp + 8, v + 16); ST32(sp + 12, 1); ST32(sp + 16, v + 32); call(f_cfc660, sp, 0);
-    used = (RV_KIND(v + 16) == K_REAL || RV_KIND(v + 16) == K_BOOL) && LDD(v + 16) > 0.5;
+    int np = red_on ? red_players() : 1; used = 1;
+#ifndef __vita__
+    if (one) np = 1;
+#endif
+    for (int k = 0; used && k < np; k++) {
+        set_real(v, k); ST32(v + 16, 0); ST32(v + 20, 0); ST32(v + 24, 0); ST32(v + 28, 5); ST32(v + 32, v);
+        ST32(sp, LD32(esp + 4)); ST32(sp + 4, LD32(esp + 8)); ST32(sp + 8, v + 16); ST32(sp + 12, 1); ST32(sp + 16, v + 32); call(f_cfc660, sp, 0);
+        used = (RV_KIND(v + 16) == K_REAL || RV_KIND(v + 16) == K_BOOL) && LDD(v + 16) > 0.5;
+    }
     if (used && known && !rv_heavy(res)) { memcpy(P(res), last, 16); g_esp = esp + 4; return res; }
     uint64_t r = orig_d75710(esp, ecx, edx); known = used && !rv_heavy(res); memcpy(last, P(res), 16);
-    static int lg; if (known && lg++ < 3) { extern void vr_log(const char *, ...); vr_log("mando 0 con dueno: ya no se buscan mas (respuesta tipo %u, %d)\n", (unsigned)RV_KIND(res), (int)LDD(res)); }
+#ifdef __vita__
+    static int lg; if (known && lg++ < 3) { extern void vr_log(const char *, ...); vr_log("mandos con dueno: ya no se buscan mas (respuesta tipo %u, %d)\n", (unsigned)RV_KIND(res), (int)LDD(res)); }
+#endif
     return r;
 }
+#ifdef __vita__
 FN(3122870) { uint32_t res = LD32(esp + 12); res_clear(esp, res); g_esp = esp + 4; return res; }  /* trace(): mensajes de consola */
 /* ---- sonido: audio_* de GameMaker, en tools/vita_run/audio.c. (RValue &res, self, other, argc, RValue *args) */
 int vr_snd_play(int, int, int), vr_snd_play_at(int, const double *, double, double, double, int, int), vr_snd_play_on(int, int, int, int),

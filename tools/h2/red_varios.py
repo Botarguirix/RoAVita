@@ -12,11 +12,14 @@ def pads(r):
         if d | b: o.append("%d:%x:%d" % (t, d | b, r.randint(3, 20)))
         t += r.randint(14, 30)
     return ",".join(o)
+def turno(k):  # TURNO=1: cada uno entra en la seleccion cuando ya estan los anteriores, como con consolas de verdad
+    if k: return "%d:1000,%d:1000," % (2000 + 400 * k, 2200 + 400 * k) + ",".join(x for x in pads(random.Random(seed + 1000 * k)).split(",") if int(x.split(":")[0]) > 4600)
+    return "600:1000,900:1000,1200:1000,1500:1000,1700:1000,3900:0010,4150:1000,4400:1000," + ",".join(x for x in pads(random.Random(seed)).split(",") if int(x.split(":")[0]) > 4600)
 ps = []
 for k in range(n):
     c = os.path.join(D, "c%d" % (k + 1)); os.makedirs(c + r"\home"); os.makedirs(c + r"\frames")
     e = dict(os.environ, H2_HOME=c + r"\home", H2_NOSTEAM="1", H2_TURNOS="1", H2_DUMP=os.environ.get("DUMP", "1000"), H2_REDLOG="1", H2_TURBO="1",
-             H2_PADS=pads(random.Random(seed + 1000 * k)), H2_RED="%d:%d:%d:0:%d" % (port + k, port, loss, n))
+             H2_PADS=turno(k) if os.environ.get("TURNO") else pads(random.Random(seed + 1000 * k)), H2_RED="%d:%d:%d:0:%d" % (port + k, port, loss, n))
     if k: e["H2_SALTA"] = str(k + 1)  # cada copia salta dibujos distintos, como consolas a distinto ritmo
     ps.append(subprocess.Popen([os.path.join(R, "work", "h2", "rivals_h2.exe"), EXE], cwd=c, env=e, stdout=open(c + r"\run.txt", "w"), stderr=subprocess.STDOUT))
 for p in ps:
