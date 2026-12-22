@@ -48,6 +48,7 @@ static void mem_report(const char *when) {
 }
 
 static void fin(int code) {
+    { extern void vr_red_down(void); vr_red_down(); }  /* la consola tiene que volver a su Wi-Fi */
     vr_log("fin %d\n", code);
     mem_report("al salir");
     fclose(logf);

@@ -140,7 +140,7 @@ uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
     if (red_on) {  /* un paso de partida por paso del motor, dibujando siempre; el reloj del juego es el de red.c */
         extern void vr_pad_local(uint8_t *); extern uint32_t rt_red_hash(void); uint8_t g[12]; static int told; rt_adv_cap = 1; rt_adv_n = 0;
         vr_pad_local(g); red_step(g, rt_red_hash());
-        int st = red_desync() ? 2 : red_alone() ? 1 : 0; if (st != told) { told = st; snprintf(vr_ui_text, sizeof vr_ui_text, "%s", st == 2 ? "RED: DESINCRONIZADO\n" : "RED: CONEXION PERDIDA\n"); vr_ui_ver++; }
+        int st = red_desync() ? 2 : red_alone() ? 1 : 0; if (st != told) { told = st; if (red_alone()) { extern void vr_red_down(void); vr_red_down(); } snprintf(vr_ui_text, sizeof vr_ui_text, "%s", st == 2 ? "RED: DESINCRONIZADO\n" : "RED: CONEXION PERDIDA\n"); vr_ui_ver++; }
     }
     /* GameMaker espera hasta 1/60 s desde 0x60719e8 (inicio del paso): se le resta el retraso para que lo recupere */
     if (debt) { uint64_t s = LD64(D(0x60719e8u)); if (s > (uint64_t)debt) ST64(D(0x60719e8u), s - (uint64_t)debt); }

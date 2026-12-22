@@ -314,3 +314,16 @@ El arnés de PC no viaja (3,7 GB): `bash tools/h2/gen.sh` en WSL y `tools/h2/bui
 - **El arnés usaba las partidas reales** de `%LOCALAPPDATA%\RivalsofAether`; ahora siempre una carpeta propia (`H2_HOME` o `<arranque>\home`).
 - **Dos cierres arreglados:** (1) `atan2` con NaN: `57a2a20` pisaba el `ebp` de quien llama y el juego se cerraba (salió en Puertas Etéreas); (2) «Al azar» en la página de mapas personalizados vacía (`ss_custom_press`): error de GML; ahora entra en el mapa plantilla.
 - **Pendiente:** en Vita3K los combates se ven mal (sin escenario ni luchadores, imagen sin borrar), también con la versión anterior y sin red; en la consola se ven bien. En Opciones → Sonido se lee «LB/RB» en vez de «L/R».
+
+
+### Ad hoc: la consola tiene que volver al Wi-Fi (22-12)
+- Si un programa entra en ad hoc y no lo apaga, la Vita se queda sin Wi-Fi y sin agente hasta reiniciarla a mano (pasó con SamuraiGunnVita). `vr_red_down()` (`red_vita.c`) lo apaga al cerrar el juego, al cancelar la sala, a los 90 s sin encontrar a nadie, al perder al otro jugador y antes de cualquier aviso. **Sin probar en consola.**
+- No cubre un cierre forzado (botón PS, agente, fallo del programa): ahí no se ejecuta nuestro código. Por eso el ad hoc **solo se prueba con alguien junto a las consolas**.
+- Subir el juego por el agente: 675 MB, a unos 250 KB/s con otras sesiones usando la red.
+
+### Primera Vita real en red: .73 contra Vita3K (22-12, `work/r73_fin.txt`)
+- VPK `ab_v39.vpk`, sin Rivals antes en esa consola. Título a 60 fps. Sylvanos (Vita3K) contra Ori (.73), cada uno con sus botones: menús, selección, combate, daño y una vida. Huellas iguales en las dos hasta el paso 14 399 (cada 60 pasos).
+- Reproducir: `red.txt` en la Vita `wifi 2 27991 <IP del PC>:27992`; en el PC `V3K=2 V3K_RED="wifi 2 27992 <IP de la Vita>:27991"`.
+- **Combate en red a 35–48 pasos/s con la CPU a 444 MHz [CPU-bound]:** lógica ~10,7 + dibujo ~6,3 + motor 2,4–10 ms. La espera de red media fue de 0–6 ms. No es comparable con los 60 de 1 contra 1 sin red (500 MHz, otros personajes): falta medir el mismo combate con y sin red.
+- Al cerrar Vita3K, la .73 lo da por perdido a los 10 s y sigue sola. El aviso «CONEXION PERDIDA» sale arriba a la izquierda y **el recuadro de PSVshell lo tapa**: hay que moverlo.
+- Agente: `call input.submit` no pide el turno de mando y se rechaza; usar `input submit <archivo>`.

@@ -39,7 +39,9 @@ static uint32_t press(void) {
     if (d) { if (++rep > 20 && rep % 5 == 0) p |= d; } else rep = 0;
     sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT); vr_gfx_present(); return p;
 }
+void vr_red_down(void);
 static void say(const char *a, const char *b) {  /* aviso; sigue en modo de un jugador */
+    vr_red_down();  /* antes de esperar un boton */
     char r[2][MUI_ROW]; snprintf(r[0], MUI_ROW, "%s", a); snprintf(r[1], MUI_ROW, "%s", b); vr_log("red: %s\n", a);
     show((const char (*)[MUI_ROW])r, 2, -1, "Cruz: jugar sin red\nCross: play offline"); while (!(press() & SCE_CTRL_CROSS)) ;
 }
@@ -61,6 +63,14 @@ static int ask_ip(char *out, int max) {
     }
 }
 static int step(const char *n, int r) { vr_log("red: %s = %08x\n", n, (unsigned)r); return r; }
+/* Deja el ad hoc para que la consola vuelva a su Wi-Fi. Si no se hace, se queda sin red (y sin agente) hasta reiniciarla a mano.
+   Se llama en TODAS las salidas; repetirla no hace nada. */
+static volatile int adhoc_up;
+void vr_red_down(void) {
+    if (!__sync_lock_test_and_set(&adhoc_up, 0)) return;
+    step("ad hoc: desconectar", sceNetCtlAdhocDisconnect()); step("ad hoc: fin de control", sceNetAdhocctlTerm()); step("ad hoc: fin", sceNetAdhocTerm());
+    extern void vr_log_flush(void); vr_log_flush();
+}
 static const char *net_up(int adhoc) {  /* NULL: bien */
     static char mem[128 * 1024]; int st = 0;
     step("modulo NET", sceSysmoduleLoadModule(SCE_SYSMODULE_NET));
@@ -69,6 +79,7 @@ static const char *net_up(int adhoc) {  /* NULL: bien */
     step("modulo ADHOC", sceSysmoduleLoadModule(SCE_SYSMODULE_PSPNET_ADHOC)); step("sceNetAdhocInit", sceNetAdhocInit());
     SceNetAdhocctlAdhocId id; memset(&id, 0, sizeof id); id.type = SCE_NET_ADHOCCTL_ADHOCTYPE_PRODUCT_ID; memcpy(id.data, "RIVR00001", 9); step("sceNetAdhocctlInit", sceNetAdhocctlInit(&id));
     SceNetCheckDialogParam p; sceNetCheckDialogParamInit(&p); p.mode = SCE_NETCHECK_DIALOG_MODE_ADHOC_CONN; p.timeoutUs = 0;  /* el sistema enciende el ad hoc y pide permiso */
+    adhoc_up = 1;  /* desde aqui hay que apagarlo, aunque se cancele */
     if (step("dialogo ad hoc", sceNetCheckDialogInit(&p)) < 0) return "El sistema no abre la conexión ad hoc";
     vr_dialog = 1; while (sceNetCheckDialogGetStatus() == SCE_COMMON_DIALOG_STATUS_RUNNING) press(); vr_dialog = 0;
     SceNetCheckDialogResult q; memset(&q, 0, sizeof q); int r = sceNetCheckDialogGetResult(&q); step("resultado", r < 0 ? r : q.result); sceNetCheckDialogTerm();
@@ -83,7 +94,7 @@ static void wipe(const char *p) {  /* solo home_red */
 /* menu MODS: 1 wifi, 2 ad hoc, 3 internet */
 void vr_red_launch(int mode) {
     FILE *f = fopen(F_RED, "w"); if (!f) return; fprintf(f, "%s 2\n", mode == 2 ? "adhoc" : mode == 3 ? "internet" : "wifi"); fclose(f);
-    vr_log("red: se vuelve a abrir el juego\n"); extern void vr_log_flush(void); vr_log_flush(); int r = sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL); vr_log("red: LoadExec %08x\n", (unsigned)r);
+    vr_log("red: se vuelve a abrir el juego\n"); extern void vr_log_flush(void); vr_log_flush(); vr_red_down(); int r = sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL); vr_log("red: LoadExec %08x\n", (unsigned)r);
 }
 void vr_red_boot(void) {
     FILE *f = fopen(F_RED, "r"); if (!f) return;
@@ -99,12 +110,15 @@ void vr_red_boot(void) {
     if (!e && red_open(&c) < 0) e = "No se puede abrir el puerto de red";
     if (e) { say(e, "Online play is not available"); goto out; }
     char t[MUI_ROW] = "", old[MUI_ROW] = "-"; SceNetCtlInfo in; memset(&in, 0, sizeof in); if (!c.adhoc) sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_IP_ADDRESS, &in);
+    SceUInt64 t0 = sceKernelGetProcessTimeWide();
     while (!red_lobby(t, sizeof t)) {
+        if (c.adhoc && sceKernelGetProcessTimeWide() - t0 > 90000000ull) { red_cancel(); say("No se ha encontrado a nadie en 90 segundos", "Nobody found in 90 seconds"); goto out; }
         if (strcmp(t, old)) { strcpy(old, t); snprintf(r[0], MUI_ROW, "Jugadores / Players: %s", t); snprintf(r[1], MUI_ROW, c.adhoc ? "Ad hoc" : "%s:%d", in.ip_address, c.port); snprintf(r[2], MUI_ROW, "%s", peer);
             show((const char (*)[MUI_ROW])r, peer[0] ? 3 : 2, -1, "Abre el mismo modo en la otra consola - Círculo: sin red\nOpen the same mode on the other console - Circle: offline"); }
         if (press() & SCE_CTRL_CIRCLE) { red_cancel(); goto out; }
     }
     wipe("ux0:data/rivals/home_red"); vr_red_home = 1;
 out:
+    if (!red_on) vr_red_down();
     vr_gfx_idle(); vr_mods_open = 0;
 }

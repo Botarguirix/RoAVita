@@ -145,13 +145,13 @@ uint64_t imp_KERNEL32_SetEnvironmentVariableW(uint32_t esp, uint32_t ecx, uint32
 uint64_t imp_KERNEL32_ExitProcess(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx;
     vr_log("ExitProcess(%u)\n", (unsigned)ARG(0));
-    sceKernelExitProcess((int)ARG(0));
+    { extern void vr_red_down(void); vr_red_down(); } sceKernelExitProcess((int)ARG(0));
     RET(1, 0);
 }
 uint64_t imp_KERNEL32_TerminateProcess(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx;
     vr_log("TerminateProcess(%u)\n", (unsigned)ARG(1));
-    sceKernelExitProcess((int)ARG(1));
+    { extern void vr_red_down(void); vr_red_down(); } sceKernelExitProcess((int)ARG(1));
     RET(2, 0);
 }
 uint64_t imp_KERNEL32_OutputDebugStringA(uint32_t esp, uint32_t ecx, uint32_t edx) {
