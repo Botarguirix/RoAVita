@@ -18,7 +18,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | H6 | Combates de 4 jugadores, todos los escenarios | Medición por escenario | 🔶 18-12, en la .61 a 444 MHz (banco de 4 con recortes, 9 combates, misma partida): **media 49,2 y mediana 53,5 img/s; partida a 55,2 pasos/s (92 %)**, lógica 9,8 ms por imagen [CPU-bound]. Meta del usuario: 30 estables a velocidad normal ✅ superada en imágenes; falta la velocidad normal (60 pasos/s) y después 60 img/s |
 | H7 | Juego offline completo (versus, historia, Abyss, tutoriales, entrenamiento) | Lista de comprobación de la sección 7 | 🖥️ 22-12: jugados en el PC con el mismo código traducido (detalle en la sección 7); en la Vita se entra en todos. Falta repetirlo en consola y suspender/reanudar |
 | H8 | Entrega | Modelo de publicación decidido (ver 8.2) | ⬜ |
-| H9 | Partida en red entre dos Vitas: ad hoc, LAN e internet | Huellas de estado iguales en las dos consolas (sección 10) | 🔶 22-12: **una Vita real (.73) contra Vita3K por Wi-Fi: combate con golpes y una vida perdida, 14 399 pasos con huellas iguales.** Faltan dos consolas (Wi-Fi, ad hoc) e internet |
+| H9 | Partida en red entre dos Vitas: ad hoc, LAN e internet | Huellas de estado iguales en las dos consolas (sección 10) | 🔶 22-12: **una Vita real (.73) contra Vita3K por Wi-Fi: combate con golpes y una vida perdida, 14 399 pasos con huellas iguales.** **✅ Y dos Vitas (.73 y .76) por Wi-Fi: combate entero, mismo resultado y huellas iguales.** Faltan ad hoc e internet |
 
 **Decisión del 30-11:** ruta del **runtime nativo** (sección 9): las funciones del runtime de GameMaker más llamadas se reescriben en C para la Vita. **Regla del 08-12 (común a los ports):** para llegar a 60 se puede recortar efectos y atajar lógica, sin tocar controles, daño, choques ni ritmo; cada recorte, opcional en el menú MODS con «Original» disponible.
 
@@ -191,10 +191,10 @@ Lo que trae el juego (nombres del `.exe`): biblioteca `dp_*` con rollback, adapt
 |---|---|---|---|
 | 10.1 | Partida repetible: misma semilla y mismos botones → mismo estado | 🖥️ | Reloj, fecha y azar comunes; partidas en red aparte (`home_red`), nunca las del jugador |
 | 10.2 | Intercambio de botones por UDP, con retardo, reenvío y huellas | 🖥️ | `tools/red.c`. Dos copias en PC, 5 y 10 % de pérdida: hasta 17 900 pasos idénticos con KO, resultados y vuelta. La espera depende del equipo |
-| 10.3 | LAN (misma red wifi) | 🔶 | ✅ Vista en una Vita real (.73) contra Vita3K, por dirección directa: 14 399 pasos iguales; al cortar al otro, lo da por perdido y sigue; combate pesado a 57–59 pasos/s (32–40 imágenes); la consola conserva el Wi-Fi. Falta entre dos consolas, encontrándose solas |
+| 10.3 | LAN (misma red wifi) | ✅ | ✅ Vista en una Vita real (.73) contra Vita3K, por dirección directa: 14 399 pasos iguales; al cortar al otro, lo da por perdido y sigue; combate pesado a 57–59 pasos/s (32–40 imágenes); la consola conserva el Wi-Fi. **Entre dos Vitas (.73 y .76), encontrándose solas: ✅** |
 | 10.4 | Ad hoc (sin router) | ⬜ | Escrito, sin probar. Desde el 22-12 se apaga en todas las salidas para que la consola vuelva al Wi-Fi (`vr_red_down`). Solo se prueba con alguien junto a las consolas |
 | 10.5 | Internet | ⬜ | Escrito (editor de IP:puerto en pantalla), sin probar. Hace falta un puerto abierto en el router del anfitrión (27990 UDP) |
-| 10.6 | Partida completa entre dos Vitas, fluida | ⬜ | Huellas iguales en ambas y espera media por paso; dos consolas a la vez |
+| 10.6 | Partida completa entre dos Vitas, fluida | 🔶 | Por Wi-Fi: combate entero hasta los resultados, huellas iguales hasta el paso 10 799, 56–59 pasos/s, espera media 0–1,3 ms. Falta jugarla a mano y por ad hoc |
 
 ## 9. Runtime nativo (decisión del 30-11)
 
