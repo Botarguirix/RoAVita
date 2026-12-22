@@ -2,7 +2,7 @@
 Las teclas se mandan a la ventana del juego con PostMessage (no hace falta que este delante) y las capturas
 salen de esa ventana con PrintWindow.
 Uso:
-  python tools/v3k.py arranca [carpeta de Vita3K]        lanza RIVRUN001 (por defecto E:\\Vita3k-rivals)
+  python tools/v3k.py arranca [carpeta de Vita3K]        restaura <carpeta>/estado_base y lanza RIVRUN001 (por defecto E:\\Vita3k-rivals)
   python tools/v3k.py captura salida.png
   python tools/v3k.py teclas boton[:ms][:espera] ...      cross, circle, square, triangle, start, select, l, r, up, down, left, right
                                                           (unidos con +); tras cada una, captura si V3K_CAPTURAS=<prefijo>
@@ -53,7 +53,14 @@ def press(h, names, ms):
 
 def capture(h, out):
     from PIL import Image
-    r = wintypes.RECT(); u32.GetClientRect(h, ctypes.byref(r)); w, hh = r.right, r.bottom
+    import time
+    for _ in range(20):  # ventana minimizada o cambiando de tamano: area 0x0; se espera un poco
+        r = wintypes.RECT(); u32.GetClientRect(h, ctypes.byref(r)); w, hh = r.right, r.bottom
+        if w > 0 and hh > 0: break
+        if u32.IsIconic(h): u32.ShowWindow(h, 4)  # SW_SHOWNOACTIVATE
+        time.sleep(0.25)
+    else:
+        print("captura omitida: ventana sin area (%s)" % out); return False
     dc = u32.GetDC(h); mdc = g32.CreateCompatibleDC(dc); bmp = g32.CreateCompatibleBitmap(dc, w, hh); g32.SelectObject(mdc, bmp)
     ok = u32.PrintWindow(h, mdc, 3)  # solo el area de cliente, con lo que pinta la GPU
     class BIH(ctypes.Structure):
@@ -67,10 +74,24 @@ def capture(h, out):
     return ok
 
 
+def restore(d):
+    """Estados separados: cada prueba empieza desde <Vita3K>/estado_base (partidas y opciones tomadas de la consola); lo que
+    dejo la prueba anterior en home/, options.ini, mods.ini... se borra. Sin estado_base no se toca nada."""
+    import shutil
+    base, dst = os.path.join(d, "estado_base"), os.path.join(d, "fs", "ux0", "data", "rivals")
+    if not os.path.isdir(base): print("sin estado_base: se arranca con lo que haya"); return
+    for n in os.listdir(base):
+        t = os.path.join(dst, n)
+        if os.path.isdir(t): shutil.rmtree(t)
+        (shutil.copytree if os.path.isdir(os.path.join(base, n)) else shutil.copy2)(os.path.join(base, n), t)
+    print("estado base restaurado")
+
+
 def main(a):
     if not a: print(__doc__); return 1
     if a[0] == "arranca":
         d = a[1] if len(a) > 1 else r"E:\Vita3k-rivals"
+        restore(d)
         p = subprocess.Popen([os.path.join(d, "Vita3K.exe"), "-r", "RIVRUN001"], cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         open(PID, "w").write(str(p.pid))
         for _ in range(60):
