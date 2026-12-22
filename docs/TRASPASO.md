@@ -339,3 +339,10 @@ El arnés de PC no viaja (3,7 GB): `bash tools/h2/gen.sh` en WSL y `tools/h2/bui
 - **✅ Dos Vitas reales por Wi-Fi (.73 y .76, 22-12 14:04, v42, `work/r7*_dosvitas.*`):** se encuentran solas (`wifi 2`, sin IP) y juegan un combate entero, Sylvanos contra Ori en Puerto Mercante, hasta la pantalla de resultados, igual en las dos. Huellas iguales hasta el paso 10 799; 56–59 pasos/s en combate; espera media al otro 0–1,3 ms (peor 663 ms, una vez). Mandos enviados por el agente: falta que alguien lo juegue a mano.
 - **Si el agente deja de contestar pero la consola responde al ping, leer el error ENTERO** (tarda 90 s; con `timeout` corto o recortado no se ve). El 22-12 era «TLSV1_ALERT_UNKNOWN_CA»: la .73 y la .76 habían dejado de reconocer la identidad de este PC. Se arregla con `session pair` y OK en la consola, con la misma identidad. Quién o qué quitó el permiso no se sabe; los cortes de las 12:11 y 12:47 quizá fueran lo mismo.
 - Ad hoc: sin usar todavía, por orden del usuario; esperar a que lo diga.
+
+### Partidas en red de 3 y 4 consolas (22-12, `ab_v43.vpk`)
+- El menú MODS pedía siempre 2. Ahora: Wi-Fi o ad hoc con 2, 3 o 4, e internet con 2. El número entra en la firma de los mensajes: una sala de 4 no se junta con una de 2, ni la v43 con la v42.
+- 🖥️ PC (`tools/h2/red_varios.py`, cada copia salta dibujos distintos): 4 copias, 0 diferencias en 16 881 pasos registrados, con los cuatro en combate; 3 copias con 5 % de pérdida, 0 en 31 336; al cerrar una de 3, las otras dos siguen iguales hasta el final (35 734).
+- Riesgo conocido: si una consola se va y a las demás no les ha llegado lo mismo de ella, pueden separarse. En la prueba no pasó; no hay reenvío que lo evite.
+- Vita3K: la v43 arranca, el menú reinicia en modo red y la sala de 4 se queda esperando. Las capturas de Vita3K salían en blanco (ventana no visible); el texto del menú se comprobó dibujándolo en el PC.
+- ⬜ En consola: nada de la v43 todavía. Con 4 luchadores el combate ya iba a ~49 img/s en una sola Vita, y en red manda la más lenta.

@@ -91,9 +91,9 @@ static void wipe(const char *p) {  /* solo home_red */
     while (memset(&e, 0, sizeof e), sceIoDread(d, &e) > 0) { snprintf(b, sizeof b, "%s/%s", p, e.d_name); if (SCE_S_ISDIR(e.d_stat.st_mode)) wipe(b); else sceIoRemove(b); }
     sceIoDclose(d); sceIoRmdir(p);
 }
-/* menu MODS: 1 wifi, 2 ad hoc, 3 internet */
-void vr_red_launch(int mode) {
-    FILE *f = fopen(F_RED, "w"); if (!f) return; fprintf(f, "%s 2\n", mode == 2 ? "adhoc" : mode == 3 ? "internet" : "wifi"); fclose(f);
+/* menu MODS: 1 wifi, 2 ad hoc, 3 internet; con cuantas consolas */
+void vr_red_launch(int mode, int players) {
+    FILE *f = fopen(F_RED, "w"); if (!f) return; fprintf(f, "%s %d\n", mode == 2 ? "adhoc" : mode == 3 ? "internet" : "wifi", players); fclose(f);
     vr_log("red: se vuelve a abrir el juego\n"); extern void vr_log_flush(void); vr_log_flush(); vr_red_down(); int r = sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL); vr_log("red: LoadExec %08x\n", (unsigned)r);
 }
 void vr_red_boot(void) {
@@ -114,7 +114,7 @@ void vr_red_boot(void) {
     while (!red_lobby(t, sizeof t)) {
         if (c.adhoc && sceKernelGetProcessTimeWide() - t0 > 90000000ull) { red_cancel(); say("No se ha encontrado a nadie en 90 segundos", "Nobody found in 90 seconds"); goto out; }
         if (strcmp(t, old)) { strcpy(old, t); snprintf(r[0], MUI_ROW, "Jugadores / Players: %s", t); snprintf(r[1], MUI_ROW, c.adhoc ? "Ad hoc" : "%s:%d", in.ip_address, c.port); snprintf(r[2], MUI_ROW, "%s", peer);
-            show((const char (*)[MUI_ROW])r, peer[0] ? 3 : 2, -1, "Abre el mismo modo en la otra consola - Círculo: sin red\nOpen the same mode on the other console - Circle: offline"); }
+            show((const char (*)[MUI_ROW])r, peer[0] ? 3 : 2, -1, "Abre el mismo modo en las otras consolas - Círculo: sin red\nOpen the same mode on the other consoles - Circle: offline"); }
         if (press() & SCE_CTRL_CIRCLE) { red_cancel(); goto out; }
     }
     wipe("ux0:data/rivals/home_red"); vr_red_home = 1;

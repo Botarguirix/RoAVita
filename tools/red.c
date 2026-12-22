@@ -95,9 +95,10 @@ static void tx(addr_t d, const void *p, int n) {
     int r = sk_send(d, p, n); static int warn; if (r < 0 && warn++ < 5) rlog("red: envio fallido %08x\n", (unsigned)r);
 }
 
+int red_pc_lo, red_pc_hi;  /* solo pruebas en PC: puertos de las copias, en vez del aviso a toda la red */
 /* ---- sala ---- */
 int red_open(const red_cfg *c) {
-    cf = *c; magic = MAGIC ^ c->data; my_id = noise(); if (!my_id) my_id = 1; nseen = 0; t_change = now(); t_hello = t_start = 0; last_set = 0; memset(&peer_a, 0, sizeof peer_a);
+    cf = *c; magic = MAGIC ^ c->data ^ (uint32_t)c->players * 0x01000193u;  /* una sala de 4 no se mezcla con una de 2 */ my_id = noise(); if (!my_id) my_id = 1; nseen = 0; t_change = now(); t_hello = t_start = 0; last_set = 0; memset(&peer_a, 0, sizeof peer_a);
     if (cf.peer) { char b[64]; snprintf(b, sizeof b, "%s", cf.peer); char *q = strchr(b, ':'); int p = cf.port; if (q) { *q = 0; p = atoi(q + 1); } peer_a.ip = ip_of(b); peer_a.port = hs16(p); }
     return sk_open();
 }
@@ -105,7 +106,11 @@ void red_cancel(void) { sk_close(); }
 static void say_hello(void) {
     hello_t h = {magic, 1, my_id, (uint32_t)now(), 0};
     if (cf.peer) { h.echo = nseen ? seen[0].stamp : 0; tx(peer_a, &h, sizeof h); return; }
+#ifdef __vita__
     addr_t all = {0xFFFFFFFFu, hs16(cf.port)}; tx(all, &h, sizeof h);
+#else
+    for (int p = red_pc_lo; p && p <= red_pc_hi; p++) if (p != cf.port) { addr_t a = {ip_of("127.0.0.1"), hs16(p)}; tx(a, &h, sizeof h); }
+#endif
     for (int i = 0; i < nseen; i++) { h.echo = seen[i].stamp; tx(seen[i].a, &h, sizeof h); }
 #ifdef __vita__
     if (cf.adhoc) {

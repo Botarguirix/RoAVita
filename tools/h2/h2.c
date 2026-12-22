@@ -260,7 +260,9 @@ void h2_red_pad(uint8_t *g) {
 static void h2_red_init(void) {
     const char *e = getenv("H2_RED"); red_cfg c; int o = 0; static char peer[40]; if (!e) return; memset(&c, 0, sizeof c); c.players = 2;
     if (sscanf(e, "%d:%d:%d:%d:%d", &c.port, &o, &c.loss, &c.delay, &c.players) < 2 || !getenv("H2_HOME")) { h2_log("H2_RED: hacen falta los dos puertos y H2_HOME\n"); ExitProcess(3); }
-    snprintf(peer, sizeof peer, "127.0.0.1:%d", o); c.peer = peer; if (red_open(&c) < 0) ExitProcess(3);
+    snprintf(peer, sizeof peer, "127.0.0.1:%d", o); if (c.players < 2 || c.players > RED_MAX) c.players = 2;
+    if (c.players > 2) { extern int red_pc_lo, red_pc_hi; red_pc_lo = o; red_pc_hi = o + c.players - 1; } else c.peer = peer;  /* 3 o 4 copias: el segundo numero es el primer puerto */
+    if (red_open(&c) < 0) ExitProcess(3);
     for (int i = 0; !red_lobby(NULL, 0); i++) { Sleep(5); if (i > 12000) { h2_log("red: nadie\n"); ExitProcess(3); } }
 }
 uint64_t imp_KERNEL32_GetSystemTimeAsFileTime(uint32_t esp, uint32_t ecx, uint32_t edx) {

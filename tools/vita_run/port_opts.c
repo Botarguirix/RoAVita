@@ -28,7 +28,7 @@
 #define FILE_OLD "ux0:data/rivals/opciones.txt"
 enum { M_FRAMES, M_FX, M_HUD, M_BG, M_AI, M_FONT, M_PERF, M_RED, M_CLOSE, M_COUNT };
 static struct { int v[M_CLOSE]; } opt = {{1, 0, 0, 0, 0, 0, 1, 0}};
-static int MAXV[M_CLOSE] = {4, 3, 2, 2, 2, FM_MAX, 2, 4};
+static int MAXV[M_CLOSE] = {4, 3, 2, 2, 2, FM_MAX, 2, 8};
 static const char *const KEY[M_CLOSE] = {"frames", "fx", "hud", "background", "ai", "font", "perf", "red"};
 #include "../red.h"
 const char vr_build[] = __DATE__ " " __TIME__;  /* en red solo se juntan consolas con el mismo VPK (red_vita.c) */
@@ -56,12 +56,12 @@ static void text(void) {
 /* etiquetas bilingues, como en Valdis: el menu se entiende antes de elegir el idioma del juego */
 static void panel(void) {
     static const char *const N[M_COUNT] = {"Imágenes / Frame rate", "Efectos / Effects", "Marcador / HUD", "Fondo / Background", "IA / CPU players", "Fuente / Font", "Rendimiento / Performance", "Partida en red / Online play", "Cerrar / Close"};
-    static const char *const V[M_CLOSE][4] = {{"60 (original)", "Automático 60-30 / Automatic", "Automático 60-20 / Automatic", "30 fijas / Locked 30"}, {"Original", "Reducidos / Reduced", "Automático / Automatic"},
-        {"Original", "A medio ritmo / Half rate"}, {"Original", "Sin fondo lejano / No far layers"}, {"Original", "A medio ritmo / Half rate"}, {""}, {"NO / OFF", "SÍ / ON"}, {"NO", "Wi-Fi (misma red / LAN)", "Ad hoc", "Internet (IP)"}};
+    static const char *const V[M_CLOSE][8] = {{"60 (original)", "Automático 60-30 / Automatic", "Automático 60-20 / Automatic", "30 fijas / Locked 30"}, {"Original", "Reducidos / Reduced", "Automático / Automatic"},
+        {"Original", "A medio ritmo / Half rate"}, {"Original", "Sin fondo lejano / No far layers"}, {"Original", "A medio ritmo / Half rate"}, {""}, {"NO / OFF", "SÍ / ON"}, {"NO", "Wi-Fi, 2", "Wi-Fi, 3", "Wi-Fi, 4", "Ad hoc, 2", "Ad hoc, 3", "Ad hoc, 4", "Internet (IP), 2"}};
     char r[M_COUNT][MUI_ROW];
     for (int i = 0; i < M_COUNT; i++) { if (i < M_CLOSE) snprintf(r[i], MUI_ROW, "%s: < %s >", N[i], i == M_FONT ? fm_name(opt.v[i]) : V[i][opt.v[i]]); else snprintf(r[i], MUI_ROW, "%s", N[i]); }
     while (vr_mods_up != vr_mods_ver) sceKernelDelayThread(1000);  /* el hilo de dibujo aun esta leyendo el panel anterior */
-    mui_draw(vr_mods_px, "MODS", (const char (*)[MUI_ROW])r, M_COUNT, sel, opt.v[M_RED] ? "Al cerrar, el juego se vuelve a abrir para la partida en red\nWhen you close this menu, the game restarts for online play" : "Cruceta: elegir y cambiar - Círculo o L+R+SELECT: cerrar\nD-pad: choose and change - Circle or L+R+SELECT: close");
+    mui_draw(vr_mods_px, "MODS", (const char (*)[MUI_ROW])r, M_COUNT, sel, opt.v[M_RED] ? "El número son las consolas: el mismo en todas. Al cerrar, se reinicia\nThe number is the consoles: same on all. Closing restarts the game" : "Cruceta: elegir y cambiar - Círculo o L+R+SELECT: cerrar\nD-pad: choose and change - Circle or L+R+SELECT: close");
     __sync_synchronize(); vr_mods_ver++;
 }
 static void change(int d) {
@@ -101,7 +101,7 @@ static void menu_loop(void) {
         sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
         vr_gfx_present();  /* espera a la pantalla: 60 vueltas por segundo */
     }
-    if (opt.v[M_RED]) { extern void vr_red_launch(int); vr_red_launch(opt.v[M_RED]); opt.v[M_RED] = 0; }
+    if (opt.v[M_RED]) { extern void vr_red_launch(int, int); int k = opt.v[M_RED] - 1; vr_red_launch(k / 3 + 1, k % 3 + 2); opt.v[M_RED] = 0; }
     vr_gfx_idle(); vr_mods_open = 0; block = 1;  /* lo que siga pulsado no llega al juego */
 }
 void vr_opt_drawn(void) { draws++; }

@@ -195,6 +195,7 @@ Lo que trae el juego (nombres del `.exe`): biblioteca `dp_*` con rollback, adapt
 | 10.4 | Ad hoc (sin router) | ⬜ | Escrito, sin probar. Desde el 22-12 se apaga en todas las salidas para que la consola vuelva al Wi-Fi (`vr_red_down`). Solo se prueba con alguien junto a las consolas |
 | 10.5 | Internet | ⬜ | Escrito (editor de IP:puerto en pantalla), sin probar. Hace falta un puerto abierto en el router del anfitrión (27990 UDP) |
 | 10.6 | Partida completa entre dos Vitas, fluida | 🔶 | Por Wi-Fi: combate entero hasta los resultados, huellas iguales hasta el paso 10 799, 56–59 pasos/s, espera media 0–1,3 ms. Falta jugarla a mano y por ad hoc |
+| 10.7 | Partida de 3 y 4 consolas | 🖥️ | v43: se elige en el menú MODS. En PC, 3 y 4 copias sin diferencias. Falta en consolas |
 
 ## 9. Runtime nativo (decisión del 30-11)
 
