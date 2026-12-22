@@ -837,11 +837,16 @@ static uint32_t but_hash(uint32_t in) {  /* todas sus variables: caro (unas 100 
     return h;
 }
 static inline int16_t sat16(int32_t v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
+/* objeto cursor de las selecciones (cs_playercursor_obj): los turnos van en cualquier sala que tenga alguna instancia suya
+   (seleccion de personaje de versus, abismo, practica, tutorial, mandos y perfiles) */
+static uint32_t co;
+static int css_room(void) {
+    if (!co) { int32_t n = (int32_t)LD32(D(0x629a360u)); for (int32_t k = 0; k < n && !co; k++) { uint32_t o = obj_find(LD32(LD32(D(0x6293764u)) + 4u * (uint32_t)k)); if (o && but_kind(o) == 2) co = o; } if (!co) return 0; }
+    uint32_t l = LD32(co + 0x38); return l && LD32(l + 8);
+}
 static void turn_begin(uint32_t sp, int32_t n) {
     turn_f++; cur_n = 0; if (rt_input_edge) { rt_input_edge = 0; turn_all = 12; } else if (turn_all) turn_all--;
     if (turn_all) g_turn_n[3]++;
-    static uint32_t co;  /* objeto cursor */
-    if (!co) for (int32_t k = 0; k < n; k++) { uint32_t o = obj_find(LD32(LD32(D(0x6293764u)) + 4u * (uint32_t)k)); if (o && but_kind(o) == 2) co = o; }
     if (co) {
         uint32_t o = co, l, in;
         for (l = LD32(o + 0x38); l && (in = LD32(l + 8)); l = LD32(l)) if (!(LD8(in + 0x74) & 3) && cur_n < 8) {
@@ -874,7 +879,7 @@ static void turn_step(uint32_t sp, uint32_t in) {
 }
 FN(56c5240) { MARK(0x56c5240u);  /* evento de paso num (0 normal, 1 principio, 2 final) */
     if (LD8(D(0x606f908u))) return orig_56c5240(esp, ecx, edx);
-    uint32_t num = LD32(esp + 4), sp = (esp - 64u) & ~15u; int64_t t = born_mark(); int32_t n = (int32_t)LD32(D(0x629a360u) + num * 4u); int tu = !num && rt_turnos && LD32(D(0x6066780u)) == 3u; if (tu) turn_begin(sp, n);
+    uint32_t num = LD32(esp + 4), sp = (esp - 64u) & ~15u; int64_t t = born_mark(); int32_t n = (int32_t)LD32(D(0x629a360u) + num * 4u); int tu = !num && rt_turnos && css_room(); if (tu) turn_begin(sp, n);
     for (int32_t k = 0; k < n; k++) {
         uint32_t o = obj_find(LD32(LD32(D(0x6293764u) + num * 8u) + 4u * (uint32_t)k)), l = o ? LD32(o + 0x38) : 0, in;
         int bu = tu && o && but_kind(o) == 1;
@@ -997,6 +1002,11 @@ FN(ec1e80) {
 extern uint64_t text_outline(uint32_t, uint32_t, uint32_t, uint64_t (*)(uint32_t, uint32_t, uint32_t), uint32_t);
 FN(d8ca30) { return text_outline(esp, ecx, edx, orig_d8ca30, 1); }  /* draw_white_text_outline */
 FN(d8b1f0) { return text_outline(esp, ecx, edx, orig_d8b1f0, 2); }  /* draw_text_outline_color */
+FN(da4f30) {
+#ifndef __vita__
+    { static int sin = -1; if (sin < 0) sin = getenv("H2_SINEXT") != NULL; if (sin) return orig_da4f30(esp, ecx, edx); }  /* para comparar */
+#endif
+    return text_outline(esp, ecx, edx, orig_da4f30, 3); }  /* draw_text_outline_color_ext (con separacion y ancho: textos del tutorial) */
 
 /* ---- scripts de GML recortados: f(self, other, res, argc, args) */
 static inline void res_clear(uint32_t esp, uint32_t res) { if (rv_heavy(res)) { uint32_t sp = (esp - 48u) & ~15u; ST32(sp, res); rtn_401680_slow(sp, 0, 0); } ST32(res, 0); ST32(res + 4, 0); ST32(res + 8, 0); ST32(res + 12, 0); }
@@ -1030,7 +1040,7 @@ FN(3118220) {
    el desplazamiento (follow_y, follow_y_real) no se ha movido la ultima vez, se repinta una imagen si y otra no. */
 FN(42e9230) {
     static uint32_t last; uint32_t self = LD32(esp + 4), t = LD32(D(0x60667a8u)), sp = (esp - 64u) & ~15u, tb_ = LD32(LD32(self) + 4), g = LD32(D(0x604a8d8u)); static int quieto; uint8_t a[2][32];
-    int turnos = rt_turnos && LD32(D(0x6066780u)) == 3u && !turn_all;
+    int turnos = rt_turnos && css_room() && !turn_all;
     if (turnos && quieto && t == last + 1u) { uint32_t f = yyref(LD32(LD32(g) + 4), g, 0x5cf, sp); if (RV_KIND(f) == K_REAL) { set_real(f, 0); g_esp = esp + 4; return 0; } }
     memcpy(a[0], P(yyref(tb_, self, 0x8d6, sp)), 16); memcpy(a[0] + 16, P(yyref(tb_, self, 0x8d7, sp)), 16);
     uint64_t r = orig_42e9230(esp, ecx, edx);

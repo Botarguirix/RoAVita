@@ -1,7 +1,7 @@
 /* Texto del juego mas barato (Vita y arnes de PC). Rivals hace el borde de cada texto dibujandolo entero de 9 a
    26 veces, y GameMaker repite cada vez todo el trabajo: copiar la cadena, partirla en lineas, medir y buscar
    cada letra. Aqui se guardan los vertices de la primera vez y las demas solo se desplazan.
-   Sustituye en la tabla de dispatch() a draw_text (0x5581cd0) y draw_text_transformed (0x5582200):
+   Sustituye en la tabla de dispatch() a draw_text (0x5581cd0), draw_text_ext (0x5581e50) y draw_text_transformed (0x5582200):
    void f(RValue &res, self, other, argc, RValue *args). Los vertices los reserva 0x5672630(primitiva, textura,
    paso, n); rtn_5672630 (rt_native.h) los apunta mientras se graba.
    Con alfa global 0 no se dibuja nada. Las entradas caducan a las 2048 llamadas (fuentes con letras dinamicas). */
@@ -10,12 +10,12 @@
 #include "rt_native.h"
 
 typedef uint64_t (*xf)(uint32_t, uint32_t, uint32_t);
-extern uint64_t f_5581cd0(uint32_t, uint32_t, uint32_t), f_5582200(uint32_t, uint32_t, uint32_t), f_5672630(uint32_t, uint32_t, uint32_t);
+extern uint64_t f_5581cd0(uint32_t, uint32_t, uint32_t), f_5582200(uint32_t, uint32_t, uint32_t), f_5581e50(uint32_t, uint32_t, uint32_t), f_5672630(uint32_t, uint32_t, uint32_t);
 void dispatch_override(uint32_t a, xf f);
 
 #define MAXSEG 8
 #define MAXV 1200
-typedef struct { uint32_t f[9]; char s[128]; } tkey;
+typedef struct { uint32_t f[9]; char s[256]; } tkey;
 typedef struct { tkey k; float x, y; uint32_t born; int nseg, cap; uint32_t tex[MAXSEG], n[MAXSEG]; uint8_t *v; } tent;
 static tent tab[256];
 static uint32_t calls, live;
@@ -31,12 +31,12 @@ uint64_t rtn_5672630(uint32_t esp, uint32_t ecx, uint32_t edx) {
     }
     return r;
 }
-/* ---- textos con borde enteros: draw_white_text_outline(x, y, borde, texto) y draw_text_outline_color(x, y, texto, borde, color,
-   color del borde) piden el mismo texto de 9 a 26 veces, y la seleccion de personaje pinta asi casi todo (290 textos por imagen).
+/* ---- textos con borde enteros: draw_white_text_outline(x, y, borde, texto), draw_text_outline_color(x, y, texto, borde, color,
+   color del borde) y draw_text_outline_color_ext (con separacion y ancho, los del tutorial) piden el mismo texto de 9 a 26 veces, y la seleccion de personaje pinta asi casi todo (290 textos por imagen).
    Se guardan los vertices de todo el conjunto, por argumentos y estado de dibujo, y las demas veces salen de una pieza. */
-#define OMAXV 6144
+#define OMAXV 16384
 #define OSEG 6
-typedef struct { uint32_t f[9], argc; double a[6]; char s[88]; } okey;
+typedef struct { uint32_t f[9], argc; double a[8]; char s[248]; } okey;
 typedef struct { okey k; float x, y; uint32_t born, cap; int nseg; uint32_t tex[OSEG], n[OSEG]; uint8_t *v; } oent;
 static oent otab[256]; static uint32_t ocalls, olive; uint32_t g_outl_n[3];  /* conjuntos repetidos, hechos, no guardables */
 static uint8_t *obuf; static uint32_t otot, otex[OSEG], on[OSEG]; static int orec, oseg, obad;
@@ -56,7 +56,7 @@ static void put_verts(uint32_t esp, uint32_t ecx, uint32_t edx, uint32_t tex, co
 }
 uint64_t text_outline(uint32_t esp, uint32_t ecx, uint32_t edx, xf orig, uint32_t which) {
     uint32_t res = LD32(esp + 12), argc = LD32(esp + 16), av = LD32(esp + 20), st = 0; okey k; float x, y;
-    if (orec || nrec >= 0 || argc < 4 || argc > 6 || !LD32(D(0x5fc3924u)) || !((LD32(res + 12) - 1) & 0xFFFFFCu)) return orig(esp, ecx, edx);
+    if (orec || nrec >= 0 || argc < 4 || argc > 8 || !LD32(D(0x5fc3924u)) || !((LD32(res + 12) - 1) & 0xFFFFFCu)) return orig(esp, ecx, edx);
     memset(&k, 0, sizeof k);
     for (uint32_t i = 0; i < argc; i++) {
         uint32_t v = LD32(av + 4 * i), kd = RV_KIND(v);
@@ -138,6 +138,7 @@ static uint64_t text(uint32_t esp, uint32_t ecx, uint32_t edx, xf orig, int extr
 }
 static uint64_t t_draw(uint32_t esp, uint32_t ecx, uint32_t edx) { return text(esp, ecx, edx, f_5581cd0, 0); }
 static uint64_t t_transformed(uint32_t esp, uint32_t ecx, uint32_t edx) { return text(esp, ecx, edx, f_5582200, 3); }
+static uint64_t t_ext(uint32_t esp, uint32_t ecx, uint32_t edx) { return text(esp, ecx, edx, f_5581e50, 2); }  /* draw_text_ext(x, y, texto, separacion, ancho) */
 /* HUD a medio ritmo (opcion del menu MODS en la Vita; H2_HUD=1 en el PC). El Draw GUI del HUD (0x41200f0) se dibuja en una
    superficie una imagen si y otra no; en las otras solo se pinta esa superficie. Lo unico que el evento cambia es draw_time
    (variable 1475: +1 por imagen, vuelve a 0 al llegar a 40, para parpadeos): en las imagenes sin evento se lleva igual aqui.
@@ -247,7 +248,7 @@ static uint64_t m_width(uint32_t esp, uint32_t ecx, uint32_t edx) { return measu
 static void fondo_init(void) { dispatch_override(0x3cfd650u, fo_3cfd650); dispatch_override(0x3cc1a00u, fo_3cc1a00); dispatch_override(0x3c7ede0u, fo_3c7ede0); dispatch_override(0x3c5a9a0u, fo_3c5a9a0); dispatch_override(0x3c44050u, fo_3c44050); dispatch_override(0x3c8f5a0u, fo_3c8f5a0); dispatch_override(0x3cc42b0u, fo_3cc42b0); dispatch_override(0x3bb58c0u, fo_3bb58c0); dispatch_override(0x3c2f640u, fo_3c2f640); dispatch_override(0x3c36c60u, fo_3c36c60); dispatch_override(0x3cef910u, fo_3cef910); dispatch_override(0x3d26940u, fo_3d26940); dispatch_override(0x3d2a0d0u, fo_3d2a0d0); dispatch_override(0x3d3ba00u, fo_3d3ba00); dispatch_override(0x3d49c20u, fo_3d49c20); dispatch_override(0x3d614c0u, fo_3d614c0); dispatch_override(0x3d866d0u, fo_3d866d0); dispatch_override(0x3dce440u, fo_3dce440); dispatch_override(0x3e6ca20u, fo_3e6ca20); dispatch_override(0x3e82e10u, fo_3e82e10); dispatch_override(0x3eccaa0u, fo_3eccaa0); dispatch_override(0x3eeabb0u, fo_3eeabb0); dispatch_override(0x3f12100u, fo_3f12100); dispatch_override(0x3f1e440u, fo_3f1e440); dispatch_override(0x3f5e770u, fo_3f5e770); dispatch_override(0x3fb0fa0u, fo_3fb0fa0); dispatch_override(0x3fc0d00u, fo_3fc0d00); dispatch_override(0x3fdc060u, fo_3fdc060); dispatch_override(0x452f810u, fo_452f810); dispatch_override(0x46ecf10u, fo_46ecf10); }
 void rt_text_init(void) {
     dispatch_override(0x5584310u, m_height); dispatch_override(0x55843c0u, m_width);
-    dispatch_override(0x5581cd0u, t_draw); dispatch_override(0x5582200u, t_transformed); dispatch_override(0x41200f0u, hud_gui); fondo_init();
+    dispatch_override(0x5581cd0u, t_draw); dispatch_override(0x5582200u, t_transformed); dispatch_override(0x5581e50u, t_ext); dispatch_override(0x41200f0u, hud_gui); fondo_init();
 #ifndef __vita__
     { const char *e = getenv("H2_HUD"); rt_hud_half = e && *e == '1'; e = getenv("H2_FONDO"); rt_fondo = e && *e == '1'; e = getenv("H2_IA"); { extern int rt_ai_half; rt_ai_half = e && *e == '1'; } }
 #endif

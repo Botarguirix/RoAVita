@@ -28,6 +28,22 @@ CPU (`tools/rt_engine.c`):
 - `draw_sprite_2x` nativo (`FN(3118220)`): en el PC, 25 000 llamadas con los mismos argumentos que la original; en la Vita apenas se nota.
 - Comprobado en el PC: banco de 41 resúmenes idéntico al del motor original; capturas de la selección correctas.
 
+Abismo, tutoriales y Práctica (22-12, .76, misma configuración):
+
+| Pantalla | Antes | Ahora | Límite |
+|---|---|---|---|
+| Abismo infinito, selección de personaje | 41 | 48–49 (20,5 ms) | [CPU-bound] |
+| Abismo, pantalla de oleada | — | 60 | — |
+| Tutorial (movimiento básico) | 36 | 44 (22,4 ms) | [CPU-bound] |
+| Práctica: selección | — | 56–58 | — |
+| Práctica: entrenamiento | — | 60 | — |
+
+- Los turnos de los botones ya no dependen de la sala 3: valen en cualquier sala con una instancia del cursor de selección (`css_room()`; el Abismo es la sala 78).
+- Textos del tutorial: `draw_text_outline_color_ext` (`FN(da4f30)`) va por `text_outline` y `draw_text_ext` (0x5581e50) por la grabación de `rt_text.c`; cadenas de hasta 255 letras. En el PC, píxeles iguales; 9 → 2,9 ms en la Vita.
+- Lo que queda en el tutorial: `draw_tutorial_text` monta el texto visible letra a letra cada imagen (`string_char_at`/`string_length` por `dispatch_builtin`: 5,7 ms solo en llamadas), cambia de modo de mezcla y dibuja los iconos de botones moviéndose. Para guardarlo hay que reproducir esos cambios de estado: sin hacer.
+- ⚠️ Navegar con el agente: tras instalar, la primera pulsación se pierde a veces; relanzar (`otra.sh`) y `start:120:20 cross:150:12`. Una pasada desviada cambió «Mi región» (En línea) de N/A a WC en la partida guardada.
+- La compilación con marcas necesita `MARCAS=1 DEFS=-DMARCAS` (sin `MARCAS=1`, `engine_over.sh` no recompila los `PASA` y el enlace falla).
+
 Pendiente de esta meta:
 - Medir con la consola Abyss, tutoriales y entrenamiento.
 - Lo que más pesa aún con 2 jugadores: motor 5,2 ms, `bottombar` 1,4, reloj del menú 0,9, `cs_playercursor` 0,7, `cs_rules_but`/`cs_cpu_lvl_up_but` Draw 0,6 cada uno.
