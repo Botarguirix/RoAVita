@@ -11,6 +11,9 @@ void h2_log(const char *fmt, ...);
 #include "rt_native.h"
 #define ORIG(a) extern uint64_t orig_##a(uint32_t, uint32_t, uint32_t)
 #define FN(a) ORIG(a); uint64_t f_##a(uint32_t esp, uint32_t ecx, uint32_t edx)
+/* atan2 con NaN (point_direction): 57a2a20 cambia de orden los operandos y cae en 57a2a30, que escribe en la pila de quien llama
+   (ebp en g_r). La traducida pisaba ese ebp con 0 y el juego se cerraba. */
+FN(57a2a20) { (void)&orig_57a2a20; { __typeof__(ST(0)) t = ST(0); ST(0) = ST(1); ST(1) = t; } extern uint64_t f_57a2a30(uint32_t, uint32_t, uint32_t); g_esp = esp; return f_57a2a30(esp, ecx, edx); }
 /* -DMARCAS (solo para medir): que parte del motor (g_mark) y que ayudante (g_hot) esta en marcha; lo lee el medidor de la Vita */
 #ifdef MARCAS
 volatile uint32_t g_mark, g_hot;
@@ -888,10 +891,11 @@ static int but_kind(uint32_t o) {  /* 1 boton, 2 cursor, 0 otra cosa: por el cod
     c[i].o = o; c[i].k = k; return k;
 }
 static inline uint32_t but_place(uint32_t in) { return LD32(in + 0xA0) * 31u ^ LD32(in + 0xA4) * 0x9E3779B1u ^ LD32(in + 0x80) * 0x85EBCA77u; }
+extern int red_on;  /* en red: ni direcciones de textos ni de arrays, que cambian de una consola a otra */
 static uint32_t but_hash(uint32_t in) {  /* todas sus variables: caro (unas 100 lecturas saltando por la memoria) */
     uint32_t h = 1, m = LD32(in + 0x2C); if (!m) return h;
     uint32_t n = LD32(m + 8) + 1, arr = LD32(m + 16);
-    for (uint32_t i = 0; i < n; i++) if (LD32(arr + i * 12u + 8)) { uint32_t v = LD32(arr + i * 12u); if (v) h = (h ^ LD32(v) ^ LD32(v + 4) * 0x9E3779B1u ^ LD32(v + 12)) * 0x01000193u + i; }
+    for (uint32_t i = 0; i < n; i++) if (LD32(arr + i * 12u + 8)) { uint32_t v = LD32(arr + i * 12u); if (v && red_on && rv_heavy(v)) h = (h ^ LD32(v + 12)) * 0x01000193u + i; else if (v) h = (h ^ LD32(v) ^ LD32(v + 4) * 0x9E3779B1u ^ LD32(v + 12)) * 0x01000193u + i; }
     return h;
 }
 static inline int16_t sat16(int32_t v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
@@ -914,14 +918,17 @@ static void turn_begin(uint32_t sp, int32_t n) {
         }
     }
 }
+/* en red, por el identificador: la direccion de memoria cambia de una consola a otra y con ella que botones coinciden de sitio */
+extern int red_on;
+#define TI(in) (red_on ? LD32((in) + 0x78) % TN : ((in) >> 5) % TN)
 /* sin leer la instancia (cientos de fallos de cache por imagen): vale el sitio que tenia la ultima vez, hace 8 imagenes como mucho */
 static inline int turn_skip(uint32_t in) {
-    uint32_t i = (in >> 5) % TN; if (turn_all || tb[i].in != in || tb[i].own || !((turn_f + tb[i].ph) & 7u)) return 0;
+    uint32_t i = TI(in); if (turn_all || tb[i].in != in || (red_on && tb[i].id != LD32(in + 0x78)) || tb[i].own || !((turn_f + tb[i].ph) & 7u)) return 0;
     const int16_t *b = tb[i].b; for (int k = 0; k < cur_n; k++) if (b[0] <= cur_i[k][2] && b[2] >= cur_i[k][0] && b[1] <= cur_i[k][3] && b[3] >= cur_i[k][1]) return 0;
     g_turn_n[1]++; return 1;
 }
 static void turn_step(uint32_t sp, uint32_t in) {
-    uint32_t i = (in >> 5) % TN, id = LD32(in + 0x78); int near = 0, nw = tb[i].in != in || tb[i].id != id;
+    uint32_t i = TI(in), id = LD32(in + 0x78); int near = 0, nw = tb[i].in != in || tb[i].id != id;
     bbox_ready(sp, in, 1);
     float a = (float)(int32_t)LD32(in + 0xD4), b = (float)(int32_t)LD32(in + 0xD8), c = (float)(int32_t)LD32(in + 0xDC), d = (float)(int32_t)LD32(in + 0xE0);
     tb[i].b[0] = sat16((int32_t)a); tb[i].b[1] = sat16((int32_t)b); tb[i].b[2] = sat16((int32_t)c); tb[i].b[3] = sat16((int32_t)d); tb[i].ph = id & 7u;
@@ -1309,7 +1316,55 @@ int rt_bench; static uint32_t bench_n, bench_k;
 extern void blog(const char *, ...);
 extern uint64_t f_5604d80(uint32_t, uint32_t, uint32_t);
 static void bench_seed(uint32_t esp, uint32_t v) { uint32_t sp = (esp - 64u) & ~15u; ST32(sp, v); f_5604d80(sp - 4, 0, 0); }
-FN(5589ee0) { if (!rt_bench) return orig_5589ee0(esp, ecx, edx); bench_seed(esp, 20261207u + bench_k); set_real(LD32(esp + 4), 1); g_esp = esp + 4; return 0; }  /* randomize() */
+/* partida en red (red.c): todo lo que depende del reloj o del azar tiene que salir igual en las dos consolas */
+#include "red.h"
+FN(55cc000) { if (!red_on) return orig_55cc000(esp, ecx, edx); set_real(LD32(esp + 12), 16667); g_esp = esp + 4; return 1; }  /* delta_time: un paso de partida por paso del motor */
+FN(55cbae0) { if (!red_on) return orig_55cbae0(esp, ecx, edx); set_real(LD32(esp + 12), (double)(red_us() / 1000)); g_esp = esp + 4; return 1; }  /* current_time */
+FN(55cbee0) { if (!red_on) return orig_55cbee0(esp, ecx, edx); set_real(LD32(esp + 12), 60); g_esp = esp + 4; return 1; }  /* fps */
+FN(55cbf00) { if (!red_on) return orig_55cbf00(esp, ecx, edx); set_real(LD32(esp + 12), 60); g_esp = esp + 4; return 1; }  /* fps_real */
+FN(5607b70) { if (!red_on) return orig_5607b70(esp, ecx, edx); set_real(LD32(esp + 4), (double)red_us()); g_esp = esp + 4; return 0; }  /* get_timer() */
+/* huella del estado: azar (cualquier diferencia de logica acaba gastandolo distinto), sala y sitio de los luchadores */
+uint32_t rt_red_hash(void) {
+    uint32_t h = 2166136261u, m = LD32(D(0x605b474u)), k, in, o = m ? obj_find(3) : 0;
+#define HH(v) h = (h ^ (v)) * 16777619u
+    for (int i = 0; i < 17; i++) HH(LD32(D(0x6066308u) + 4u * i));
+    HH(LD32(D(0x6066780u)));
+    if (o) for (k = LD32(o + 0x44); k && (in = LD32(k + 8)); k = LD32(k)) { HH(LD32(in + 0xA0)); HH(LD32(in + 0xA4)); }
+    return h;
+}
+#ifndef __vita__
+extern void h2_red_pad(uint8_t *);
+/* H2_REDLOG=1: estado de cada paso en red_pasos.txt (azar: indice y resumen; luchadores: sitio y velocidad; instancias), para comparar dos copias.
+   Con el azar, quien lo gasta: script y linea de GML. */
+#include <stdio.h>
+static FILE *red_lf; static uint32_t red_rn;
+static void red_who(const char *w, uint32_t ret) {
+    if (!red_lf || !red_on) return; uint32_t t = LD32(D(0x604a560u)); red_rn++;
+    (void)ret; fprintf(red_lf, " %u %s %s:%d\n", red_n, w, t && LD32(t + 4) ? (char *)P(LD32(t + 4)) : "-", t ? (int)LD32(t + 8) : 0);
+}
+FN(5604e40) { red_who("azar", LD32(esp)); return orig_5604e40(esp, ecx, edx); }
+int h2_nan_ask;
+void h2_nan(uint32_t esp) {  /* point_direction con valores raros (rama de NaN de atan2 en la CRT) */
+    extern uint64_t f_558cd00(uint32_t, uint32_t, uint32_t); static const float v[] = {0.0f, 1.0f, -1.0f, INFINITY, -INFINITY, NAN}; uint32_t sp = (esp - 4096u) & ~15u, top = g_ftop;
+    for (int i = 0; i < 6; i++) for (int j = 0; j < 6; j++) { STF(sp + 4, 0); STF(sp + 8, 0); STF(sp + 12, v[i]); STF(sp + 16, v[j]); f_558cd00(sp, 0, 0); h2_log("angulo a (%g, %g) = %g\n", v[i], v[j], ST(0)); FPOP(); }
+    h2_log("angulos: pila de coma flotante %s\n", top == g_ftop ? "intacta" : "MAL");
+}
+void h2_cursor(int q, float x, float y) {  /* q-esima instancia del cursor de seleccion */
+    if (!css_room()) { h2_log("cursor: no hay\n"); return; }
+    uint32_t l, in; int i = 0; for (l = LD32(co + 0x38); l && (in = LD32(l + 8)); l = LD32(l)) { h2_log("cursor %d: %g %g sala %u\n", i, LDF(in + 0xA0), LDF(in + 0xA4), LD32(D(0x6066780u))); if (i++ == q && x >= 0) { STF(in + 0xA0, x); STF(in + 0xA4, y); } }
+}
+int h2_fighters(void) { uint32_t k, o = obj_find(3); int i = 0; if (o) for (k = LD32(o + 0x44); k && LD32(k + 8); k = LD32(k)) i++; return i; }
+void h2_ko(int n) { uint32_t k, in, o = obj_find(3); int i = 0; if (o) for (k = LD32(o + 0x44); k && (in = LD32(k + 8)); k = LD32(k)) if (++i == n) STF(in + 0xA4, 5000.0f); }
+static void red_dump(void) {
+    static int on = -1; if (on < 0) { on = getenv("H2_REDLOG") != NULL; if (on) { extern char h2_start_dir[]; char b[300]; snprintf(b, sizeof b, "%s/red_pasos.txt", h2_start_dir); red_lf = fopen(b, "w"); } }
+    if (!red_lf) return; uint32_t h = 2166136261u, k, in, o = obj_find(3); for (int i = 0; i < 17; i++) h = (h ^ LD32(D(0x6066308u) + 4u * i)) * 16777619u;
+    fprintf(red_lf, "%u sala %u azar %08x", red_n, LD32(D(0x6066780u)), h);
+    if (o) for (k = LD32(o + 0x44); k && (in = LD32(k + 8)); k = LD32(k)) fprintf(red_lf, " (%.9g %.9g)", LDF(in + 0xA0), LDF(in + 0xA4));
+    fputc(10, red_lf);
+}
+FN(560d1f0) { if (red_on) { uint8_t g[12]; h2_red_pad(g); { extern int h2_nan_ask; if (h2_nan_ask) { h2_nan_ask = 0; h2_nan(esp); } } red_dump(); { static int tb = -1; if (tb < 0) tb = getenv("H2_TURBO") != NULL; if (tb) { uint64_t t = LD64(D(0x60719e8u)); if (t > 20000) ST64(D(0x60719e8u), t - 17000); } } red_step(g, rt_red_hash()); { extern int rt_adv_cap, rt_adv_n; rt_adv_cap = 1; rt_adv_n = 0; } } return orig_560d1f0(esp, ecx, edx); }  /* en la Vita, port_opts.c */
+#endif
+FN(5589ee0) { if (red_on) { bench_seed(esp, red_seed ^ red_n * 2654435761u); set_real(LD32(esp + 4), 1); g_esp = esp + 4; return 0; } if (!rt_bench) return orig_5589ee0(esp, ecx, edx); bench_seed(esp, 20261207u + bench_k); set_real(LD32(esp + 4), 1); g_esp = esp + 4; return 0; }  /* randomize() */
 /* random_set_seed(): start_attract_mode pone la hora, que es lo que hacia distinto cada combate */
 FN(5589eb0) { if (!rt_bench) return orig_5589eb0(esp, ecx, edx); bench_seed(esp, 20261207u + bench_k); set_real(LD32(esp + 4), 0); g_esp = esp + 4; return 0; }
 /* rt_bench 2: la demostracion, 1 contra 1. Elemento de un array global: {.., filas} y en cada fila {largo, RValue *} */
@@ -1445,3 +1500,15 @@ void h2_leak(int report) {
     }
 }
 #endif
+/* ss_custom_press: elegir en la pagina de mapas personalizados. Con la lista vacia (global b52), la casilla "Al azar" saca un numero
+   de una lista de 0 y el juego se cierra con un error de GML. Sin mapas personalizados no hay nada que elegir: no se hace nada. */
+extern uint64_t f_555d6d0(uint32_t, uint32_t, uint32_t);  /* ds_list_size(resultado, self, other, argc, args) */
+FN(22f8bd0) {
+    uint32_t g = LD32(D(0x604a8d8u)), l = yyref(LD32(LD32(g) + 4), g, 0xb52u, (esp - 512u) & ~15u), q = LD32(esp + 12), sp = (esp - 1024u) & ~15u;
+    if (l) {
+        uint32_t rv = sp + 64; ST32(rv, 0); ST32(rv + 4, 0); ST32(rv + 12, 0);
+        ST32(sp + 4, rv); ST32(sp + 8, LD32(esp + 4)); ST32(sp + 12, LD32(esp + 8)); ST32(sp + 16, 1); ST32(sp + 20, l); f_555d6d0(sp, 0, 0);
+        if (!(LD32(rv + 12) & 0xFFFFFFu) && LDD(rv) == 0.0) { g_esp = esp + 4; return q; }
+    }
+    return orig_22f8bd0(esp, ecx, edx);
+}

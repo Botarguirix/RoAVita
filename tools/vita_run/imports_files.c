@@ -46,7 +46,7 @@ void vr_path(const char *win, char *out, int max) {
         p += 2; if (*p == '/') p++;
         if (!strncasecmp(p, "Rivals/", 7)) p += 7;
         else if (!strcasecmp(p, "Rivals")) p += 6;
-        else { snprintf(out, max, "ux0:data/rivals/home/%s", p); return; }
+        else { extern int vr_red_home; snprintf(out, max, "ux0:data/rivals/%s/%s", vr_red_home ? "home_red" : "home", p); return; }
     }
     while (p[0] == '.' && p[1] == '/') p += 2;
     snprintf(out, max, "ux0:data/rivals/%s", p);

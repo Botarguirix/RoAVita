@@ -1,6 +1,6 @@
 # Rivals of Aether PSVITA — Roadmap
 
-Actualizado: 2026-12-20. **Menús a 60 y controles revisados (20-12, ver TRASPASO).** El juego entero corre en la Vita (PCH-1101, ahora en la .61): título, menús, selección, Práctica y combates de 1 contra 1 y de 4, con sonido propio. Con los recortes de MODS (banco, 444 MHz): 1 contra 1 a mediana 60 / media 54 img/s; 4 luchadores a media 49,2 / mediana 53,5 img/s, lógica 9,8 ms por imagen y la partida a ~55 pasos/s (92 %). El banco de la Vita ya repite el combate exacto, así que cada A/B compara la misma partida. En combate todo es CPU: la GPU espera 0–1 ms. Detalle de cada medida: [TRASPASO.md](TRASPASO.md).
+Actualizado: 2026-12-22. **Siguiente: partidas en red entre dos consolas (10.3–10.6) y repetir el recorrido de modos en la Vita (sección 7).** Meta de 50–60 img/s cumplida en casi todas las pantallas (la selección del Abismo queda en 49–50). **Menús a 60 y controles revisados (20-12, ver TRASPASO).** El juego entero corre en la Vita (PCH-1101, ahora en la .61): título, menús, selección, Práctica y combates de 1 contra 1 y de 4, con sonido propio. Con los recortes de MODS (banco, 444 MHz): 1 contra 1 a mediana 60 / media 54 img/s; 4 luchadores a media 49,2 / mediana 53,5 img/s, lógica 9,8 ms por imagen y la partida a ~55 pasos/s (92 %). El banco de la Vita ya repite el combate exacto, así que cada A/B compara la misma partida. En combate todo es CPU: la GPU espera 0–1 ms. Detalle de cada medida: [TRASPASO.md](TRASPASO.md).
 
 Leyenda: ✅ verificado EN LA VITA · 🖥️ solo probado en PC · ⬜ pendiente · 🔶 en curso o a medias · ⚠️ estimación sin confirmar
 
@@ -16,8 +16,9 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | H4 | Menús y selección de personaje en la Vita | Capturas; texturas correctas; música | ✅ 20-12: menús y mapa de historia a 60 img/s. ✅ 21-12: selección de personaje 51–54 (con 2 jugadores, 51), escenario 59, Mandos y perfiles 56, Historia 58–60 (meta 50–60, TRASPASO § 21-12 noche). 22-12: Práctica 56–60, oleada del Abismo 60; 🔶 selección del Abismo 48–49 y tutorial 44. Música: reproductor propio en marcha (3.6), falta que el usuario la escuche. 21-12: selección de personaje a 43 (23,5 ms, CPU a 500) [CPU-bound] y menú MODS con L + R + SELECT visto; detalle en TRASPASO § 21-12 |
 | H5 | Combate 1 contra 1 a 60 fps | ms de lógica y de dibujo por paso, carga por núcleo | 🔶 17-12, en la .61 a 444 MHz con recortes: **mediana 60, media 54 img/s**. Los tramos lentos son de lógica (combate del vapor) [CPU-bound]; la GPU ya no limita |
 | H6 | Combates de 4 jugadores, todos los escenarios | Medición por escenario | 🔶 18-12, en la .61 a 444 MHz (banco de 4 con recortes, 9 combates, misma partida): **media 49,2 y mediana 53,5 img/s; partida a 55,2 pasos/s (92 %)**, lógica 9,8 ms por imagen [CPU-bound]. Meta del usuario: 30 estables a velocidad normal ✅ superada en imágenes; falta la velocidad normal (60 pasos/s) y después 60 img/s |
-| H7 | Juego offline completo (versus, historia, Abyss, tutoriales, entrenamiento) | Lista de comprobación de la sección 7 | ⬜ |
+| H7 | Juego offline completo (versus, historia, Abyss, tutoriales, entrenamiento) | Lista de comprobación de la sección 7 | 🖥️ 22-12: jugados en el PC con el mismo código traducido (detalle en la sección 7); en la Vita se entra en todos. Falta repetirlo en consola y suspender/reanudar |
 | H8 | Entrega | Modelo de publicación decidido (ver 8.2) | ⬜ |
+| H9 | Partida en red entre dos Vitas: ad hoc, LAN e internet | Huellas de estado iguales en las dos consolas (sección 10) | 🖥️ 22-12: combates enteros idénticos entre dos copias en PC y entre dos Vita3K. **Sin probar en consolas**; ad hoc e internet, sin probar en ningún sitio |
 
 **Decisión del 30-11:** ruta del **runtime nativo** (sección 9): las funciones del runtime de GameMaker más llamadas se reescriben en C para la Vita. **Regla del 08-12 (común a los ports):** para llegar a 60 se puede recortar efectos y atajar lógica, sin tocar controles, daño, choques ni ritmo; cada recorte, opcional en el menú MODS con «Original» disponible.
 
@@ -38,7 +39,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | Punto | Qué ver |
 |---|---|
 | H6 por escenario | Una medida por escenario (ahora el banco cubre 9 combates, no todos los escenarios) |
-| 7.x Modos | Recorrer versus, historia, Abyss, tutoriales y entrenamiento con el agente y capturas |
+| 7.x Modos | (en curso, 22-12) Recorrer versus, historia, Abyss, tutoriales y entrenamiento con el agente y capturas |
 | 3.9 Memoria | RAM y VRAM libres en cada build: ahora ~10 MiB de RAM y 6,3 MiB de CDRAM libres como mínimo en combates de 4 (09-12) |
 | 1.7 Excepciones | Comprobar que no se lanzan en partida normal |
 
@@ -58,7 +59,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | 5.8 Qué recortes se aceptan | Cada uno se propone con su ganancia medida y su cambio visible; el usuario decide |
 | 6.4 Filtro «Togsvik» | Sin identificar. No se implementa hasta saber qué es |
 | 8.2 Publicación | El C traducido deriva del juego: no puede ir en un VPK público. Propuesta: publicar solo las herramientas y que cada usuario genere su build con su `.exe` (como el convertidor de Momodora, `_VitaComun` 16) |
-| 7.6 Alcance | Steam, Workshop online y matchmaking de Steam quedan fuera. Juego en red entre Vitas (ad hoc, LAN, Internet): sí, al final (sección 10) |
+| 7.6 Alcance | Steam, Workshop online y matchmaking de Steam quedan fuera. Juego en red entre Vitas (ad hoc, LAN, internet): en curso (sección 10) |
 
 ### E. Ideas para después
 
@@ -80,7 +81,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | 0.3 Espacio libre en `ux0:` | ✅ 8,4 GB |
 | 0.4 Relojes | ✅ se leen cada 10 s; el juego pide 444/222 (decisión del usuario, 06-12) |
 | 0.5 Overclock a 500/222 | ⬜ lo hace el usuario |
-| 0.6 `libshacccg.suprx` (necesaria para vitaGL) | ⬜ comprobar en `ur0:data/` |
+| 0.6 `libshacccg.suprx` (necesaria para vitaGL) | ✅ `ur0:data/`, copiada de la .76 el 22-12 |
 | 0.7 Conexión del agente con la .42 en la PC de casa | ✅ emparejada el 03-12 (`~/wsl-agent-rivals42.sh`, config `~/vita-agent-config-rivals42`). PCH-1101, firmware real 3.65, 46 GB libres; plugins DMR, PSVshell, kubridge, CapUnlocker, NoNpDrm, reVita |
 | 0.8 Repositorio | 🖥️ público en https://github.com/Botarguirix/RoAVita desde el 04-12 (solo herramientas y documentos) |
 
@@ -114,8 +115,8 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
 | 3.0 | **Lanzador en la Vita** (`tools/vita_run`): carga la imagen del `.exe` desde `ux0:data/rivals/` leyendo cada sección a su sitio, rellena la IAT, limpia FZ y salta al punto de entrada traducido. Registro en `ux0:data/rivals/run.txt`: la primera importación de Windows que falta para el juego y dice cuál escribir | 🔶 | **05-12, en la .42: el juego traducido ENTRA EN SU BUCLE PRINCIPAL en la Vita** ("Entering main loop" a los 166 s, sin imagen ni sonido) y llega a la lógica del título (600 `Present`). Para llegar: heap ampliable sobre el hueco de `.text` + RAM + phycont + CDRAM con caché (`pool.c`), tabla regional es-ES completa (la CRT repetía `setlocale`), y **sacrificio temporal del audio**: `audiogroup2-4.dat` no se cargan (128 MB). La pila de GML de GameMaker (`SYYStackTrace`, cabeza `0x604a560`) se vuelca en el registro. Siguiente: etapa 2 (D3D11 → vitaGL) recuperando la CDRAM para texturas. Antes: **05-12, en la .42: el juego traducido corre 89 s en la Vita** sin imagen: carga `data.win` (96 MB en un bloque del sistema), lee `options.ini`, pasa Steam (desactivado: `0x56ac1a0` nativa), crea la ventana y el Direct3D 11 nulo (`gen_com.py` + `com.c`), desempaqueta las 92 páginas de texturas, ejecuta el GML de `GAME_START` y crea los perfiles de jugador, igual que H2. **Para por memoria**: GameMaker cuenta 197 MB usados (103 antes de desempaquetar texturas) y se agotan el heap del hueco de `.text` (84 MiB, `pool.c`), newlib y los bloques del sistema. Siguiente: memoria (DMR, texturas a VRAM en la etapa 2, carga de texturas bajo demanda). Antes: **04-12, en la .42: el juego traducido arranca en la Vita** (RIVRUN001: código 101 MiB, imagen sin `.text`, 1 074 517 reubicaciones) y la CRT pasa **38 funciones de Windows** ya escritas (`imports_kernel32*.c`, `imports_locale.c`: tiempo, TLS, heap, consola, línea de órdenes, páginas de códigos, región). Ahora pide `ole32!CoCreateFreeThreadedMarshaler`. Antes: escrito y compila; `tools/build_all.sh` ya traduce con los análisis de H2 y recompila solo lo que cambia; `tools/vita_run/build.sh` enlaza y hace la VPK `RIVRUN001`. Memoria: el `.text` de la imagen (84 MiB) **ya no se carga**: en H2, con `.text` solo ejecutable, una sesión completa (título, menús, Práctica con combate, 5400 fotogramas) no hizo ninguna lectura (`H2_TEXT_NOREAD=1`). Su hueco queda reservado y será el heap del juego (`vr_pool_lo/hi`). La imagen fija ocupa así ~14 MiB |
-| 3.1 | KERNEL32 (123): archivos, memoria, hilos, tiempo, cadenas | ⬜ | `sceIo` en bloques grandes (newlib `fread` iba a 3 MB/s) |
-| 3.2 | USER32 / GDI / COMCTL / SHELL / ADVAPI (~75): ventana y sistema | ⬜ | Casi todo stubs |
+| 3.1 | KERNEL32 (123): archivos, memoria, hilos, tiempo, cadenas | ✅ lo que el juego usa | `sceIo` en bloques grandes (newlib `fread` iba a 3 MB/s) |
+| 3.2 | USER32 / GDI / COMCTL / SHELL / ADVAPI (~75): ventana y sistema | ✅ lo que el juego usa | Casi todo stubs |
 | 3.3 | D3D11 + DXGI (COM por vtable) → vitaGL | 🔶 | **06-12 (tarde), en la .42: se ven la carga y el título** con el shader básico (`gfx.c`); las 98 páginas de textura van convertidas a 8 bits (`texconv.py`, se leen al usarse: 1,4 s cada una, muy lento), fuente japonesa recortada de 16,2 a 2 MiB (`fontcut.py`, 2137 caracteres idénticos), volcados con `dump.py`. Faltan los 14 shaders del juego. Antes: **06-12, en la .42: vitaGL arranca dentro del juego y la pantalla responde** (azul de prueba, captura por el agente) y el juego sigue llegando a su bucle principal. Aún no dibuja nada del juego: faltan texturas, shaders, `Draw` y reconocer la vista del backbuffer (sale sin recurso). Lo que use el runtime: buffers, texturas, shaders, estados, `Present` |
 | 3.4 | Shaders: los 14 en GLSL ES → vitaGL con caché | 🔶 | **06-12, en la .42: luchadores, retratos y marcador a color.** Los shaders del juego usan las matrices traspuestas (por eso no se veía nada suyo). `shdrconv.py` saca el GLSL de `data.win` a `ux0:data/rivals/shdr/` y `gfx.c` lo compila al usarlo; el cambio de color tiene versión propia ligera (`special == 0`). Los otros 13, sin usarse aún en la consola. Precisión `lowp`/`mediump`/`highp` elegida y justificada por shader |
 | 3.5 | Entrada: XInput (cargada con `LoadLibrary`) → `sceCtrl` | 🔶 | 06-12, en la .42: Start, ✕ y abajo responden en título y menús (pulsados por el agente). 20-12: ✕ ○ △, cruceta y los dos sticks ✅; holgura circular y toques cortos que ya no se pierden. 21-12: L y R ✅ (probados por el usuario), ahora L = LB y R = RB; iconos ✕ ○ □ △ L R y textos START/SELECT (`vitabot.py`) |
@@ -158,16 +159,16 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 
 ## 7. Juego completo y pruebas (H7)
 
-| # | Tarea | Estado |
-|---|---|---|
-| 7.1 | Versus local con todos los personajes | ⬜ |
-| 7.2 | Historia | ⬜ |
-| 7.3 | Abyss y modos de un jugador | ⬜ |
-| 7.4 | Tutoriales y entrenamiento | ⬜ |
-| 7.5 | Guardado de opciones, perfiles y progreso | ⬜ |
-| 7.6 | Física y estado iguales que en el original (huellas, ralentizaciones, interactivos) | ⬜ |
-| 7.7 | Suspender y reanudar la Vita | ⬜ |
-| 7.8 | Capturas PNG de frames fijos y GIF del movimiento en cada prueba | ⬜ |
+| # | Tarea | Estado | Visto / falta |
+|---|---|---|---|
+| 7.1 | Versus local con todos los personajes | 🖥️ | Los 18 personajes: combate contra CPU, resultado y vuelta a la selección. 13 de los 15 escenarios principales vistos en combate; faltan Minas Badger Co. y uno más. ✅ en Vita: selección, escenario y 1 contra 1 |
+| 7.2 | Historia | 🖥️ | Capítulo de Forsburn entero (5 fases, cinemáticas, medalla y tabla final), también derrota y «Continuar»; los rivales se sacaron de la pantalla con el arnés (`kN`). Faltan los otros capítulos. ✅ en Vita: mapa y fase 1 (58–60) |
+| 7.3 | Abyss y modos de un jugador | 🔶 | 🖥️ Abismo infinito: oleada, derrota, resultados y vuelta. ✅ en Vita: selección (49–50) y oleada (60). Falta Versus abisal y las mejoras |
+| 7.4 | Tutoriales y entrenamiento | 🔶 | 🖥️ Práctica con sus opciones (velocidad, botones, hitboxes) y salida; tutorial de movimiento hasta andar. Faltan los demás tutoriales |
+| 7.5 | Guardado de opciones, perfiles y progreso | 🔶 | 🖥️ Cambiar, cerrar y volver a abrir: volumen (Vita3K). Tiempos de la Historia escritos en `progression.ini` (PC; la medalla no se vio al reabrir porque el KO forzado dejó la fase 1 en 0). Falta crear un perfil y verlo en consola |
+| 7.6 | Física y estado iguales que en el original (huellas, ralentizaciones, interactivos) | ⬜ | |
+| 7.7 | Suspender y reanudar la Vita | ⬜ | Solo en consola |
+| 7.8 | Capturas PNG de frames fijos y GIF del movimiento en cada prueba | 🔶 | Capturas con el agente y `tools/v3k.py`; sin GIF |
 
 ## 8. Entrega
 
@@ -180,18 +181,20 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 
 ---
 
-## 10. Partidas en red entre Vitas (decisión del 04-12; se hace al final)
+## 10. Partidas en red entre Vitas (en curso desde el 22-12)
 
-Rivals ya trae su propio código de red (rollback) y manda los paquetes a través de Steam. Idea: dejar ese código tal cual y que nuestra `steam_api` de la Vita (3.8) lleve los paquetes por ad hoc (`sceNetAdhoc`) o UDP en vez de por Steam.
+**Diseño (22-12): solo viajan los botones.** Cada consola ejecuta el Versus local entero y cada mando es una consola, como en `SamuraiGunnVita` (`motor/src/red.cpp`, probado en PC y en dos Vita3K, sin consolas). Motivo [CPU-bound]: el rollback de Rivals guarda el estado en cada paso y repite pasos al corregir, y la Vita apenas tiene margen en 1 contra 1. No se ha medido.
+
+Lo que trae el juego (nombres del `.exe`): biblioteca `dp_*` con rollback, adaptador de Steam (`SteamNetworking005`) y **otro por sockets** (`dp_net_adapters_adp_gml`: host/join/send), más `rollback_local_test`. Es el plan B si el retardo fijo no basta en internet.
 
 | # | Tarea | Estado | Notas |
 |---|---|---|---|
-| 10.1 | **Proyecto de prueba pequeño, aparte del juego**: dos personajes simples (propios, no de Rivals), cada uno movido desde una Vita | ⬜ | Demostrar que el movimiento es fluido a 60 fps entre dos consolas: latencia, tirones, desincronías. Probar retardo fijo frente a rollback |
-| 10.2 | Modo ad hoc (Vita con Vita, sin router) | ⬜ | `sceNetAdhoc`/`sceNetAdhocMatching`. Medir latencia y pérdida |
-| 10.3 | LAN (misma red wifi) | ⬜ | UDP; descubrimiento por broadcast |
-| 10.4 | Internet | ⬜ | UDP directo o con un servidor de encuentro; NAT. Lo más difícil |
-| 10.5 | Conectar el código de red de Rivals a ese transporte | ⬜ | Funciones de red de `steam_api` (paquetes P2P, lobbies) hechas sobre 10.2–10.4. Requiere saber cuáles usa el juego |
-| 10.6 | Partida en red completa entre dos Vitas, fluida | ⬜ | Huellas iguales en ambas consolas; GIF de las dos |
+| 10.1 | Partida repetible: misma semilla y mismos botones → mismo estado | 🖥️ | Reloj, fecha y azar comunes; partidas en red aparte (`home_red`), nunca las del jugador |
+| 10.2 | Intercambio de botones por UDP, con retardo, reenvío y huellas | 🖥️ | `tools/red.c`. Dos copias en PC, 5 y 10 % de pérdida: hasta 17 900 pasos idénticos con KO, resultados y vuelta. La espera depende del equipo |
+| 10.3 | LAN (misma red wifi) | 🖥️ | Sala y combate entre dos Vita3K (por dirección directa). Falta en dos consolas, con descubrimiento por broadcast |
+| 10.4 | Ad hoc (sin router) | ⬜ | Escrito y compilado (`red_vita.c`), sin probar: solo se puede en dos consolas |
+| 10.5 | Internet | ⬜ | Escrito (editor de IP:puerto en pantalla), sin probar. Hace falta un puerto abierto en el router del anfitrión (27990 UDP) |
+| 10.6 | Partida completa entre dos Vitas, fluida | ⬜ | Huellas iguales en ambas y espera media por paso; dos consolas a la vez |
 
 ## 9. Runtime nativo (decisión del 30-11)
 

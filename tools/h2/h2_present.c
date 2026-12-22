@@ -186,9 +186,11 @@ static HRESULT STDMETHODCALLTYPE hook_present(IDXGISwapChain *sc, UINT sync, UIN
       if (lento) Sleep(rand() % (lento + 1));
       if (fijo) { rt_adv_cap = 1; rt_adv_n = 0; } }
     keys_frame(sc, n); prof_frame(n);
+    { extern volatile int h2_shot; extern char h2_start_dir[]; if (h2_shot) { char a[MAX_PATH + 32], b[MAX_PATH + 32]; dump(sc, 0);
+        snprintf(a, sizeof a, "%s\\frame_00000.bmp", frames_dir); snprintf(b, sizeof b, "%s\\captura.bmp", h2_start_dir); { extern int h2_fighters(void); h2_log("captura: sala %u, %d luchadores\n", LD32(D(0x6066780u)), h2_fighters()); } MoveFileExA(a, b, MOVEFILE_REPLACE_EXISTING); h2_shot = 0; } }
     if (dump_every ? n % dump_every == 0 :
         (n == 30 || n == 120 || n == 300 || n == 600 || (n % 900 == 0 && n <= 9000))) dump(sc, n);
-    { extern void h2_d3d_frame(int); HRESULT r = real_present(sc, sync, flags); h2_d3d_frame((int)n); return r; }
+    { extern void h2_d3d_frame(int); static int tb = -1; if (tb < 0) tb = getenv("H2_TURBO") != NULL; HRESULT r = real_present(sc, tb ? 0 : sync, flags); h2_d3d_frame((int)n); return r; }
 }
 
 void h2_present_init(void) {

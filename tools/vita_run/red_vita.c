@@ -1,0 +1,110 @@
+/* Partida en red en la Vita: arrancar la red del sistema (Wi-Fi o ad hoc) y la sala, antes de que empiece el juego.
+   La pide el menu MODS (port_opts.c), que deja ux0:data/rivals/red.txt y vuelve a abrir el juego: hace falta empezar desde el
+   primer paso para que las dos consolas calculen lo mismo. El archivo se borra al leerlo, asi que solo vale una vez.
+     red.txt: "wifi|adhoc|internet [jugadores [puerto [ip:puerto del otro [retardo]]]]"
+   Las partidas en red usan carpeta propia (home_red), vacia cada vez: las tuyas no se tocan. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <psp2/appmgr.h>
+#include <psp2/common_dialog.h>
+#include <psp2/ctrl.h>
+#include <psp2/io/dirent.h>
+#include <psp2/io/fcntl.h>
+#include <psp2/io/stat.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/net/net.h>
+#include <psp2/net/netctl.h>
+#include <psp2/netcheck_dialog.h>
+#include <psp2/pspnet_adhoc.h>
+#include <psp2/pspnet_adhocctl.h>
+#include <psp2/sysmodule.h>
+#include "vr.h"
+#include "mods_ui.h"
+#include "../red.h"
+#define F_RED "ux0:data/rivals/red.txt"
+#define F_IP "ux0:data/rivals/red_ip.txt"
+#define PORT 27990
+volatile int vr_dialog; int vr_red_home;  /* imports_files.c: 1, partidas en home_red */
+extern uint32_t *vr_mods_px; extern volatile int vr_mods_open, vr_mods_ver, vr_mods_up;
+extern void vr_gfx_present(void), vr_gfx_idle(void);
+
+static void show(const char (*r)[MUI_ROW], int n, int sel, const char *help) {
+    while (vr_mods_open && vr_mods_up != vr_mods_ver) vr_gfx_present();  /* el panel anterior tiene que haberse pintado */
+    mui_draw(vr_mods_px, "PARTIDA EN RED / ONLINE", r, n, sel, help); __sync_synchronize(); vr_mods_ver++; vr_mods_open = 1;
+}
+static uint32_t press(void) {
+    static uint32_t old = 0xFFFFFFFFu; static int rep; SceCtrlData c; memset(&c, 0, sizeof c); sceCtrlPeekBufferPositive(0, &c, 1);
+    uint32_t p = c.buttons & ~old, d = c.buttons & (SCE_CTRL_UP | SCE_CTRL_DOWN); old = c.buttons;
+    if (d) { if (++rep > 20 && rep % 5 == 0) p |= d; } else rep = 0;
+    sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT); vr_gfx_present(); return p;
+}
+static void say(const char *a, const char *b) {  /* aviso; sigue en modo de un jugador */
+    char r[2][MUI_ROW]; snprintf(r[0], MUI_ROW, "%s", a); snprintf(r[1], MUI_ROW, "%s", b); vr_log("red: %s\n", a);
+    show((const char (*)[MUI_ROW])r, 2, -1, "Cruz: jugar sin red\nCross: play offline"); while (!(press() & SCE_CTRL_CROSS)) ;
+}
+/* direccion del otro, con la cruceta: AAA.BBB.CCC.DDD:PPPPP */
+static int ask_ip(char *out, int max) {
+    char s[24] = "000.000.000.000:27990"; int cur = 0; unsigned v[5];
+    { FILE *f = fopen(F_IP, "r"); if (f) { if (fscanf(f, "%u.%u.%u.%u:%u", v, v + 1, v + 2, v + 3, v + 4) == 5) snprintf(s, sizeof s, "%03u.%03u.%03u.%03u:%05u", v[0] & 255, v[1] & 255, v[2] & 255, v[3] & 255, v[4] & 65535); fclose(f); } }
+    for (int redo = 1;;) {
+        if (redo) { char r[3][MUI_ROW]; snprintf(r[0], MUI_ROW, "IP del otro jugador / Other player's IP:"); int k = 0; for (int i = 0; s[i]; i++) k += snprintf(r[1] + k, MUI_ROW - k, i == cur ? "[%c]" : "%c", s[i]);
+            snprintf(r[2], MUI_ROW, "Puerto UDP propio / Own UDP port: %d", PORT); show((const char (*)[MUI_ROW])r, 3, 1, "Cruceta: cambiar - Cruz: aceptar - Círculo: sin red\nD-pad: change - Cross: accept - Circle: offline"); redo = 0; }
+        uint32_t p = press(); int n = (int)strlen(s); if (p) redo = 1;
+        if (p & SCE_CTRL_CIRCLE) return 0;
+        if (p & SCE_CTRL_LEFT) do cur = (cur + n - 1) % n; while (s[cur] == '.' || s[cur] == ':');
+        if (p & SCE_CTRL_RIGHT) do cur = (cur + 1) % n; while (s[cur] == '.' || s[cur] == ':');
+        if (p & SCE_CTRL_UP) s[cur] = s[cur] == '9' ? '0' : s[cur] + 1;
+        if (p & SCE_CTRL_DOWN) s[cur] = s[cur] == '0' ? '9' : s[cur] - 1;
+        if ((p & SCE_CTRL_CROSS) && sscanf(s, "%u.%u.%u.%u:%u", v, v + 1, v + 2, v + 3, v + 4) == 5 && v[0] && v[0] < 256 && v[1] < 256 && v[2] < 256 && v[3] < 256 && v[4] && v[4] < 65536) {
+            snprintf(out, max, "%u.%u.%u.%u:%u", v[0], v[1], v[2], v[3], v[4]); FILE *f = fopen(F_IP, "w"); if (f) { fprintf(f, "%s\n", out); fclose(f); } return 1; }
+    }
+}
+static int step(const char *n, int r) { vr_log("red: %s = %08x\n", n, (unsigned)r); return r; }
+static const char *net_up(int adhoc) {  /* NULL: bien */
+    static char mem[128 * 1024]; int st = 0;
+    step("modulo NET", sceSysmoduleLoadModule(SCE_SYSMODULE_NET));
+    SceNetInitParam ip = {mem, sizeof mem, 0}; step("sceNetInit", sceNetInit(&ip)); step("sceNetCtlInit", sceNetCtlInit());
+    if (!adhoc) { int r = sceNetCtlInetGetState(&st); step("estado del Wi-Fi", r < 0 ? r : st); return r < 0 || st != SCE_NETCTL_STATE_CONNECTED ? "La consola no está conectada al Wi-Fi" : NULL; }
+    step("modulo ADHOC", sceSysmoduleLoadModule(SCE_SYSMODULE_PSPNET_ADHOC)); step("sceNetAdhocInit", sceNetAdhocInit());
+    SceNetAdhocctlAdhocId id; memset(&id, 0, sizeof id); id.type = SCE_NET_ADHOCCTL_ADHOCTYPE_PRODUCT_ID; memcpy(id.data, "RIVR00001", 9); step("sceNetAdhocctlInit", sceNetAdhocctlInit(&id));
+    SceNetCheckDialogParam p; sceNetCheckDialogParamInit(&p); p.mode = SCE_NETCHECK_DIALOG_MODE_ADHOC_CONN; p.timeoutUs = 0;  /* el sistema enciende el ad hoc y pide permiso */
+    if (step("dialogo ad hoc", sceNetCheckDialogInit(&p)) < 0) return "El sistema no abre la conexión ad hoc";
+    vr_dialog = 1; while (sceNetCheckDialogGetStatus() == SCE_COMMON_DIALOG_STATUS_RUNNING) press(); vr_dialog = 0;
+    SceNetCheckDialogResult q; memset(&q, 0, sizeof q); int r = sceNetCheckDialogGetResult(&q); step("resultado", r < 0 ? r : q.result); sceNetCheckDialogTerm();
+    if (r < 0 || q.result != SCE_COMMON_DIALOG_RESULT_OK) return "Conexión ad hoc cancelada";
+    r = sceNetCtlAdhocGetState(&st); step("estado ad hoc", r < 0 ? r : st); return NULL;
+}
+static void wipe(const char *p) {  /* solo home_red */
+    SceUID d = sceIoDopen(p); if (d < 0) return; SceIoDirent e; char b[512];
+    while (memset(&e, 0, sizeof e), sceIoDread(d, &e) > 0) { snprintf(b, sizeof b, "%s/%s", p, e.d_name); if (SCE_S_ISDIR(e.d_stat.st_mode)) wipe(b); else sceIoRemove(b); }
+    sceIoDclose(d); sceIoRmdir(p);
+}
+/* menu MODS: 1 wifi, 2 ad hoc, 3 internet */
+void vr_red_launch(int mode) {
+    FILE *f = fopen(F_RED, "w"); if (!f) return; fprintf(f, "%s 2\n", mode == 2 ? "adhoc" : mode == 3 ? "internet" : "wifi"); fclose(f);
+    vr_log("red: se vuelve a abrir el juego\n"); extern void vr_log_flush(void); vr_log_flush(); int r = sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL); vr_log("red: LoadExec %08x\n", (unsigned)r);
+}
+void vr_red_boot(void) {
+    FILE *f = fopen(F_RED, "r"); if (!f) return;
+    char m[16] = "", peer[40] = ""; red_cfg c; memset(&c, 0, sizeof c); c.players = 2; c.port = PORT; int n = fscanf(f, "%15s %d %d %39s %d", m, &c.players, &c.port, peer, &c.delay); fclose(f); sceIoRemove(F_RED);
+    if (n < 1) return;
+    if (c.players < 2 || c.players > RED_MAX) c.players = 2;
+    if (!vr_mods_px && !(vr_mods_px = malloc(MUI_W * MUI_H * 4))) return;
+    char r[3][MUI_ROW]; memset(r, 0, sizeof r); snprintf(r[0], MUI_ROW, "..."); show((const char (*)[MUI_ROW])r, 1, -1, "");
+    int net = !strcmp(m, "internet"); c.adhoc = !strcmp(m, "adhoc");
+    { SceIoStat s; memset(&s, 0, sizeof s); sceIoGetstat("ux0:data/rivals/data.win", &s); c.data = (uint32_t)s.st_size * 2654435761u; extern const char vr_build[]; for (const char *q = vr_build; *q; q++) c.data = (c.data ^ (uint8_t)*q) * 16777619u; }
+    const char *e = net_up(c.adhoc); if (!e && net && !peer[0] && !ask_ip(peer, sizeof peer)) goto out;
+    if (peer[0]) c.peer = peer;
+    if (!e && red_open(&c) < 0) e = "No se puede abrir el puerto de red";
+    if (e) { say(e, "Online play is not available"); goto out; }
+    char t[MUI_ROW] = "", old[MUI_ROW] = "-"; SceNetCtlInfo in; memset(&in, 0, sizeof in); if (!c.adhoc) sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_IP_ADDRESS, &in);
+    while (!red_lobby(t, sizeof t)) {
+        if (strcmp(t, old)) { strcpy(old, t); snprintf(r[0], MUI_ROW, "Jugadores / Players: %s", t); snprintf(r[1], MUI_ROW, c.adhoc ? "Ad hoc" : "%s:%d", in.ip_address, c.port); snprintf(r[2], MUI_ROW, "%s", peer);
+            show((const char (*)[MUI_ROW])r, peer[0] ? 3 : 2, -1, "Abre el mismo modo en la otra consola - Círculo: sin red\nOpen the same mode on the other console - Circle: offline"); }
+        if (press() & SCE_CTRL_CIRCLE) { red_cancel(); goto out; }
+    }
+    wipe("ux0:data/rivals/home_red"); vr_red_home = 1;
+out:
+    vr_gfx_idle(); vr_mods_open = 0;
+}

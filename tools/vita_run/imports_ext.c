@@ -85,7 +85,17 @@ static void pad_read(uint8_t g[12]) {
     memcpy(g, &b, 2); g[2] = g[3] = 0; memcpy(g + 4, s, 8); memcpy(last_g, g, 12);
     static uint32_t last; if (c.buttons != last) { static int n; last = c.buttons; if (n++ < 60) vr_log("  botones %08x\n", (unsigned)last); }
 }
+/* en red los mandos son los de la partida, el propio incluido (red.c) */
+#include "../red.h"
+void vr_pad_local(uint8_t g[12]) { pad_read(g); }
+static uint64_t xinput_net(uint32_t esp) {
+    static uint32_t packet[4]; static uint8_t old[4][12]; uint8_t g[12]; uint32_t k = ARG(0); if (k > 3 || !red_pad((int)k, g)) RET(2, 1167);
+    if (memcmp(g, old[k], 4)) { extern volatile uint32_t rt_input_edge; rt_input_edge = 1; }
+    if (memcmp(g, old[k], 12)) { memcpy(old[k], g, 12); packet[k]++; }
+    ST32(ARG(1), packet[k]); memcpy(P(ARG(1) + 4), g, 12); RET(2, 0);
+}
 static uint64_t xinput_get_state(uint32_t esp) {
+    if (red_on) return xinput_net(esp);
     if (ARG(0)) RET(2, 1167);
     static uint32_t packet; static uint8_t old[12]; uint8_t g[12]; pad_read(g);
     if (memcmp(g, old, 4)) { extern volatile uint32_t rt_input_edge; rt_input_edge = 1; }  /* pulsacion: ver turnos en rt_engine.c */
@@ -93,9 +103,9 @@ static uint64_t xinput_get_state(uint32_t esp) {
     ST32(ARG(1), packet); memcpy(P(ARG(1) + 4), g, 12);
     RET(2, 0);
 }
-static uint64_t xinput_set_state(uint32_t esp) { RET(2, ARG(0) ? 1167 : 0); }  /* sin vibracion */
+static uint64_t xinput_set_state(uint32_t esp) { RET(2, ARG(0) >= (red_on ? (uint32_t)red_players() : 1u) ? 1167 : 0); }  /* sin vibracion */
 static uint64_t xinput_get_caps(uint32_t esp) {
-    if (ARG(0)) RET(3, 1167);
+    if (ARG(0) >= (red_on ? (uint32_t)red_players() : 1u)) RET(3, 1167);
     uint8_t c[20]; memset(c, 0xFF, sizeof c); c[0] = 1; c[1] = 1; c[2] = c[3] = 0; memset(c + 16, 0, 4);  /* mando normal, todos los botones */
     memcpy(P(ARG(2)), c, 20);
     RET(3, 0);

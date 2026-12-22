@@ -31,6 +31,7 @@ uint64_t imp_KERNEL32_GetSystemTimeAsFileTime(uint32_t esp, uint32_t ecx, uint32
     /* FILETIME: centenas de ns desde 1601 */
     uint64_t t = (uint64_t)time(NULL) * 10000000ull + 116444736000000000ull
                + (sceKernelGetProcessTimeWide() % 1000000ull) * 10ull;
+    { extern int red_on; extern uint64_t red_filetime(void); if (red_on) t = red_filetime(); }  /* fecha comun a las consolas */
     ST32(ARG(0), (uint32_t)t); ST32(ARG(0) + 4, (uint32_t)(t >> 32));
     RET(1, 0);
 }

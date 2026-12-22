@@ -214,12 +214,86 @@ uint64_t imp_KERNEL32_GetModuleFileNameA(uint32_t esp, uint32_t ecx, uint32_t ed
     return r;
 }
 
+/* Partida en red en el PC (red.c): H2_RED="mipuerto:puertodelotro[:%perdida[:retardo]]", dos copias en este mismo equipo;
+   H2_PADS="paso:botones hex[:duracion],..." es el mando de esta copia; H2_HOME=carpeta de partidas (nunca las de Steam). */
+#include "../red.h"
+extern char h2_start_dir[MAX_PATH];
+typedef struct { DWORD n; uint8_t g[12]; } XINPUT_ST;
+static DWORD WINAPI red_xinput(DWORD k, XINPUT_ST *s) {
+    uint8_t g[12]; static DWORD pk[4]; static uint8_t old[4][12]; if (k > 3 || !s || !red_pad((int)k, g)) return ERROR_DEVICE_NOT_CONNECTED;
+    if (memcmp(g, old[k], 4)) { extern volatile uint32_t rt_input_edge; rt_input_edge = 1; }
+    if (memcmp(g, old[k], 12)) { memcpy(old[k], g, 12); pk[k]++; }
+    s->n = pk[k]; memcpy(s->g, g, 12); return 0;
+}
+/* Mando en directo (H2_MANDO=1): lee <carpeta de arranque>\\mando.txt ("botones hex:pasos ..."; "kN:0" saca de la pantalla al
+   luchador N, para acabar combates en las pruebas), lo borra y al terminar guarda captura.bmp. Lo maneja tools/h2/jugar.py. */
+volatile int h2_shot;
+/* botones de XInput en los 16 bits bajos; palanca izquierda en 10000 derecha, 20000 izquierda, 40000 arriba, 80000 abajo, 100000 a medias (andar) */
+static void pad_bits(uint8_t *g, unsigned b) {
+    int v = b & 0x100000 ? 16000 : 32767; int16_t x = (int16_t)(b & 0x10000 ? v : b & 0x20000 ? -v : 0), y = (int16_t)(b & 0x40000 ? v : b & 0x80000 ? -v : 0);
+    memset(g, 0, 12); g[0] = (uint8_t)b; g[1] = (uint8_t)(b >> 8); memcpy(g + 4, &x, 2); memcpy(g + 6, &y, 2);
+}
+static int mando(unsigned *b) {
+    static int on = -1; static char buf[8192], *p; static unsigned cb, cd, left; char f[MAX_PATH + 16];
+    if (on < 0) on = getenv("H2_MANDO") != NULL;
+    if (!on) return 0;
+    if (left) { left--; *b = cb; return 1; }
+    while (p) {
+        int u; while (*p == ' ' || *p == '\n' || *p == '\r') p++;
+        if (!*p) { p = NULL; h2_shot = 1; break; }
+        if (*p == 'p') { extern void h2_cursor(int, float, float); int q = 0; float x = 0, y = 0; sscanf(p + 1, "%d,%f,%f", &q, &x, &y); h2_cursor(q, x, y); while (*p && *p != ' ') p++; continue; }
+        if (*p == 'n') { extern int h2_nan_ask; h2_nan_ask = 1; p++; continue; }
+        if (*p == 'k') { extern void h2_ko(int); h2_ko(atoi(p + 1)); while (*p && *p != ' ') p++; continue; }
+        if (sscanf(p, "%x:%u%n", &cb, &cd, &u) != 2) { p = NULL; h2_shot = 1; break; }
+        p += u; if (cd) { left = cd - 1; *b = cb; return 1; }
+    }
+    if (!h2_shot && red_n % 4 == 0) { snprintf(f, sizeof f, "%s\\mando.txt", h2_start_dir); FILE *h = fopen(f, "rb"); if (h) { size_t r = fread(buf, 1, sizeof buf - 1, h); buf[r] = 0; fclose(h); if (r) { DeleteFileA(f); p = buf; } } }
+    *b = 0; return 1;
+}
+void h2_red_pad(uint8_t *g) {
+    { unsigned m; if (mando(&m)) { pad_bits(g, m); return; } }
+    static struct { unsigned f, b, d; } s[1024]; static int n = -1, k;
+    if (n < 0) { n = 0; const char *e = getenv("H2_PADS"); int u; while (e && *e && n < 1024) { s[n].d = 6; if (sscanf(e, "%u:%x%n", &s[n].f, &s[n].b, &u) != 2) break; e += u; if (*e == ':' && sscanf(e + 1, "%u%n", &s[n].d, &u) == 1) e += 1 + u; n++; if (*e == ',') e++; } }
+    unsigned b = 0; for (k = 0; k < n; k++) if (red_n >= s[k].f && red_n < s[k].f + s[k].d) b |= s[k].b;
+    pad_bits(g, b);
+}
+static void h2_red_init(void) {
+    const char *e = getenv("H2_RED"); red_cfg c; int o = 0; static char peer[40]; if (!e) return; memset(&c, 0, sizeof c); c.players = 2;
+    if (sscanf(e, "%d:%d:%d:%d:%d", &c.port, &o, &c.loss, &c.delay, &c.players) < 2 || !getenv("H2_HOME")) { h2_log("H2_RED: hacen falta los dos puertos y H2_HOME\n"); ExitProcess(3); }
+    snprintf(peer, sizeof peer, "127.0.0.1:%d", o); c.peer = peer; if (red_open(&c) < 0) ExitProcess(3);
+    for (int i = 0; !red_lobby(NULL, 0); i++) { Sleep(5); if (i > 12000) { h2_log("red: nadie\n"); ExitProcess(3); } }
+}
+uint64_t imp_KERNEL32_GetSystemTimeAsFileTime(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx; FILETIME f; GetSystemTimeAsFileTime(&f);
+    if (red_on) { uint64_t t = red_filetime(); f.dwLowDateTime = (DWORD)t; f.dwHighDateTime = (DWORD)(t >> 32); }
+    memcpy(P(LD32(esp + 4)), &f, 8); g_esp = esp + 4 + 4; return 0;
+}
+/* Partidas del arnes: siempre en su carpeta (H2_HOME o <carpeta de arranque>\\home), nunca en las del juego de Steam */
+static const wchar_t *h2_home(void) {
+    static wchar_t h[MAX_PATH]; if (h[0]) return h;
+    const char *e = getenv("H2_HOME"); char b[MAX_PATH]; if (e) snprintf(b, sizeof b, "%s", e); else { snprintf(b, sizeof b, "%s\\home", h2_start_dir); }
+    CreateDirectoryA(b, NULL); MultiByteToWideChar(CP_ACP, 0, b, -1, h, MAX_PATH); return h;
+}
+uint64_t imp_KERNEL32_GetEnvironmentVariableW(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx; const wchar_t *v = P(LD32(esp + 4)); wchar_t *o = P(LD32(esp + 8)); DWORD n = LD32(esp + 12), r;
+    if (!_wcsicmp(v, L"LOCALAPPDATA") || !_wcsicmp(v, L"APPDATA") || !_wcsicmp(v, L"USERPROFILE")) {
+        const wchar_t *h = h2_home(); r = (DWORD)wcslen(h); if (r < n) memcpy(o, h, 2 * (r + 1)); else r++;
+        h2_log("  %%%ls%% -> %ls\n", v, h);
+    } else r = GetEnvironmentVariableW(v, o, n);
+    g_esp = esp + 4 + 12; return r;
+}
+uint64_t imp_SHELL32_SHGetFolderPathW(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx; wchar_t *o = P(LD32(esp + 20)); HRESULT r = 0; wcscpy(o, h2_home());
+    h2_log("  SHGetFolderPathW(%x) = %ls\n", (unsigned)LD32(esp + 8), o); g_esp = esp + 4 + 20; return (uint32_t)r;
+}
+
 /* GetProcAddress: se registra que nombre pide el juego (la CRT busca APIs opcionales). */
 uint64_t imp_KERNEL32_GetProcAddress(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx;
     HMODULE m = (HMODULE)(uintptr_t)LD32(esp + 4);
     uint32_t n = LD32(esp + 8);
     FARPROC p = GetProcAddress(m, (LPCSTR)(uintptr_t)n);
+    if (p && red_on && n >> 16 && !strcmp((const char *)(uintptr_t)n, "XInputGetState")) p = (FARPROC)(void *)red_xinput;
     char mod[MAX_PATH] = "?";
     GetModuleFileNameA(m, mod, MAX_PATH);
     const char *base = strrchr(mod, 92); base = base ? base + 1 : mod;
@@ -290,7 +364,7 @@ extern volatile uint8_t h2_keys_down[256];
 uint64_t imp_USER32_GetKeyState(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx;
     int vk = (int)LD32(esp + 4);
-    SHORT r = GetKeyState(vk);
+    SHORT r = red_on ? 0 : GetKeyState(vk);
     if (vk >= 0 && vk < 256 && h2_keys_down[vk]) r |= (SHORT)0x8000;
     g_esp = esp + 4 + 4;
     return (uint16_t)r;
@@ -298,7 +372,7 @@ uint64_t imp_USER32_GetKeyState(uint32_t esp, uint32_t ecx, uint32_t edx) {
 uint64_t imp_USER32_GetAsyncKeyState(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx;
     int vk = (int)LD32(esp + 4);
-    SHORT r = GetAsyncKeyState(vk);
+    SHORT r = red_on ? 0 : GetAsyncKeyState(vk);
     if (vk >= 0 && vk < 256 && h2_keys_down[vk]) r |= (SHORT)0x8000;
     g_esp = esp + 4 + 4;
     return (uint16_t)r;
@@ -556,6 +630,8 @@ int main(int argc, char **argv) {
     { extern int h2_leak_on; h2_leak_on = getenv("H2_LEAK") != NULL; }
     { extern int rt_bench; const char *b = getenv("H2_BANCO"); rt_bench = b ? atoi(b) : 0; }
     if (!getenv("H2_NOTEXT")) { extern void rt_text_init(void); rt_text_init(); }
+    { const wchar_t *h = h2_home(); SetEnvironmentVariableW(L"LOCALAPPDATA", h); SetEnvironmentVariableW(L"APPDATA", h); }  /* por si la CRT lo lee por su cuenta */
+    h2_red_init();
     { extern void h2_present_init(void); h2_present_init(); }  /* fotogramas a work/h2/frames */
     tls_idx = TlsAlloc();
     AddVectoredExceptionHandler(1, veh);

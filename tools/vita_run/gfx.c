@@ -992,7 +992,7 @@ void vr_gfx_present(void) {
         for (int i = 0; i < 256; i++) if (page_ids[i] && fm_page_used(i)) for (uint32_t u = 0; u < NUNIT; u++) if (owner[u] && owner[u]->page == page_ids[i]) drop(owner[u]); } }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     mods_draw(); ui_draw();
-    vglSwapBuffers(GL_FALSE);
+    { extern volatile int vr_dialog; vglSwapBuffers(vr_dialog ? GL_TRUE : GL_FALSE); }  /* con el dialogo del sistema encima (red_vita.c) */
     frame++;
 #ifdef GFX_EXP
     { static uint64_t last; uint64_t now = sceKernelGetProcessTimeWide(); vr_list = now - last > 30000000u && now > 100000000u; if (vr_list) { last = now; vr_log("  lista de dibujos del fotograma %u:\n", (unsigned)frame); } }
