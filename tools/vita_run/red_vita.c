@@ -1,5 +1,5 @@
 /* Partida en red en la Vita: arrancar la red del sistema (Wi-Fi o ad hoc) y la sala, antes de que empiece el juego.
-   La pide el menu MODS (port_opts.c), que deja ux0:data/rivals/red.txt y vuelve a abrir el juego: hace falta empezar desde el
+   La pide el menu En linea del juego (rt_engine.c y vr_red_menu), que deja ux0:data/rivals/red.txt y vuelve a abrir el juego: hace falta empezar desde el
    primer paso para que las dos consolas calculen lo mismo. El archivo se borra al leerlo, asi que solo vale una vez.
      red.txt: "wifi|adhoc|internet [jugadores [puerto [ip:puerto del otro [retardo]]]]"
    Las partidas en red usan carpeta propia (home_red), vacia cada vez: las tuyas no se tocan. */
@@ -33,8 +33,9 @@ static void show(const char (*r)[MUI_ROW], int n, int sel, const char *help) {
     while (vr_mods_open && vr_mods_up != vr_mods_ver) vr_gfx_present();  /* el panel anterior tiene que haberse pintado */
     mui_draw(vr_mods_px, "PARTIDA EN RED / ONLINE", r, n, sel, help); __sync_synchronize(); vr_mods_ver++; vr_mods_open = 1;
 }
+static uint32_t old = 0xFFFFFFFFu;  /* lo que ya estaba pulsado no cuenta */
 static uint32_t press(void) {
-    static uint32_t old = 0xFFFFFFFFu; static int rep; SceCtrlData c; memset(&c, 0, sizeof c); sceCtrlPeekBufferPositive(0, &c, 1);
+    static int rep; SceCtrlData c; memset(&c, 0, sizeof c); sceCtrlPeekBufferPositive(0, &c, 1);
     uint32_t p = c.buttons & ~old, d = c.buttons & (SCE_CTRL_UP | SCE_CTRL_DOWN); old = c.buttons;
     if (d) { if (++rep > 20 && rep % 5 == 0) p |= d; } else rep = 0;
     sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT); vr_gfx_present(); return p;
@@ -91,10 +92,33 @@ static void wipe(const char *p) {  /* solo home_red */
     while (memset(&e, 0, sizeof e), sceIoDread(d, &e) > 0) { snprintf(b, sizeof b, "%s/%s", p, e.d_name); if (SCE_S_ISDIR(e.d_stat.st_mode)) wipe(b); else sceIoRemove(b); }
     sceIoDclose(d); sceIoRmdir(p);
 }
-/* menu MODS: 1 wifi, 2 ad hoc, 3 internet; con cuantas consolas */
-void vr_red_launch(int mode, int players) {
+/* 1 wifi, 2 ad hoc, 3 internet; con cuantas consolas */
+static void vr_red_launch(int mode, int players) {
     FILE *f = fopen(F_RED, "w"); if (!f) return; fprintf(f, "%s %d\n", mode == 2 ? "adhoc" : mode == 3 ? "internet" : "wifi", players); fclose(f);
     vr_log("red: se vuelve a abrir el juego\n"); extern void vr_log_flush(void); vr_log_flush(); vr_red_down(); int r = sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL); vr_log("red: LoadExec %08x\n", (unsigned)r);
+}
+/* botones del menu En linea: 1 Wi-Fi, 2 internet, 3 ad hoc. Elegir cuantas consolas, con el juego en pausa */
+static int choose(const char (*r)[MUI_ROW], int n, int first, const char *help) {  /* linea elegida, o -1 con circulo */
+    int sel = first; old = 0xFFFFFFFFu;
+    for (int redo = 1;;) {
+        if (redo) show(r, n, sel, help);
+        uint32_t p = press(); redo = p != 0;
+        if (p & SCE_CTRL_UP) sel = sel > first ? sel - 1 : n - 1;
+        if (p & SCE_CTRL_DOWN) sel = sel < n - 1 ? sel + 1 : first;
+        if (p & SCE_CTRL_CIRCLE) return -1;
+        if (p & SCE_CTRL_CROSS) return sel;
+    }
+}
+void vr_red_menu(int k) {
+    static const char H[5][MUI_ROW] = {"1. En todas: el mismo modo y el mismo número", "2. El juego se reinicia y busca a las otras", "3. Al empezar, entrad en Local y luego en Versus", "4. Cada consola mueve a su jugador", "Volver / Back"};
+    if (!vr_mods_px && !(vr_mods_px = malloc(MUI_W * MUI_H * 4))) return;
+    char r[5][MUI_ROW]; int n = 0, c; memset(r, 0, sizeof r); vr_gfx_idle();
+    for (c = 2; c <= (k == 2 ? 2 : RED_MAX); c++) snprintf(r[n++], MUI_ROW, "%s: %d consolas / consoles", k == 1 ? "Wi-Fi" : k == 2 ? "Internet (IP)" : "Ad hoc", c);
+    snprintf(r[n++], MUI_ROW, "Cómo se juega / How to play"); snprintf(r[n++], MUI_ROW, "Volver / Back");
+    while ((c = choose((const char (*)[MUI_ROW])r, n, 0, "El mismo número en todas. El juego se reinicia para buscarlas\nSame number on all. The game restarts to find the others")) == n - 2)
+        choose(H, 5, 4, "Same mode and number on all consoles; the game restarts and\nfinds them. Then go to Local - Versus");
+    if (c >= 0 && c < n - 2) vr_red_launch(k == 1 ? 1 : k == 2 ? 3 : 2, c + 2);
+    vr_gfx_idle(); vr_mods_open = 0;
 }
 void vr_red_boot(void) {
     FILE *f = fopen(F_RED, "r"); if (!f) return;

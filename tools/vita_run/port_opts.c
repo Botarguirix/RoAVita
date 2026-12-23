@@ -26,12 +26,13 @@
 #endif
 #define FILE_INI "ux0:data/rivals/mods.ini"
 #define FILE_OLD "ux0:data/rivals/opciones.txt"
-enum { M_FRAMES, M_FX, M_HUD, M_BG, M_AI, M_FONT, M_PERF, M_RED, M_CLOSE, M_COUNT };
-static struct { int v[M_CLOSE]; } opt = {{1, 0, 0, 0, 0, 0, 1, 0}};
-static int MAXV[M_CLOSE] = {4, 3, 2, 2, 2, FM_MAX, 2, 8};
-static const char *const KEY[M_CLOSE] = {"frames", "fx", "hud", "background", "ai", "font", "perf", "red"};
+enum { M_FRAMES, M_FX, M_HUD, M_BG, M_AI, M_FONT, M_PERF, M_CLOSE, M_COUNT };
+static struct { int v[M_CLOSE]; } opt = {{1, 0, 0, 0, 0, 0, 1}};
+static int MAXV[M_CLOSE] = {4, 3, 2, 2, 2, FM_MAX, 2};
+static const char *const KEY[M_CLOSE] = {"frames", "fx", "hud", "background", "ai", "font", "perf"};
 #include "../red.h"
-const char vr_build[] = __DATE__ " " __TIME__;  /* en red solo se juntan consolas con el mismo VPK (red_vita.c) */
+#include "../version.h"
+const char vr_build[] = RED_VERSION;  /* en red solo se juntan consolas con la misma version (red_vita.c) */
 extern int rt_hud_half, rt_fondo, rt_ai_half;
 char vr_ui_text[400]; volatile int vr_ui_ver;  /* contador: texto a pintar; vacio, nada */
 uint32_t *vr_mods_px; volatile int vr_mods_open, vr_mods_ver, vr_mods_up;  /* panel (gfx.c): puntos, abierto, version pintada y version subida */
@@ -41,27 +42,27 @@ static unsigned steps, draws, f_steps, f_draws;
 static void apply(void) { rt_hud_half = opt.v[M_HUD]; rt_fondo = opt.v[M_BG]; rt_ai_half = opt.v[M_AI]; }
 static void load(void) {
     FILE *f = fopen(FILE_INI, "r");
-    if (f) { char k[64]; int v; while (fscanf(f, " %63[^=]=%d", k, &v) == 2) for (int i = 0; i < M_RED; i++) if (!strcmp(k, KEY[i]) && v >= 0 && v < MAXV[i]) opt.v[i] = v; fclose(f); return; }
+    if (f) { char k[64]; int v; while (fscanf(f, " %63[^=]=%d", k, &v) == 2) for (int i = 0; i < M_CLOSE; i++) if (!strcmp(k, KEY[i]) && v >= 0 && v < MAXV[i]) opt.v[i] = v; fclose(f); return; }
     if ((f = fopen(FILE_OLD, "r"))) {  /* orden antiguo: imagenes, efectos, contador, marcador, fondo, IA */
         static const int O[6] = {M_FRAMES, M_FX, M_PERF, M_HUD, M_BG, M_AI}; int v;
         for (int i = 0; i < 6 && fscanf(f, "%d", &v) == 1; i++) if (v >= 0 && v < MAXV[O[i]]) opt.v[O[i]] = v;
         fclose(f);
     }
 }
-static void save(void) { FILE *f = fopen(FILE_INI, "w"); if (f) { for (int i = 0; i < M_RED; i++) fprintf(f, "%s=%d\n", KEY[i], opt.v[i]); fclose(f); } }
+static void save(void) { FILE *f = fopen(FILE_INI, "w"); if (f) { for (int i = 0; i < M_CLOSE; i++) fprintf(f, "%s=%d\n", KEY[i], opt.v[i]); fclose(f); } }
 static void text(void) {
     char t[64] = ""; if (opt.v[M_PERF]) snprintf(t, sizeof t, "JUEGO %u FPS %u\n", f_steps, f_draws);
     if (strcmp(t, vr_ui_text)) { strcpy(vr_ui_text, t); vr_ui_ver++; }
 }
 /* etiquetas bilingues, como en Valdis: el menu se entiende antes de elegir el idioma del juego */
 static void panel(void) {
-    static const char *const N[M_COUNT] = {"Imágenes / Frame rate", "Efectos / Effects", "Marcador / HUD", "Fondo / Background", "IA / CPU players", "Fuente / Font", "Rendimiento / Performance", "Partida en red / Online play", "Cerrar / Close"};
-    static const char *const V[M_CLOSE][8] = {{"60 (original)", "Automático 60-30 / Automatic", "Automático 60-20 / Automatic", "30 fijas / Locked 30"}, {"Original", "Reducidos / Reduced", "Automático / Automatic"},
-        {"Original", "A medio ritmo / Half rate"}, {"Original", "Sin fondo lejano / No far layers"}, {"Original", "A medio ritmo / Half rate"}, {""}, {"NO / OFF", "SÍ / ON"}, {"NO", "Wi-Fi, 2", "Wi-Fi, 3", "Wi-Fi, 4", "Ad hoc, 2", "Ad hoc, 3", "Ad hoc, 4", "Internet (IP), 2"}};
+    static const char *const N[M_COUNT] = {"Imágenes / Frame rate", "Efectos / Effects", "Marcador / HUD", "Fondo / Background", "IA / CPU players", "Fuente / Font", "Rendimiento / Performance", "Cerrar / Close"};
+    static const char *const V[M_CLOSE][4] = {{"60 (original)", "Automático 60-30 / Automatic", "Automático 60-20 / Automatic", "30 fijas / Locked 30"}, {"Original", "Reducidos / Reduced", "Automático / Automatic"},
+        {"Original", "A medio ritmo / Half rate"}, {"Original", "Sin fondo lejano / No far layers"}, {"Original", "A medio ritmo / Half rate"}, {""}, {"NO / OFF", "SÍ / ON"}};
     char r[M_COUNT][MUI_ROW];
     for (int i = 0; i < M_COUNT; i++) { if (i < M_CLOSE) snprintf(r[i], MUI_ROW, "%s: < %s >", N[i], i == M_FONT ? fm_name(opt.v[i]) : V[i][opt.v[i]]); else snprintf(r[i], MUI_ROW, "%s", N[i]); }
     while (vr_mods_up != vr_mods_ver) sceKernelDelayThread(1000);  /* el hilo de dibujo aun esta leyendo el panel anterior */
-    mui_draw(vr_mods_px, "MODS", (const char (*)[MUI_ROW])r, M_COUNT, sel, opt.v[M_RED] ? "El número son las consolas: el mismo en todas. Al cerrar, se reinicia\nThe number is the consoles: same on all. Closing restarts the game" : "Cruceta: elegir y cambiar - Círculo o L+R+SELECT: cerrar\nD-pad: choose and change - Circle or L+R+SELECT: close");
+    mui_draw(vr_mods_px, "MODS", (const char (*)[MUI_ROW])r, M_COUNT, sel, "Cruceta: elegir y cambiar - Círculo o L+R+SELECT: cerrar\nD-pad: choose and change - Circle or L+R+SELECT: close");
     __sync_synchronize(); vr_mods_ver++;
 }
 static void change(int d) {
@@ -101,7 +102,6 @@ static void menu_loop(void) {
         sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
         vr_gfx_present();  /* espera a la pantalla: 60 vueltas por segundo */
     }
-    if (opt.v[M_RED]) { extern void vr_red_launch(int, int); int k = opt.v[M_RED] - 1; vr_red_launch(k / 3 + 1, k % 3 + 2); opt.v[M_RED] = 0; }
     vr_gfx_idle(); vr_mods_open = 0; block = 1;  /* lo que siga pulsado no llega al juego */
 }
 void vr_opt_drawn(void) { draws++; }
@@ -117,7 +117,8 @@ extern int rt_bench;
 extern uint64_t orig_560d1f0(uint32_t, uint32_t, uint32_t);
 uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
     static uint64_t last, sec; static int debt, skipped;  /* debt: microsegundos de retraso frente a 60 por segundo */
-    uint64_t t = sceKernelGetProcessTimeWide(); if (want) { menu_loop(); t = last = sceKernelGetProcessTimeWide(); }
+    uint64_t t = sceKernelGetProcessTimeWide(); extern int rt_online; if (want) { menu_loop(); t = last = sceKernelGetProcessTimeWide(); }
+    if (rt_online) { extern void vr_red_menu(int); vr_red_menu(rt_online); rt_online = 0; block = 1; t = last = sceKernelGetProcessTimeWide(); }  /* boton de red del menu En linea */
     int dt = last ? (int)(t - last) : 16667; last = t; steps++;
     if (t - sec >= 1000000u) { f_steps = steps; f_draws = draws; steps = draws = 0; sec = t; if (!red_on || !(red_desync() || red_alone())) text(); }
     /* en combate el juego ya recupera el tiempo el solo (NetworkAdvanceFrame): saltar dibujos pagaria dos veces lo fijo */

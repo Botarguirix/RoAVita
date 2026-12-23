@@ -11,6 +11,7 @@ y se sustituye.
 Uso: python3 fixtext.py roa.exe zdis_orig.txt zdis_fix.txt   (siempre sobre el desensamblado original)
 """
 import bisect
+import os
 import re
 import subprocess
 import sys
@@ -94,7 +95,7 @@ def main():
     rejected = 0
     for k in keys:
         start = spans[k]
-        r = subprocess.run(["objdump", "-d", "-M", "intel", "--no-show-raw-insn", f"--start-address=0x{start:x}",
+        r = subprocess.run([os.environ.get("OBJDUMP") or "objdump", "-d", "-M", "intel", "--no-show-raw-insn", f"--start-address=0x{start:x}",
                             f"--stop-address=0x{k + WIN:x}", exe], capture_output=True, text=True).stdout
         new = [(int(m.group(1), 16), l + "\n") for l in r.splitlines() for m in [LINE.match(l)] if m]
         olds = {a for a, _ in old[k] if a > start}

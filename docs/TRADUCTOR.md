@@ -56,6 +56,22 @@ Elegido: **`CHUNK = 4000` con cortes por coste y `-O2`** (`-O1` ahorra 45 % de C
 **Lote completo** (47 funciones, 1,86 MiB de x86, 173 archivos): **2,23 MiB de ARM (×1,20)**, 398 s de pared y 2884 s de CPU con 8 procesos; el archivo más lento 52 s.
 Pendiente: probar la función entera sin trocear ahora que el `switch` está arreglado (la prueba quedó invalidada por un fallo del guion de medida) y medir en la Vita el coste de los saltos entre trozos.
 
+## Conversor: de la copia de Steam al VPK (22-12-2026)
+
+`CONVERTIR.bat` (doble clic) o `python -X utf8 tools/convertidor/convertir.py`. Todo en Windows, sin WSL. Opciones: `--juego`, `--procesos`, `--hasta juego|traducir|compilar|vpk|datos`, `--comprobar`, `--trabajo` y `--salida`.
+
+| Paso | Hace | Sale en `work/conv` |
+|---|---|---|
+| Preparar | `preparar.py`: lo que falte, en versiones fijas con SHA-256, con permiso, a `work/herramientas` | — |
+| Traducir | `objdump` de `.text` → **`fixtext.py`** → `petable.py`, `funcs.py`, `ebp_in.py`, `abi.py` → `x86all.py` | `c/` (4473 archivos) |
+| Compilar | Cada `.c` una sola vez: `-O2` los 1836 más usados (con `frio.bin`) y el motor; `-Os` el resto. Renombra las funciones que trae `rt_engine.c` | `o/` |
+| VPK | vitaGL de `tools/third_party/vitaGL`, capa de la Vita, enlace. LiveArea: `work/livearea` si existe; si no, de `splash.png` | `run/` |
+| Datos | Texturas, sonidos, shaders, `data.win` recortado, avisos con botones de la Vita | `datos/` |
+
+- ⚠️ **`fixtext.py` es obligatorio.** No estaba documentado: sin él, `funcs.py` encuentra 6 funciones menos y 64 archivos de C salen distintos.
+- `frio.bin`: un par de bits por bloque de código (frío o no), medido en el PC con `cold.py`. Se rehace comparando `work/h2/c` con `work/h2/ccold`. Se busca en `tools/convertidor/` y en `work/convertidor/`; sin él todo el GML va con `-Os` (más lento).
+- Red: `RED_VERSION` en `tools/version.h` decide qué consolas se juntan. **Subirla a mano** cuando cambie algo de la partida o del protocolo.
+
 ## Regenerar work/ (comprobado el 30-11-2026 en la PC de casa)
 `work/` no está en el repo. A partir de `RivalsofAether.exe` de Steam (SHA-256 en VIABILIDAD.md):
 1. `cp "<Steam>/Rivals of Aether/RivalsofAether.exe" work/roa.exe`

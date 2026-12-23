@@ -442,6 +442,20 @@ FN(2272980) {
 /* gtxt(clave, args...): busca el texto traducido y cambia %1..%4 por los argumentos. Depende solo de los argumentos y de los
    textos cargados (gtxt_init vacia la tabla; gtxt_on_off solo lee). Se guarda el texto de la original por argumentos (textos y
    numeros, hasta 5); la tabla se queda una referencia de cada resultado. */
+/* Submenu En linea del menu principal: los botones de Steam (textos 320 a 325) son los de nuestra red (ver FN(df98e0)).
+   El idioma se saca del texto original: en espanol, espanol; en los demas, ingles. */
+extern uint64_t f_5549730(uint32_t, uint32_t, uint32_t);  /* YYRValue = texto de C */
+static void online_text(uint32_t esp, uint32_t av, uint32_t res) {
+    static const struct { const char *orig, *es, *en; } T[6] = {
+        {"Competitivo", "Wi-Fi", "Wi-Fi"}, {"Busca a un rival", "De 2 a 4 consolas en la misma red Wi-Fi.", "2 to 4 consoles on the same Wi-Fi network."},
+        {"Casual", "Internet", "Internet"}, {"Encuentra un", "Juega con otra consola escribiendo su dirección IP.", "Play with another console by typing its IP address."},
+        {"Partida Amistosa", "Ad hoc", "Ad hoc"}, {"Juega con un amigo", "De 2 a 4 consolas cercanas, sin router.", "2 to 4 nearby consoles, no router needed."}};
+    uint32_t a = LD32(av), sp = (esp - 512u) & ~15u; int32_t id = 0;
+    if (RV_KIND(a) == K_STRING) { if (LD32(a) && LD32(LD32(a))) id = atoi((const char *)P(LD32(LD32(a)))); } else num_int(a, &id);
+    if (id < 320 || id > 325 || RV_KIND(res) != K_STRING || !LD32(res) || !LD32(LD32(res))) return;
+    const char *o = (const char *)P(LD32(LD32(res))), *t = !strncmp(o, T[id - 320].orig, strlen(T[id - 320].orig)) && id != 322 ? T[id - 320].es : T[id - 320].en;
+    ST32(sp, res); ST32(sp + 4, (uint32_t)(uintptr_t)t); f_5549730(sp - 4, 0, 0);  /* suelta el texto anterior y copia el nuevo */
+}
 #define GT_N 1024
 static struct { uint32_t h, len, s; uint8_t *k; } gt_tab[GT_N]; uint32_t g_gt_n[3];
 static void gt_drop(uint32_t esp, uint32_t s) { uint32_t t = (esp - 96u) & ~15u, rv = t + 32; ST32(rv, s); ST32(rv + 4, 0); ST32(rv + 8, 0); ST32(rv + 12, K_STRING); ST32(t, rv); rtn_401680_slow(t, 0, 0); }
@@ -479,7 +493,7 @@ FN(3112ad0) {
         ST32(st + 4, LD32(st + 4) + 1); ST32(res, st); ST32(res + 4, 0); ST32(res + 8, 0); ST32(res + 12, K_STRING); g_gt_n[0]++;
         g_esp = esp + 4; return res;
     }
-    uint64_t o = orig_3112ad0(esp, ecx, edx); g_gt_n[1]++;
+    uint64_t o = orig_3112ad0(esp, ecx, edx); g_gt_n[1]++; if (argc == 1) online_text(esp, av, res);
     if (RV_KIND(res) == K_STRING && LD32(res)) {
         uint32_t st = LD32(res);
         if (gt_tab[sl].k) { gt_drop(esp, gt_tab[sl].s); free(gt_tab[sl].k); gt_tab[sl].k = 0; }
@@ -1526,4 +1540,30 @@ FN(22f8bd0) {
         if (!(LD32(rv + 12) & 0xFFFFFFu) && LDD(rv) == 0.0) { g_esp = esp + 4; return q; }
     }
     return orig_22f8bd0(esp, ecx, edx);
+}
+
+/* set_main_menu_state(3): sin region o conexion elegidas (globales my_region y my_connection, 0), el juego no deja entrar en En linea
+   y manda a elegirlas. Son para buscar rivales por Steam: mientras decide se dan por elegidas, y luego se dejan como estaban. */
+FN(df0e00) {
+    uint32_t sp = (esp - 64u) & ~15u, g = LD32(D(0x604a8d8u)), v[2]; uint8_t old[2][16]; int32_t to = -1; int puesto[2] = {0, 0};
+    if ((int32_t)LD32(esp + 16) >= 1) num_int(LD32(LD32(esp + 20)), &to);
+    if (to == 3) for (int i = 0; i < 2; i++) { v[i] = yyref(LD32(LD32(g) + 4), g, i ? 0x1023 : 0x1038, sp); if (RV_KIND(v[i]) == K_REAL && LDD(v[i]) == 0.0) { memcpy(old[i], P(v[i]), 16); set_real(v[i], 1); puesto[i] = 1; } }
+    uint64_t r = orig_df0e00(esp, ecx, edx);
+    for (int i = 0; i < 2; i++) if (puesto[i]) memcpy(P(v[i]), old[i], 16);
+    return r;
+}
+/* main_menu_accept_scr(): lo que hace el boton marcado del menu principal (self.state, pantalla; self.select, boton). En la pantalla
+   3 (En linea), del 1 al 3 son partidas de Steam, que aqui no existe y solo dan un aviso: en su lugar abren nuestra red. El 5
+   (estadisticas y opciones), el 6 (atras) y el 7 (perfil) siguen igual; el 4 no se ve en esta pantalla. Los textos se cambian en gtxt (online_text). */
+int rt_online;  /* 1 Wi-Fi, 2 internet, 3 ad hoc: lo recoge port_opts.c al empezar el paso siguiente */
+FN(df98e0) {
+    uint32_t self = LD32(esp + 4), res = LD32(esp + 12), sp = (esp - 64u) & ~15u, tb_ = LD32(LD32(self) + 4), g = LD32(D(0x604a8d8u)); int32_t st = -1, se = -1;
+    num_int(yyref(tb_, self, 0x176f, sp), &st); num_int(yyref(tb_, self, 0x15c8, sp), &se);
+#ifndef __vita__
+    h2_log("MENU: aceptar en pantalla %d, boton %d\n", st, se);
+#endif
+    if (st != 3 || se < 1 || se > 3) return orig_df98e0(esp, ecx, edx);
+    res_clear(esp, yyref(LD32(LD32(g) + 4), g, 0xf0d, sp));  /* menu_a_pressed, como la original */
+    res_clear(esp, res); if (!red_on) rt_online = se;
+    g_esp = esp + 4; return res;
 }

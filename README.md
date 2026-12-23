@@ -10,7 +10,7 @@
 
 Port experimental de **Rivals of Aether** para PlayStation Vita. El código del juego (x86 de 32 bits, compilado con GameMaker YYC) se traduce en el PC a C y se compila para la Vita, junto a una capa propia que sustituye a Windows y a Direct3D 11. No es un emulador ni usa YoYo Loader. Todo se genera a partir de **tu propia copia de Steam**.
 
-**Estado: en desarrollo.** Los combates ya corren enteros en la consola, pero aún no se ha probado el juego completo con el mando. **No hay VPK para descargar**: los *releases* solo llevan las herramientas y los documentos, y cada uno genera su VPK con su propia copia. Title ID `RIVRUN001`. Ver [estado y roadmap](docs/ROADMAP.md).
+**Estado: en desarrollo.** Los combates ya corren enteros en la consola, pero aún no se ha probado el juego completo con el mando. **No hay VPK para descargar**: cada uno genera el suyo con su propia copia y el [conversor](#crear-tu-vpk-conversor) (doble clic en `CONVERTIR.bat`). Title ID `RIVRUN001`. Ver [estado y roadmap](docs/ROADMAP.md).
 
 ### Estado (20-12-2026, visto en una PS Vita PCH-1101 a 444 MHz)
 
@@ -26,7 +26,7 @@ Port experimental de **Rivals of Aether** para PlayStation Vita. El código del 
 | Sonido y música | 🔶 Reproductor propio: suena en la consola sin cortes y gasta menos de 1 ms por imagen; falta que lo escuche una persona |
 | Modos de juego (versus, historia, Abyss, tutoriales) | ⬜ Sin probar |
 | Juego en línea y Workshop de Steam | Fuera del proyecto |
-| Juego entre Vitas (ad hoc, LAN, Internet) | ⬜ Al final del proyecto |
+| Partida entre Vitas | 🔶 Wi-Fi, en la misma red: combates enteros entre dos consolas, y 3 jugadores (el tercero en un emulador). Desde el menú **En línea** del juego: Wi-Fi y el mismo número de consolas en todas; el juego se reinicia, las encuentra, y se entra en Local → Versus. Ad hoc e internet están escritos, sin probar |
 
 El cuello de botella es la CPU: la lógica del juego es GameMaker traducido y va en un solo núcleo. Metas: 30 fps estables con 4 luchadores y 60 en 1 contra 1.
 
@@ -70,17 +70,21 @@ Las direcciones del código están fijadas para ese `.exe`: con otra build no fu
 
 - PS Vita con **HENkaku / h-encore / Enso** y **VitaShell**. Solo se ha probado en una PCH-1101 con firmware 3.65.
 - **`ur0:data/libshacccg.suprx`** (compilador de shaders de vitaGL), extraído con **ShaRKBR33D** en la propia consola.
-- Para compilar: Windows con WSL, [VitaSDK](https://vitasdk.org) con vitaGL, MSYS2 y Python 3 con NumPy y Pillow.
+- Plugins **DMR** y **CapUnlocker**, y unos 600 MB libres en `ux0:`.
+- En el PC: Windows 10 u 11 de 64 bits, 8 GB de RAM y 6 GB libres en el disco. Lo demás lo prepara el conversor.
 - El juego pide los relojes 444/222 MHz al arrancar. Subirlos más con un plugin es decisión y riesgo tuyos: más calor y más desgaste de la batería.
 
-### Compilar
+### Crear tu VPK (conversor)
 
-Aún no hay un proceso de un solo comando. El port usa una copia propia de vitaGL (`tools/vita_run/vitagl.sh`). Los pasos del traductor están en [docs/TRADUCTOR.md](docs/TRADUCTOR.md); después, en WSL:
+1. Descarga este repositorio (**Code → Download ZIP**) y descomprímelo en una carpeta de ruta corta, por ejemplo `C:\RivalsVita`.
+2. Doble clic en **`CONVERTIR.bat`**. Si faltan herramientas (Python, VitaSDK, objdump; unos 100 MB), dice de dónde salen y pregunta antes de bajarlas. Van en `work\herramientas`: no se instala nada en Windows.
+3. Busca tu copia en Steam y comprueba que es la versión admitida; si no la encuentra, te pide la carpeta.
+4. Espera. Lo más largo es compilar el código del juego: **unas 3 horas en total con 6 procesos a la vez**, y más en un PC modesto. Se puede cerrar y volver a abrir: sigue por donde iba.
+5. Todo queda en `work\para_la_vita`: `rivals_run.vpk`, la carpeta `data` para `ux0:` y un `LEEME.txt` con los pasos en la consola.
 
-```bash
-bash tools/build_all.sh 4        # traduce y compila el juego (la primera vez, unas 2 horas)
-bash tools/vita_run/build.sh     # enlaza y crea el VPK personal
-```
+El conversor no descarga el juego ni envía nada. Si algo falla, el registro completo está en `work\conv\convertir.log`. Para jugar en red, todas las consolas necesitan un VPK hecho con la misma versión del conversor.
+
+Cómo funciona cada paso y cómo se compila para desarrollar: [docs/TRADUCTOR.md](docs/TRADUCTOR.md).
 
 ### Controles
 
@@ -115,7 +119,9 @@ Comprobados en la consola: START, ✕, ○, △, la cruceta, los dos sticks, y L
 ### Créditos
 
 - Juego original: **Dan Fornace** y su equipo.
-- [VitaSDK](https://vitasdk.org) y [vitaGL](https://github.com/Rinnegatamante/vitaGL) (Rinnegatamante).
+- [VitaSDK](https://vitasdk.org) y [vitaGL](https://github.com/Rinnegatamante/vitaGL) (Rinnegatamante). Aquí va una copia modificada de vitaGL, con su licencia LGPL-3.0 y sus cambios, en `tools/third_party/vitaGL`.
+- `stb_truetype` (Sean Barrett) y 15 fuentes con licencia OFL 1.1, cada una con la suya. Las tablas de Direct3D salen de las cabeceras de MinGW-w64.
+- El conversor baja, si faltan y con permiso: Python (nuget.org), NumPy, Pillow, lz4 y zstandard (pypi.org), VitaSDK (GitHub) y binutils (MSYS2).
 - Análisis local del juego con [UndertaleModTool](https://github.com/UnderminersTeam/UndertaleModTool) (no se incluye nada de lo extraído).
 - ShaRKBR33D y VitaShell, de sus respectivos autores.
 
@@ -125,7 +131,7 @@ Comprobados en la consola: START, ✕, ○, △, la cruceta, los dos sticks, y L
 
 **ULTRA AI VIBECODED!** Experimental port of **Rivals of Aether** to PlayStation Vita. The game's code (32-bit x86, built with GameMaker YYC) is statically translated to C on a PC and compiled for the Vita, together with a custom layer that replaces Windows and Direct3D 11. It is not an emulator and does not use YoYo Loader. Everything is generated from **your own Steam copy**.
 
-**Status: in development.** Fights already run in full on the console, but the whole game has not been played with the buttons yet. **There is no VPK to download**: releases only contain the tools and documents, and everyone builds their own VPK from their own copy. See the [roadmap](docs/ROADMAP.md) (Spanish).
+**Status: in development.** Fights already run in full on the console, but the whole game has not been played with the buttons yet. **There is no VPK to download**: everyone builds their own from their own copy with the converter (double-click `CONVERTIR.bat`). See the [roadmap](docs/ROADMAP.md) (Spanish).
 
 ### Status (2026-12-20, seen on a real PCH-1101 at 444 MHz)
 
@@ -141,7 +147,7 @@ Comprobados en la consola: START, ✕, ○, △, la cruceta, los dos sticks, y L
 | Sound and music | 🔶 Own player: plays on the console without gaps and costs under 1 ms per frame; not yet heard by a person |
 | Game modes (versus, story, Abyss, tutorials) | ⬜ Not tested |
 | Steam online play and Workshop | Out of scope |
-| Vita-to-Vita play (ad hoc, LAN, Internet) | ⬜ At the end of the project |
+| Vita-to-Vita play | 🔶 Wi-Fi, on the same network: whole fights between two consoles, and 3 players (third one on an emulator). From the game's **Online** menu: pick Wi-Fi and the same number of consoles on all of them; the game restarts, finds the others, then go to Local → Versus. Ad hoc and Internet are written but not tested |
 
 The CPU is the bottleneck: the game logic is translated GameMaker code running on one core. Goals: a stable 30 fps with 4 fighters and 60 in 1 vs 1.
 
@@ -160,6 +166,18 @@ The CPU is the bottleneck: the game logic is translated GameMaker code running o
 
 Steam App ID **383980**, version 2.1.9.1, build **18481652**; hashes in the Spanish table above. Code addresses are tied to that `.exe`: other builds will not work.
 
-### Building and controls
+### Build your VPK (converter)
 
-There is no one-command build yet: see [docs/TRADUCTOR.md](docs/TRADUCTOR.md) (Spanish) and the commands above. The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RB, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **L + R + SELECT** opens the MODS menu (the game pauses): fps (60, fixed 30, automatic), effects (all, reduced, automatic), half-rate HUD, no far background, half-rate CPU players, counter. Every cut can be set back to original and none changes the rules, damage or controls.
+Windows 10/11 64-bit, 8 GB of RAM and 6 GB of free disk space.
+
+1. Download this repository (**Code → Download ZIP**) and unzip it into a short path such as `C:\RivalsVita`.
+2. Double-click **`CONVERTIR.bat`**. If tools are missing (Python, VitaSDK, objdump; about 100 MB) it says where they come from and asks before downloading. They stay in `work\herramientas`; nothing is installed in Windows.
+3. It finds your Steam copy and checks its version.
+4. Wait: compiling the game's code is the long part, **about 3 hours in total with 6 parallel processes**, longer on a modest PC. You can close it and open it again: it continues where it was.
+5. The result is in `work\para_la_vita`: `rivals_run.vpk`, the `data` folder for `ux0:` and `LEEME.txt` with the steps on the console.
+
+The converter does not download the game or send anything. Messages are in Spanish; the full log is `work\conv\convertir.log`. For network play every console needs a VPK made with the same converter version.
+
+### Controls
+
+The Vita appears to the game as an Xbox pad: ✕ ○ □ △ = A B X Y, L = LB, R = RB, START/SELECT = Start/Back. START, ✕, ○, □ and the D-pad have been checked on the console so far. **L + R + SELECT** opens the MODS menu (the game pauses): fps (60, fixed 30, automatic), effects (all, reduced, automatic), half-rate HUD, no far background, half-rate CPU players, counter. Every cut can be set back to original and none changes the rules, damage or controls.

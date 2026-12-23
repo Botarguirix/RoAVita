@@ -1,0 +1,7 @@
+Copia de vitaGL (https://github.com/Rinnegatamante/vitaGL), licencia LGPL-3.0 (COPYING y COPYING.LESSER), con los
+cambios de tools/vita_run/vitagl.sh ya aplicados:
+- source/utils/gpu_utils.c: 32 filas de margen bajo las texturas creadas sin datos (superficies).
+- source/utils/gpu_utils.h: al soltar una textura se espera siempre a que la GPU acabe.
+No lleva la carpeta samples. La compila tools/convertidor/convertir.py.
+
+Modified copy of vitaGL (LGPL-3.0): extra margin below surfaces, and always wait for the GPU before freeing textures.
