@@ -69,7 +69,7 @@ Pendiente: probar la función entera sin trocear ahora que el `switch` está arr
 | Datos | Texturas, sonidos, shaders, `data.win` recortado, avisos con botones de la Vita | `datos/` |
 
 - ⚠️ **`fixtext.py` es obligatorio.** No estaba documentado: sin él, `funcs.py` encuentra 6 funciones menos y 64 archivos de C salen distintos.
-- `frio.bin`: un par de bits por bloque de código (frío o no), medido en el PC con `cold.py`. Se rehace comparando `work/h2/c` con `work/h2/ccold`. Se busca en `tools/convertidor/` y en `work/convertidor/`; sin él todo el GML va con `-Os` (más lento).
+- `frio.bin`: un par de bits por bloque de código (frío o no), medido en el PC con `cold.py`. Se rehace comparando `work/h2/c` con `work/h2/ccold`. Está en `tools/convertidor/` (publicado por decisión del usuario, 22-12-2026: solo nombres de `.c` generados y dos bits por bloque, nada del juego); si se rehace la traducción hay que rehacerlo. También se busca en `work/convertidor/`; sin él todo el GML va con `-Os` (más lento).
 - Red: `RED_VERSION` en `tools/version.h` decide qué consolas se juntan. **Subirla a mano** cuando cambie algo de la partida o del protocolo.
 
 ## Regenerar work/ (comprobado el 30-11-2026 en la PC de casa)

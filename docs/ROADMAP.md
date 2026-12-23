@@ -175,7 +175,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 | # | Tarea | Estado |
 |---|---|---|
 | 8.1 | VPK privado para tu consola | ⬜ |
-| 8.2 | Modelo público (herramientas + tu `.exe` → tu build) | 🔶 Conversor de PC, publicado como alfa en la v0.4.0; `frio.bin` no se publica (decisión pendiente del usuario) |
+| 8.2 | Modelo público (herramientas + tu `.exe` → tu build) | 🔶 Conversor de PC, publicado como alfa en la v0.4.0. `frio.bin` (marcas de velocidad) se publica desde el 22-12, después de esa versión, por decisión del usuario |
 | 8.3 | Workshop local | ⬜ |
 | 8.4 | Menú de trucos | ⬜ |
 
