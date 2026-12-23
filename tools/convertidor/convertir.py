@@ -326,7 +326,7 @@ def vpk(d, v, objs, base, np):
     r = f"{W}/run"; os.makedirs(r, exist_ok=True); vg = vitagl(v, np)
     di("  Compilando la capa de la Vita..."); c = f"{W}/c"
     py("dispatch.py", f"{W}/roa.exe", f"{W}/funciones.tsv", c + "/externas.txt", r + "/dispatch.c", que="crear la tabla de funciones")
-    cf = ["-O1", *ARM, "-I", "tools", "-I", c, "-I", "tools/vita_run"]
+    cf = ["-O1", *ARM, "-I", "tools", "-I", c, "-I", "tools/vita_run", "-I", "tools/third_party/vitaGL/source"]  # la cabecera de vitaGL, la del repositorio: el VitaSDK descargado no la trae
     capa = [("main", "tools/vita_run/main.c")] + [(os.path.basename(x)[:-2], x) for x in ["tools/vita_run/com_tables.c", "tools/red.c"] +
             ["tools/vita_run/%s.c" % x for x in "red_vita com pool trace rtn_sym prof gfx gfxq port_opts mods_ui fontmod audio".split()] +
             sorted("tools/vita_run/" + os.path.basename(x) for x in glob.glob(f"{REPO}/tools/vita_run/imports_*.c"))]
