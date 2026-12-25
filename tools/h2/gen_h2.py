@@ -15,7 +15,7 @@ OVERRIDE = {"KERNEL32_GetModuleFileNameW", "KERNEL32_GetModuleFileNameA", "KERNE
             "USER32_GetKeyState", "USER32_GetAsyncKeyState", "KERNEL32_LoadLibraryW", "KERNEL32_CreateFileW",
             "KERNEL32_HeapAlloc", "KERNEL32_HeapFree", "KERNEL32_HeapSize", "KERNEL32_HeapReAlloc",
             "KERNEL32_GetSystemTimeAsFileTime", "SHELL32_SHGetFolderPathW", "KERNEL32_GetEnvironmentVariableW",
-            "d3d11_D3D11CreateDevice"}  # en h2.c
+            "d3d11_D3D11CreateDevice", "USER32_GetActiveWindow"}  # en h2.c
 
 
 def main():

@@ -115,12 +115,13 @@ void vr_opt_rates(unsigned *s, unsigned *d) { *s = f_steps; *d = f_draws; }
 extern int rt_bench;
 /* una vez por paso, antes de la logica (0x560d1f0 solo se llama desde el bucle principal) */
 extern uint64_t orig_560d1f0(uint32_t, uint32_t, uint32_t);
+int red_who;  /* pasos que quedan del aviso de que jugador es cada consola */
 uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
     static uint64_t last, sec; static int debt, skipped;  /* debt: microsegundos de retraso frente a 60 por segundo */
     uint64_t t = sceKernelGetProcessTimeWide(); extern int rt_online; if (want) { menu_loop(); t = last = sceKernelGetProcessTimeWide(); }
     if (rt_online) { extern void vr_red_menu(int); vr_red_menu(rt_online); rt_online = 0; block = 1; t = last = sceKernelGetProcessTimeWide(); }  /* boton de red del menu En linea */
     int dt = last ? (int)(t - last) : 16667; last = t; steps++;
-    if (t - sec >= 1000000u) { f_steps = steps; f_draws = draws; steps = draws = 0; sec = t; if (!red_on || !(red_desync() || red_alone())) text(); }
+    if (t - sec >= 1000000u) { f_steps = steps; f_draws = draws; steps = draws = 0; sec = t; if (!red_on || !(red_desync() || red_alone() || red_who)) text(); }
     /* en combate el juego ya recupera el tiempo el solo (NetworkAdvanceFrame): saltar dibujos pagaria dos veces lo fijo */
     extern int rt_adv_cap, rt_adv_n, rt_gameplay(void); int fight = 0;
 #ifndef SIN_TOPE
@@ -143,6 +144,13 @@ uint64_t f_560d1f0(uint32_t esp, uint32_t ecx, uint32_t edx) {
     if (red_on) {  /* un paso de partida por paso del motor, dibujando siempre; el reloj del juego es el de red.c */
         extern void vr_pad_local(uint8_t *); extern uint32_t rt_red_hash(void); uint8_t g[12]; static int told; rt_adv_cap = 1; rt_adv_n = 0;
         vr_pad_local(g); red_step(g, rt_red_hash());
+        { static uint32_t sala = 0xFFFFFFFFu; uint32_t r = LD32(D(0x6066780u)); if (r != sala) { extern void vr_log_flush(void); sala = r; vr_log("red: sala %u%s, paso %u\n", (unsigned)r, rt_gameplay() ? " (combate)" : "", (unsigned)red_n); vr_log_flush(); } }
+        static int was; if (was && !red_auto) red_who = 600; was = red_auto;
+        if (red_who) {
+            static const char *const C[4] = {"ROJO / RED", "AZUL / BLUE", "ROSA / PINK", "VERDE / GREEN"};
+            if (red_who == 600) { snprintf(vr_ui_text, sizeof vr_ui_text, "ERES EL JUGADOR %d: %s\n", red_me() + 1, C[red_me() & 3]); vr_ui_ver++; }
+            if (!--red_who) { vr_ui_text[0] = 0; vr_ui_ver++; }
+        }
         int st = red_desync() ? 2 : red_alone() ? 1 : 0; if (st != told) { told = st; if (red_alone()) { extern void vr_red_down(void); vr_red_down(); } snprintf(vr_ui_text, sizeof vr_ui_text, "%s", st == 2 ? "RED: DESINCRONIZADO\n" : "RED: CONEXION PERDIDA\n"); vr_ui_ver++; }
     }
     /* GameMaker espera hasta 1/60 s desde 0x60719e8 (inicio del paso): se le resta el retraso para que lo recupere */

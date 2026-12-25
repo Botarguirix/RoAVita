@@ -921,6 +921,7 @@ static int css_room(void) {
     if (!co) { int32_t n = (int32_t)LD32(D(0x629a360u)); for (int32_t k = 0; k < n && !co; k++) { uint32_t o = obj_find(LD32(LD32(D(0x6293764u)) + 4u * (uint32_t)k)); if (o && but_kind(o) == 2) co = o; } if (!co) return 0; }
     uint32_t l = LD32(co + 0x38); return l && LD32(l + 8);
 }
+int rt_css(void) { return css_room(); }  /* red.c: ya se esta en la seleccion de personaje */
 static void turn_begin(uint32_t sp, int32_t n) {
     turn_f++; cur_n = 0; if (rt_input_edge) { rt_input_edge = 0; turn_all = 12; } else if (turn_all) turn_all--;
     if (turn_all) g_turn_n[3]++;

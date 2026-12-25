@@ -55,19 +55,24 @@ static uint64_t sys_date(void) { SceRtcTick t; memset(&t, 0, sizeof t); sceRtcGe
 static uint16_t hs16(int p) { return sceNetHtons((uint16_t)p); }
 static uint32_t ip_of(const char *s) { SceNetInAddr v; memset(&v, 0, sizeof v); sceNetInetPton(SCE_NET_AF_INET, s, &v); return v.s_addr; }
 static void sk_close(void) { if (sk >= 0) sceNetSocketClose(sk); sk = -1; }
+/* En ad hoc los juegos usan sockets P2P: el puerto es siempre el 3658 y lo que distingue al programa es el puerto virtual. addr_t.port guarda ese puerto virtual. */
+static void sk_addr(SceNetSockaddrIn *a, uint32_t ip, uint16_t port) {
+    memset(a, 0, sizeof *a); a->sin_len = sizeof *a; a->sin_family = SCE_NET_AF_INET; a->sin_addr.s_addr = ip;
+    if (cf.adhoc) { a->sin_port = hs16(SCE_NET_ADHOC_PORT); a->sin_vport = port; } else a->sin_port = port;
+}
 static int sk_open(void) {
-    sk = sceNetSocket("rivals", SCE_NET_AF_INET, SCE_NET_SOCK_DGRAM, 0); if (sk < 0) { rlog("red: sceNetSocket %08x\n", (unsigned)sk); return sk; }
+    sk = sceNetSocket("rivals", SCE_NET_AF_INET, cf.adhoc ? SCE_NET_SOCK_DGRAM_P2P : SCE_NET_SOCK_DGRAM, 0); if (sk < 0) { rlog("red: sceNetSocket %08x\n", (unsigned)sk); return sk; }
     int one = 1; sceNetSetsockopt(sk, SCE_NET_SOL_SOCKET, SCE_NET_SO_NBIO, &one, sizeof one); sceNetSetsockopt(sk, SCE_NET_SOL_SOCKET, SCE_NET_SO_BROADCAST, &one, sizeof one);
-    SceNetSockaddrIn a; memset(&a, 0, sizeof a); a.sin_len = sizeof a; a.sin_family = SCE_NET_AF_INET; a.sin_port = hs16(cf.port);
+    SceNetSockaddrIn a; sk_addr(&a, 0, hs16(cf.port));
     int r = sceNetBind(sk, (SceNetSockaddr *)&a, sizeof a); if (r < 0) { rlog("red: sceNetBind %08x\n", (unsigned)r); sk_close(); } return r;
 }
 static int sk_send(addr_t d, const void *p, int n) {
-    SceNetSockaddrIn a; memset(&a, 0, sizeof a); a.sin_len = sizeof a; a.sin_family = SCE_NET_AF_INET; a.sin_port = d.port; a.sin_addr.s_addr = d.ip;
+    SceNetSockaddrIn a; sk_addr(&a, d.ip, d.port);
     return sceNetSendto(sk, p, n, 0, (SceNetSockaddr *)&a, sizeof a);
 }
 static int sk_recv(addr_t *d, void *p, int n) {
     SceNetSockaddrIn a; unsigned l = sizeof a; memset(&a, 0, sizeof a); int r = sceNetRecvfrom(sk, p, n, 0, (SceNetSockaddr *)&a, &l);
-    d->ip = a.sin_addr.s_addr; d->port = a.sin_port; return r;
+    d->ip = a.sin_addr.s_addr; d->port = cf.adhoc ? a.sin_vport : a.sin_port; return r;
 }
 #else
 static SOCKET sk = INVALID_SOCKET;
@@ -114,8 +119,9 @@ static void say_hello(void) {
     for (int i = 0; i < nseen; i++) { h.echo = seen[i].stamp; tx(seen[i].a, &h, sizeof h); }
 #ifdef __vita__
     if (cf.adhoc) {
-        static char buf[1024]; unsigned l = sizeof buf; static int last = -99999; int k = 0, r = sceNetCtlAdhocGetPeerList(&l, buf); h.echo = 0;
-        if (r >= 0 && l >= sizeof(SceNetCtlAdhocPeerInfo)) for (SceNetCtlAdhocPeerInfo *p = (SceNetCtlAdhocPeerInfo *)buf; p && k < 16; p = p->next, k++) { addr_t a = {p->inet_addr.s_addr, hs16(cf.port)}; tx(a, &h, sizeof h); }
+        /* Una tabla con 80 octetos por consola y la IP al principio; el primer dato es CUANTAS caben y vuelve con cuantas hay (como lo usan los juegos, segun Vita3K; el VitaSDK lo declara de otra forma) */
+        static struct { uint32_t ip; uint8_t rest[76]; } pi[16]; unsigned l = 16; static int last = -99999; int k = 0, r = sceNetCtlAdhocGetPeerList(&l, pi); h.echo = 0;
+        for (; r >= 0 && k < (int)l && k < 16; k++) if (pi[k].ip) { addr_t a = {pi[k].ip, hs16(cf.port)}; tx(a, &h, sizeof h); }
         int e = r < 0 ? r : k; if (e != last) { last = e; rlog("red: consolas en la red ad hoc: %d (%08x)\n", k, (unsigned)r); }
     }
 #endif
@@ -189,6 +195,19 @@ static void recv_steps(void) {
         if (m.hstep != 0xFFFFFFFFu) for (int i = 0; i < 16; i++) if (hsn[i] == m.hstep && hs[i] != m.hash && !desync) { desync = 1; rlog("red: DESINCRONIZADO con el jugador %d en el paso %u (%08x, %08x)\n", k + 1, (unsigned)m.hstep, (unsigned)hs[i], (unsigned)m.hash); }
     }
 }
+/* Entrada directa a la seleccion: desde el arranque, X lleva a titulo, menu, Local y Versus (son las opciones marcadas al
+   empezar, con las partidas en red siempre vacias). Se pulsa por el mando 1 hasta llegar y luego una vez por cada uno de los
+   demas, que asi quedan unidos. Todo sale del numero de paso y del estado del juego, iguales en todas las consolas: no hay que
+   mandarlo por la red. Mientras tanto no se atienden los mandos. */
+int red_auto; static uint32_t auto_css; static pad_t auto_p[RED_MAX];
+extern int rt_css(void);
+static void auto_step(void) {
+    memset(auto_p, 0, sizeof auto_p);
+    if (!auto_css && rt_css()) { auto_css = red_n; rlog("red: en la seleccion de personaje, paso %u\n", (unsigned)red_n); }
+    if (!auto_css) { if (red_n > 300 && red_n % 50 < 6) auto_p[0].g[1] = 0x10; }
+    else { uint32_t t = red_n - auto_css; for (int k = 1; k < N; k++) if (t >= 40u + 40u * k && t < 46u + 40u * k) auto_p[k].g[1] = 0x10; if (t > 80u + 40u * N) red_auto = 0; }
+    if (red_n > 7200) { red_auto = 0; rlog("red: no se ha llegado a la seleccion; se sigue a mano\n"); }
+}
 double red_wait_ms;  /* lo que se espero al otro en el ultimo paso */
 void red_step(const uint8_t local[12], uint32_t hash) {
     if (!red_on) return;
@@ -205,10 +224,11 @@ void red_step(const uint8_t local[12], uint32_t hash) {
         if (!miss) break;
         nap(); recv_steps(); if (now() - rep > 15) { rep = now(); send_steps(); }
     }
+    if (red_auto) auto_step();
     double w = now() - t0; red_wait_ms = w; if (red_n > 300) { w_sum += w; if (w > w_max) w_max = w; w_late += w > 5; w_n++; }
     if (red_n % 1200 == 1199 && w_n) { rlog("red: paso %u, espera media %.2f ms, peor %.1f, mas de 5 ms: %u de %u%s\n", (unsigned)red_n, w_sum / w_n, w_max, (unsigned)w_late, (unsigned)w_n, desync ? ", DESINCRONIZADO" : ", huellas iguales"); w_sum = w_max = 0; w_late = w_n = 0; }
 }
-int red_pad(int k, uint8_t g[12]) { if (k < 0 || k >= N || gone[k]) return 0; memcpy(g, P[k][red_n % HIST].g, 12); return 1; }
+int red_pad(int k, uint8_t g[12]) { if (k < 0 || k >= N || gone[k]) return 0; if (red_auto) { memcpy(g, auto_p[k].g, 12); return 1; } memcpy(g, P[k][red_n % HIST].g, 12); return 1; }
 uint64_t red_us(void) { return 1000000ull + (uint64_t)red_n * 1000000ull / 60ull; }
 uint64_t red_filetime(void) { return (date0 ? date0 : 134100000000000000ull) + (uint64_t)red_n * 10000000ull / 60ull; }
 int red_me(void) { return me; } int red_players(void) { return N; } int red_desync(void) { return desync; }

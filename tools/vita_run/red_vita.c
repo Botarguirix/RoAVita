@@ -79,7 +79,7 @@ static const char *net_up(int adhoc) {  /* NULL: bien */
     if (!adhoc) { int r = sceNetCtlInetGetState(&st); step("estado del Wi-Fi", r < 0 ? r : st); return r < 0 || st != SCE_NETCTL_STATE_CONNECTED ? "La consola no está conectada al Wi-Fi" : NULL; }
     step("modulo ADHOC", sceSysmoduleLoadModule(SCE_SYSMODULE_PSPNET_ADHOC)); step("sceNetAdhocInit", sceNetAdhocInit());
     SceNetAdhocctlAdhocId id; memset(&id, 0, sizeof id); id.type = SCE_NET_ADHOCCTL_ADHOCTYPE_PRODUCT_ID; memcpy(id.data, "RIVR00001", 9); step("sceNetAdhocctlInit", sceNetAdhocctlInit(&id));
-    SceNetCheckDialogParam p; sceNetCheckDialogParamInit(&p); p.mode = SCE_NETCHECK_DIALOG_MODE_ADHOC_CONN; p.timeoutUs = 0;  /* el sistema enciende el ad hoc y pide permiso */
+    SceNetCheckDialogParam p; sceNetCheckDialogParamInit(&p); p.mode = SCE_NETCHECK_DIALOG_MODE_ADHOC_CONN; memcpy(p.npCommunicationId.data, "RIVR00001", 9);  /* que red ad hoc: la misma en todas las consolas */ p.timeoutUs = 0;  /* el sistema enciende el ad hoc y pide permiso */
     adhoc_up = 1;  /* desde aqui hay que apagarlo, aunque se cancele */
     if (step("dialogo ad hoc", sceNetCheckDialogInit(&p)) < 0) return "El sistema no abre la conexión ad hoc";
     vr_dialog = 1; while (sceNetCheckDialogGetStatus() == SCE_COMMON_DIALOG_STATUS_RUNNING) press(); vr_dialog = 0;
@@ -110,13 +110,13 @@ static int choose(const char (*r)[MUI_ROW], int n, int first, const char *help) 
     }
 }
 void vr_red_menu(int k) {
-    static const char H[5][MUI_ROW] = {"1. En todas: el mismo modo y el mismo número", "2. El juego se reinicia y busca a las otras", "3. Al empezar, entrad en Local y luego en Versus", "4. Cada consola mueve a su jugador", "Volver / Back"};
+    static const char H[5][MUI_ROW] = {"1. En todas: el mismo modo y el mismo número", "2. El juego se reinicia y busca a las otras", "3. Entráis directos a elegir personaje", "4. Cada consola mueve a su jugador", "Volver / Back"};
     if (!vr_mods_px && !(vr_mods_px = malloc(MUI_W * MUI_H * 4))) return;
     char r[5][MUI_ROW]; int n = 0, c; memset(r, 0, sizeof r); vr_gfx_idle();
     for (c = 2; c <= (k == 2 ? 2 : RED_MAX); c++) snprintf(r[n++], MUI_ROW, "%s: %d consolas / consoles", k == 1 ? "Wi-Fi" : k == 2 ? "Internet (IP)" : "Ad hoc", c);
     snprintf(r[n++], MUI_ROW, "Cómo se juega / How to play"); snprintf(r[n++], MUI_ROW, "Volver / Back");
     while ((c = choose((const char (*)[MUI_ROW])r, n, 0, "El mismo número en todas. El juego se reinicia para buscarlas\nSame number on all. The game restarts to find the others")) == n - 2)
-        choose(H, 5, 4, "Same mode and number on all consoles; the game restarts and\nfinds them. Then go to Local - Versus");
+        choose(H, 5, 4, "Same mode and number on all consoles; the game restarts and\nfinds them. You go straight to character select");
     if (c >= 0 && c < n - 2) vr_red_launch(k == 1 ? 1 : k == 2 ? 3 : 2, c + 2);
     vr_gfx_idle(); vr_mods_open = 0;
 }
@@ -141,7 +141,7 @@ void vr_red_boot(void) {
             show((const char (*)[MUI_ROW])r, peer[0] ? 3 : 2, -1, "Abre el mismo modo en las otras consolas - Círculo: sin red\nOpen the same mode on the other consoles - Circle: offline"); }
         if (press() & SCE_CTRL_CIRCLE) { red_cancel(); goto out; }
     }
-    wipe("ux0:data/rivals/home_red"); vr_red_home = 1;
+    wipe("ux0:data/rivals/home_red"); vr_red_home = 1; red_auto = 1;
 out:
     if (!red_on) vr_red_down();
     vr_gfx_idle(); vr_mods_open = 0;

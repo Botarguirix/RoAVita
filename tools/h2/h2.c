@@ -262,8 +262,13 @@ static void h2_red_init(void) {
     if (sscanf(e, "%d:%d:%d:%d:%d", &c.port, &o, &c.loss, &c.delay, &c.players) < 2 || !getenv("H2_HOME")) { h2_log("H2_RED: hacen falta los dos puertos y H2_HOME\n"); ExitProcess(3); }
     snprintf(peer, sizeof peer, "127.0.0.1:%d", o); if (c.players < 1 || c.players > RED_MAX) c.players = 2;  /* 1: jugar.py, reloj fijo sin nadie mas */
     if (c.players > 2) { extern int red_pc_lo, red_pc_hi; red_pc_lo = o; red_pc_hi = o + c.players - 1; } else c.peer = peer;  /* 3 o 4 copias: el segundo numero es el primer puerto */
-    if (red_open(&c) < 0) ExitProcess(3);
+    red_auto = getenv("H2_AUTO") != NULL; if (red_open(&c) < 0) ExitProcess(3);
     for (int i = 0; !red_lobby(NULL, 0); i++) { Sleep(5); if (i > 12000) { h2_log("red: nadie\n"); ExitProcess(3); } }
+}
+/* El juego solo lee los mandos si GetActiveWindow() es su ventana (0x568e01a). Con varias copias en red, la que pierde el foco se
+   quedaba sin NINGUN mando y se separaba de las demas. En red, siempre la suya, como en la Vita (imports_user32.c). */
+uint64_t imp_USER32_GetActiveWindow(uint32_t esp, uint32_t ecx, uint32_t edx) {
+    (void)ecx; (void)edx; g_esp = esp + 4; return red_on ? LD32(D(0x60662f4u)) : (uint32_t)(uintptr_t)GetActiveWindow();
 }
 uint64_t imp_KERNEL32_GetSystemTimeAsFileTime(uint32_t esp, uint32_t ecx, uint32_t edx) {
     (void)ecx; (void)edx; FILETIME f; GetSystemTimeAsFileTime(&f);

@@ -9,6 +9,7 @@ Uso:
   python tools/v3k.py instala archivo.vpk
   python tools/v3k.py cierra
 Variables: V3K=2 usa la segunda copia; V3K_RED="wifi 2 27991 127.0.0.1:27992" arranca en una partida en red (red_vita.c).
+"foto" (P) hace la captura propia de Vita3K, en <Vita3K>/.../screenshots: sirve aunque Windows no pinte la ventana (pantalla apagada).
 Teclas: las del config.yml de Vita3K por defecto (Enter, Shift derecho, X, C, Z, V, Q, E, flechas)."""
 import ctypes
 import os
@@ -26,7 +27,7 @@ WM_KEYDOWN, WM_KEYUP = 0x100, 0x101
 # boton: (codigo virtual, codigo de exploracion, extendida)
 KEYS = {"start": (0x0D, 0x1C, 0), "select": (0x10, 0x36, 0), "cross": (0x58, 0x2D, 0), "circle": (0x43, 0x2E, 0),
         "square": (0x5A, 0x2C, 0), "triangle": (0x56, 0x2F, 0), "l": (0x51, 0x10, 0), "r": (0x45, 0x12, 0),
-        "up": (0x26, 0x48, 1), "down": (0x28, 0x50, 1), "left": (0x25, 0x4B, 1), "right": (0x27, 0x4D, 1)}
+        "foto": (0x50, 0x19, 0), "up": (0x26, 0x48, 1), "down": (0x28, 0x50, 1), "left": (0x25, 0x4B, 1), "right": (0x27, 0x4D, 1)}
 
 
 def window():
