@@ -72,6 +72,17 @@ Pendiente: probar la función entera sin trocear ahora que el `switch` está arr
 - `frio.bin`: un par de bits por bloque de código (frío o no), medido en el PC con `cold.py`. Se rehace comparando `work/h2/c` con `work/h2/ccold`. Está en `tools/convertidor/` (publicado por decisión del usuario, 22-12-2026: solo nombres de `.c` generados y dos bits por bloque, nada del juego); si se rehace la traducción hay que rehacerlo. También se busca en `work/convertidor/`; sin él todo el GML va con `-Os` (más lento).
 - Red: `RED_VERSION` en `tools/version.h` decide qué consolas se juntan. **Subirla a mano** cuando cambie algo de la partida o del protocolo.
 
+## Idea: VPK público que convierte en la propia Vita (26-12-2026) ⬜ (solo estudiado)
+
+El VPK de ahora no se puede publicar: `eboot.bin` lleva el código del juego traducido. Y el conversor de PC no se puede llevar a la consola: escribe 1,2 GB de C y usa gcc unas 3 horas. Hace falta un traductor directo de x86 a ARM.
+
+- **VPK público:** el conversor, nuestra capa ya compilada (`rt_*`, `vita_run`, vitaGL), las fuentes y una LiveArea propia (la actual lleva arte del juego). Nada del juego.
+- **Primer arranque:** el usuario copia su carpeta de Steam a `ux0:data/rivals`. El conversor comprueba el SHA-256 del `.exe`, traduce función a función leyendo y escribiendo en la tarjeta, une el resultado con nuestra capa y deja un segundo ejecutable en la carpeta de la app. Después lo abre con `sceAppMgrLoadExec` (la red ya lo usa para reabrir `eboot.bin`; con otro ejecutable, sin probar). También tiene que convertir texturas, sonidos, shaders y `data.win`, que hoy son guiones de Python.
+- **Tamaño estimado** (`work/tmp/est_thumb.py`: suma de bytes por instrucción sobre el `.exe`, con los 8 registros de x86 en 8 de ARM; no es código generado): GML 60,6 → 91,1 MiB y motor 2,7 → 4,8 MiB; **unos 96 MiB**, frente a 71,3 MiB de todo el ejecutable actual con gcc. No cuenta quitar escrituras muertas (número de línea) ni la recuperación de excepciones, que ya no se traduce. La .42 llegó a cargar 92,4 MiB de código, pero sin el juego en marcha.
+- **Riesgos, por orden:** 1) memoria: unos 25 MiB más que ahora; 2) velocidad: sin gcc el código será más lento, y falta medir cuánto; 3) saltos de más de 16 MiB, que necesitan puentes.
+- **Fases:** 1) traductor directo en C, ejecutado en el PC, comparado función a función con el actual, y medir tamaño y velocidad; si no cabe o va lento, se para aquí. 2) Unirlo a nuestra capa y arrancar el juego. 3) Llevarlo a la consola con pantalla de progreso y reanudación. 4) Conversión de datos en C. 5) Publicar el VPK en Releases.
+- La fase 1 también sirve al conversor de PC: sin gcc, la conversión dejaría de depender del paso de 2 horas largas de compilación.
+
 ## Regenerar work/ (comprobado el 30-11-2026 en la PC de casa)
 `work/` no está en el repo. A partir de `RivalsofAether.exe` de Steam (SHA-256 en VIABILIDAD.md):
 1. `cp "<Steam>/Rivals of Aether/RivalsofAether.exe" work/roa.exe`
