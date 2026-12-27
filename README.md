@@ -26,7 +26,7 @@ Port experimental de **Rivals of Aether** para PlayStation Vita. El código del 
 | Sonido y música | 🔶 Reproductor propio: suena en la consola sin cortes y gasta menos de 1 ms por imagen; falta que lo escuche una persona |
 | Modos de juego (versus, historia, Abyss, tutoriales) | ⬜ Sin probar |
 | Juego en línea y Workshop de Steam | Fuera del proyecto |
-| Partida entre Vitas | 🔶 Wi-Fi, en la misma red: combates enteros entre dos consolas, y 3 jugadores (el tercero en un emulador). Desde el menú **En línea** del juego: Wi-Fi y el mismo número de consolas en todas; el juego se reinicia, las encuentra, y se entra en Local → Versus. Ad hoc e internet están escritos, sin probar |
+| Partida entre Vitas | 🔶 Wi-Fi, en la misma red: combates enteros entre dos consolas, y 3 jugadores (el tercero en un emulador). Desde el menú **En línea** del juego: Wi-Fi y el mismo número de consolas en todas; el juego se reinicia, las encuentra y (desde la v0.5.0, visto solo en emulador) entráis directos a elegir personaje. Ad hoc: jugado solo en el emulador Vita3K. Internet: escrito, sin probar |
 
 El cuello de botella es la CPU: la lógica del juego es GameMaker traducido y va en un solo núcleo. Metas: 30 fps estables con 4 luchadores y 60 en 1 contra 1.
 
