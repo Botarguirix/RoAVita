@@ -30,5 +30,5 @@ typedef struct {
 } tresult;
 
 int translate(const gctx *g, uint32_t lo, uint32_t hi, int gml, tresult *r);  /* 0 si va bien; r->code y r->fx: memoria interna */
-uint32_t x86_of(uint32_t off); const x86ins *x86_ins(uint32_t k);  /* sobre la ultima funcion traducida */
+uint32_t x86_of(uint32_t off); const x86ins *x86_ins(uint32_t k); uint32_t x86_bloque(uint32_t k);  /* sobre la ultima funcion traducida */
 extern const char *const UNH[24];

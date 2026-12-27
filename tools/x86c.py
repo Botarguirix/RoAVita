@@ -316,7 +316,7 @@ class Fn:
                 return f"{{ double a = ST(0), b = ST({i}); ST(0) = {ex}; }}"
             if b0 in (0xDC, 0xDE) and name:  # st(i) = st(i) op st(0); DE: y pop
                 # Intel: DC E0+i = FSUBR st(i),st(0) -> st(i) = st(0) - st(i); DC E8+i = FSUB -> st(i) - st(0)
-                ex = {"add": "a + b", "mul": "a * b", "subr": "a - b", "sub": "b - a", "divr": "a / b", "div": "b / a"}[name]
+                ex = {"add": "a + b", "mul": "a * b", "sub": "a - b", "subr": "b - a", "div": "a / b", "divr": "b / a"}[name]  # name sale del campo de D8: en DC/DE el 4 (E0) es st(0) - st(i) y el 5 (E8), st(i) - st(0)
                 return f"{{ double a = ST(0), b = ST({i}); ST({i}) = {ex}; }}" + (" FPOP();" if b0 == 0xDE else "")
             raise NotImplementedError(op)
         if op == "fxch":

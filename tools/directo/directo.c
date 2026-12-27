@@ -11,13 +11,13 @@ static gctx G;
 typedef struct { uint32_t lo, hi, off, len, nins; int gml; uint8_t *code; fixup *fx; uint32_t nfx; } fn;
 static fn *F; static uint32_t nf;
 typedef struct { uint32_t a; char kind[8]; int pop; char tail; } nat;
-static nat N[1024]; static uint32_t nn;
+static nat N[16384]; static uint32_t nn; static int32_t *NI;  /* direccion -> indice en N + 1 */
 static int32_t *FI;  /* inicio de funcion -> indice + 1 */
 static struct { uint32_t va, n, off; } SEC[16]; static uint32_t nsec;
 static uint8_t *rel;
 
 static int func_at(uint32_t a) { return a >= G.text_lo && a < G.text_hi ? FI[a - G.text_lo] - 1 : -1; }
-static int nat_at(uint32_t a, int call) { for (uint32_t k = 0; k < nn; k++) if (N[k].a == a && (call || N[k].tail == 't')) return (int)k; return -1; }
+static int nat_at(uint32_t a, int call) { if (a < G.text_lo || a >= G.text_hi) return -1; int k = NI[a - G.text_lo] - 1; return k >= 0 && (call || N[k].tail == 't') ? k : -1; }
 static int rd32(uint32_t va, uint32_t *v) { for (uint32_t k = 0; k < nsec; k++) if (va >= SEC[k].va && va + 4 <= SEC[k].va + SEC[k].n) { memcpy(v, G.file + SEC[k].off + va - SEC[k].va, 4); return 0; } return 1; }
 static uint32_t thunk(uint32_t a) {
     if (a < G.text_lo || a + 5 > G.text_hi) return 0;
@@ -41,7 +41,7 @@ static void load(const char *exe, const char *tsv, const char *natf) {
         if (!strncmp(p, "gml", 3)) c = 1; else if (strncmp(p, "rt", 2)) continue;
         memset(&F[nf], 0, sizeof *F); F[nf].lo = a; F[nf].hi = b; F[nf].gml = (int)c; FI[a - G.text_lo] = (int32_t)++nf; }
     fclose(f); f = fopen(natf, "r"); if (!f) exit(2);
-    while (fscanf(f, "%x %7s %d %c", &N[nn].a, N[nn].kind, &N[nn].pop, &N[nn].tail) == 4) nn++;
+    NI = calloc(tn + 1, 4); while (nn < 16383 && fscanf(f, "%x %7s %d %c", &N[nn].a, N[nn].kind, &N[nn].pop, &N[nn].tail) == 4) { nn++; if (!NI[N[nn - 1].a - G.text_lo]) NI[N[nn - 1].a - G.text_lo] = (int32_t)nn; }
     fclose(f);
 }
 
@@ -104,14 +104,16 @@ int main(int ac, char **av) {
                 MV(o, 0xF240, v & 0xffff); MV(o + 4, 0xF2C0, v >> 16); P16(o + 8, 0x44FC); P16(o + 10, 0x4760); P16(o + 12, 0xBF00); P16(o + 14, 0xBF00); }
             else { int isn = X_KIND(x) == X_NAT; uint32_t h = isn ? (!strcmp(N[X_IDX(x)].kind, "fn") ? H_NAT : N[X_IDX(x)].pop ? H_RTN4 : H_RTN0) : X_IDX(x);
                 P16(o, 0xF8DA); P16(o + 2, 0x9038); /* ldr.w r9,[r10,#56] */
-                if (isn) { P16(o + 4, 0xF8D9); P16(o + 6, 0xC000 | 4 * (H_N + X_IDX(x))); o += 4; }
+                if (isn) { uint32_t w = 4 * (H_N + X_IDX(x));
+                    if (w < 4096) { P16(o + 4, 0xF8D9); P16(o + 6, 0xC000 | w); o += 4; }
+                    else { P16(o + 4, 0xF240 | (w >> 11 & 1) << 10 | w >> 12); P16(o + 6, (w >> 8 & 7) << 12 | 0xC00 | (w & 255)); P16(o + 8, 0xF859); P16(o + 10, 0xC00C); o += 8; } }  /* movw ip, w; ldr ip, [r9, ip] */
                 P16(o + 4, 0xF8D9); P16(o + 6, 0xF000 | 4 * h); }
         }
     }
-    fprintf(fs, ".incbin DIRECTO_BIN,%u,%u\n.p2align 2\n", done, tot - done);
+    fprintf(fs, ".incbin DIRECTO_BIN,%u,%u\n.p2align 2\n.global g_direct_n\n.set g_direct_n,%u\n", done, tot - done, tot);
     fwrite(B, 1, tot, fb); fclose(fb);
-    for (uint32_t k = 0; k < nf; k++) if (F[k].code) { int o = -1; for (uint32_t j = 0; j < nn; j++) if (N[j].a == F[k].lo && !strcmp(N[j].kind, "fn")) o = 1;
-        fprintf(fs, ".global %s_%x\n.type %s_%x,%%function\n.set %s_%x,g_direct+%u\n", o > 0 ? "orig" : "f", F[k].lo, o > 0 ? "orig" : "f", F[k].lo, o > 0 ? "orig" : "f", F[k].lo, F[k].off - 8); }
+    for (uint32_t k = 0; k < nf; k++) if (F[k].code) { int o = -1; { int j = NI[F[k].lo - G.text_lo] - 1; if (j >= 0 && !strcmp(N[j].kind, "fn")) o = 1; }
+        fprintf(fs, ".global %s_%x\n.type %s_%x,%%function\n.thumb_set %s_%x,g_direct+%u\n", o > 0 ? "orig" : "f", F[k].lo, o > 0 ? "orig" : "f", F[k].lo, o > 0 ? "orig" : "f", F[k].lo, F[k].off - 8); }
     fprintf(fs, ".data\n.p2align 2\n.global g_dtab\ng_dtab:\n.word h_entry,h_nat,h_rtn0,h_rtn4,h_slow,h_icall,h_cvtt,h_trap,h_fld64,h_fld32,h_fstp64,h_fstp32\n");
     for (uint32_t k = 0; k < nn; k++) fprintf(fs, ".word %s_%x%s\n", !strcmp(N[k].kind, "fn") ? "f" : "rtn", N[k].a, N[k].a == 0x401680 && strcmp(N[k].kind, "fn") ? "_c" : "");
     fclose(fs); fclose(ft);

@@ -27,7 +27,7 @@ static void subf(dstate *s, int w, uint32_t a, uint32_t b, uint32_t cin) {
 static double fm(int b, uint32_t a) { return b == 0xD8 ? LDF(a) : b == 0xDC ? LDD(a) : b == 0xDA ? (double)(int32_t)LD32(a) : (double)(int16_t)LD16(a); }
 static double fop(int g, double a, double b) { return g == 0 ? a + b : g == 1 ? a * b : g == 4 ? a - b : g == 5 ? b - a : g == 6 ? a / b : b / a; }
 
-static int x87(dstate *s, int b, int mr, uint32_t ea) {
+static int x87(dstate *s, int b, int mr, uint32_t ea, int par) {
     int g = mr >> 3 & 7, i = mr & 7;
     if (mr < 0xC0) {
         if (b == 0xD8 || b == 0xDC || b == 0xDA || b == 0xDE) { double m = fm(b, ea); if (g == 2 || g == 3) { FCOM(ST(0), m); if (g == 3) FPOP(); } else ST(0) = fop(g, ST(0), m); return 0; }
@@ -66,7 +66,7 @@ static int x87(dstate *s, int b, int mr, uint32_t ea) {
     if (b == 0xDB && mr == 0xE3) { g_fsw = 0; g_ftop = 0; g_fpucw = 0x37F; return 0; }
     if (b == 0xDF && mr == 0xE0) { wrr(s, 16, 0, (g_fsw & ~0x3800u) | g_ftop << 11); return 0; }
     if ((b == 0xDB || b == 0xDF) && (g == 5 || g == 6)) {  /* fcomi: Z P C como ucomisd; aqui solo como resta sin signo */
-        double x = ST(0), y = ST(i); int un = x != x || y != y; s->cpsr = (un || x == y ? F_Z : 0) | (un || x < y ? 0 : F_C); if (b == 0xDF) FPOP(); return 0; }
+        double x = ST(0), y = ST(i); int un = x != x || y != y; s->cpsr = (un || x == y ? F_Z : 0) | (un || x < y ? 0 : F_C) | (par && un ? F_V : 0); if (b == 0xDF) FPOP(); return 0; }
     if (b != 0xD9) return 1;
     double a = ST(0), t;
     if (mr < 0xC8) { a = ST(i); FPUSH(a); return 0; }
@@ -139,7 +139,19 @@ static int sse(dstate *s, int c, int P_, int mr, int imm, uint32_t ea) {
     *d = o; return 0;
 }
 
+#ifdef DSLOW_CUENTA  /* para medir: que instrucciones raras se usan mas (cada millon de usos) */
+void vr_log(const char *, ...); unsigned dslow_n[1 << 13];
+static void cuenta(uint32_t w) {
+    static unsigned n; int b = w & 255, m = w >> 8 & 255, k = (w >> 24 & 3) << 11 | b << 3 | (m >> 3 & 7); dslow_n[k]++;
+    if (++n & 0xfffff) return;
+    vr_log("raras:"); for (int j = 0; j < 16; j++) { int x = 0; for (int i = 1; i < 8192; i++) if (dslow_n[i] > dslow_n[x]) x = i; vr_log(" %x:%02x/%d=%u", x >> 11, x >> 3 & 255, x & 7, dslow_n[x]); dslow_n[x] = 0; }
+    vr_log("%c", 10); memset(dslow_n, 0, sizeof dslow_n);
+}
+#else
+#define cuenta(w)
+#endif
 int dslow(dstate *s, uint32_t w0, uint32_t ea) {
+    cuenta(w0);
     int b = w0 & 255, mr = w0 >> 8 & 255, imm = w0 >> 16 & 255, map = w0 >> 24 & 3, w = b & 1 ? (w0 >> 26 & 1 ? 16 : 32) : 8, rep = w0 >> 28 & 3, pfx = w0 >> 30 & 3;
     int g = mr >> 3 & 7, e = mr & 7, m = mr < 0xC0; uint32_t cin = (s->cpsr >> 29 & 1) ^ !(w0 >> 27 & 1), msk = w == 32 ? ~0u : (1u << w) - 1;
 #define RE() (m ? rdm(w, ea) : rdr(s, w, e))
@@ -171,7 +183,7 @@ int dslow(dstate *s, uint32_t w0, uint32_t ea) {
         return sse(s, b, pfx, mr, imm, ea);
     }
     if (map) return 1;
-    if (b >= 0xD8 && b <= 0xDF) return x87(s, b, mr, ea);
+    if (b >= 0xD8 && b <= 0xDF) return x87(s, b, mr, ea, imm & 1);
     if (b < 0x40) {  /* adc, sbb de 8 y 16 bits */
         int op = b >> 3; uint32_t a, q, r; int k = b & 7;
         if (k < 2) { a = RE(); q = rdr(s, w, g); } else if (k < 4) { a = rdr(s, w, g); q = RE(); } else { a = rdr(s, w, 0); q = (uint32_t)imm; if (w == 16) return 1; }
@@ -187,9 +199,10 @@ int dslow(dstate *s, uint32_t w0, uint32_t ea) {
     case 0x91 ... 0x97: { w = w0 >> 26 & 1 ? 16 : 32; uint32_t a = rdr(s, w, 0); wrr(s, w, 0, rdr(s, w, b & 7)); wrr(s, w, b & 7, a); return 0; }
     case 0x98: wrr(s, 16, 0, (uint32_t)(int32_t)(int8_t)s->r[0]); return 0;
     case 0x99: wrr(s, 16, 2, (s->r[0] >> 15 & 1) ? 0xffff : 0); return 0;
-    case 0x9E: { uint32_t h = s->r[0] >> 8; s->cpsr = (h & 0x80 ? F_N : 0) | (h & 0x40 ? F_Z : 0) | (h & 1 ? 0 : F_C) | (s->cpsr & F_V); return 0; }
+    case 0x9E: { uint32_t h = s->r[0] >> 8; s->cpsr = (h & 0x80 ? F_N : 0) | (h & 0x40 ? F_Z : 0) | (h & 1 ? 0 : F_C) | (imm & 1 ? (h & 4 ? F_V : 0) : s->cpsr & F_V); return 0; }
     case 0x9F: if (imm & 8) { wrr(s, 8, 4, 2 | (s->cpsr & F_V ? 0x45 : s->cpsr & F_Z ? 0x40 : s->cpsr & F_N ? 1 : 0)); return 0; }  /* tras ucomisd (KFP) */
         wrr(s, 8, 4, 2 | (s->cpsr & F_N ? 0x80 : 0) | (s->cpsr & F_Z ? 0x40 : 0) | cin); return 0;
+    case 0xD7: wrr(s, 8, 0, LD8(R(3) + (R(0) & 0xff))); return 0;  /* xlat */
     case 0xF5: s->cpsr ^= F_C; return 0; case 0xF8: s->cpsr |= F_C; return 0; case 0xF9: s->cpsr &= ~F_C; return 0;
     case 0xFC: s->df = 0; return 0; case 0xFD: s->df = 1; return 0;
     case 0xA4: case 0xA5: case 0xAA: case 0xAB: case 0xAC: case 0xAD: case 0xAE: case 0xAF: case 0xA6: case 0xA7: {

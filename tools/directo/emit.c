@@ -12,7 +12,7 @@ const char *const UNH[24] = {"", "acarreo mezclado", "paridad", "ja/jbe tras sum
 
 enum { AL = 14, IP = 12, SP = 13, LR = 14, PC = 15, T = 3 };
 enum { FZ = 1, FS_ = 2, FC = 4, FO = 8, FP = 16, FALL = 31 };
-enum { KSUB = 1, KADD = 2, KLOG = 4, KFP = 8, KFPE = 16, KPAR = 32, KMUL = 64 };
+enum { KSUB = 1, KADD = 2, KLOG = 4, KFP = 8, KFPE = 16, KPAR = 32, KMUL = 64, KSAH = 128 /* tras sahf con jp detras: V = paridad */ };
 static const uint8_t RM[8] = {0, 2, 1, 4, SP, 7, 5, 6};
 static const uint8_t CCUSE[8] = {FO, FC, FZ, FC | FZ, FS_, FP, FS_ | FO, FZ | FS_ | FO};
 
@@ -242,6 +242,7 @@ static int cond(int cc, int k, int *c) {
         c[0] = FPC[cc]; return 1;
     }
     if (k == KMUL) { if (cc > 3) { unh(14); return 0; } c[0] = (cc & 1) ^ 1; return 1; }
+    if (k == KSAH) { if (u & FO) { unh(2); return 0; } if (u & FP) { c[0] = 6 + (cc & 1); return 1; } }
     if (u & FP) { unh(2); return 0; }
     if (k & (KFP | KFPE | KPAR | KMUL)) { unh(1); return 0; }
     if ((u & FC) && (k & KADD)) {
@@ -279,12 +280,14 @@ static void vld1(int load, int d, const opnd *o) {
 static int xsrcd(const opnd *o) { if (o->kind == K_XMM) return DN(o->reg); vls(1, 1, 16, plain(ea(o, IP), IP, 1020)); return 16; }
 static int xsrcq(const opnd *o) { if (o->kind == K_XMM) return DN(o->reg); vld1(1, 16, o); return 16; }
 
+/* sahf y fcomi: si detras se lee P, dslow la deja en V (KSAH) */
+static int conpar(const x86ins *i) { return i->op == O_SLOW && !i->map && (i->esc[0] == 0x9E || ((i->esc[0] == 0xDB || i->esc[0] == 0xDF) && i->modrm >= 0xE8 && i->modrm < 0xF8)); }
 static void slow(const x86ins *i) {
     int isx87 = !i->map && i->esc[0] >= 0xD8 && i->esc[0] <= 0xDF;
     const opnd *m = i->d.kind == K_MEM ? &i->d : i->s.kind == K_MEM ? &i->s : 0; (void)isx87;
     if (m) { am a = ea(m, T); if (a.rm >= 0) { dpr(ADD, 0, T, a.rn, a.rm, 0, a.sh); } else if (a.off || a.rn != T) addi(T, a.rn, (uint32_t)a.off, -1); }
     ext(X_HELP | H_SLOW, 1);
-    uint32_t w = i->esc[0] | (uint32_t)i->modrm << 8 | (uint32_t)(i->op == O_LAHF ? S.kin[S.cur] : i->imm8) << 16 | (uint32_t)i->map << 24 | (uint32_t)(i->w == 16) << 26 | (uint32_t)((S.kin[S.cur] & KADD) != 0) << 27 | (uint32_t)(i->rep) << 28 | (uint32_t)(i->pfx) << 30;
+    uint32_t w = i->esc[0] | (uint32_t)i->modrm << 8 | (uint32_t)(i->op == O_LAHF ? S.kin[S.cur] : conpar(i) ? (S.fl[S.cur] & FP) != 0 : i->imm8) << 16 | (uint32_t)i->map << 24 | (uint32_t)(i->w == 16) << 26 | (uint32_t)((S.kin[S.cur] & KADD) != 0) << 27 | (uint32_t)(i->rep) << 28 | (uint32_t)(i->pfx) << 30;
     h16(w); h16(w >> 16); S.r->narm -= 2; S.k3 = 0; S.r->nslow++; S.r->slowop[i->map][i->esc[0]]++;
 }
 static int slow_flags(const x86ins *i, int *use) {  /* indicadores que define una instruccion lenta */
@@ -350,7 +353,7 @@ static int alu(int op, int rd, int a, const opnd *s, int live) {
 
 /* clase de indicadores que deja la instruccion si hay que leer `live` despues (igual que en emit1) */
 static int kindof(const x86ins *i, int live) {
-    if (is_slow(i)) return KSUB;
+    if (is_slow(i)) return conpar(i) && (live & FP) ? KSAH : KSUB;
     switch (i->op) {
     case O_ALU: if (i->w == 32 && i->s.kind == K_REG && i->d.kind == K_REG && i->s.reg == i->d.reg && (i->sub == AXOR || i->sub == ASUB)) return live ? KSUB : KLOG;
         if (i->sub == AADD || i->sub == AADC) return KADD; if (i->sub == ASUB || i->sub == ASBB || i->sub == ACMP) return KSUB; return live & (FC | FO) ? KSUB : KLOG;
@@ -537,7 +540,7 @@ static void emit1(uint32_t n) {
         swend:; } break;
     case O_JCC: {
         int32_t t = idx(i->target);
-        if (i->sub == 16) { if (t < 0) { unh(8); break; } if (safe) { cmpi(RM[ECX], 0); bcc(0, (uint32_t)t); } else unh(8); break; }
+        if (i->sub == 16) { if (t < 0) { unh(8); break; } if (safe) { cmpi(RM[ECX], 0); bcc(0, (uint32_t)t); } else { h16(0xB90A); bcc(AL, (uint32_t)t); S.it[S.nit - 1].cond = 15; } break; }  /* con indicadores vivos: cbnz r2 por encima de un b.w */
         int k = cond(i->sub, S.kin[n], c); if (!k) { trap(i->a); break; }
         if (t < 0) { if (inrange(i->target) || k != 1) { unh(8); trap(i->target); } else tail(i->target, c[0]); break; }
         if (k == -1) { bcc(6, n + 1); bcc(1, (uint32_t)t); }
@@ -584,8 +587,8 @@ static void emit1(uint32_t n) {
         vls(!i->store, 1, DN(i->d.reg), plain(ea(&i->s, IP), IP, 1020)); if (!i->store && S.packed) vzero(DN(i->d.reg) + 1, 0); break;
     case O_MOVD: {
         int s = 4 * i->d.reg;
-        if (i->s.kind == K_MEM) { a = plain(ea(&i->s, IP), IP, 1020); if (!i->store && S.packed) vzero(DN(i->d.reg), 1); vls(!i->store, 0, s, a); break; }
-        int r = get(&i->s, 32, T); if (!i->store && S.packed) vzero(DN(i->d.reg), 1);
+        if (i->s.kind == K_MEM) { a = plain(ea(&i->s, IP), IP, 1020); if (!i->store) vzero(DN(i->d.reg), S.packed); vls(!i->store, 0, s, a); break; }  /* los bits 32-63 siempre a cero: movd + movq + fild (entero sin signo a double) */
+        int r = get(&i->s, 32, T); if (!i->store) vzero(DN(i->d.reg), S.packed);
         h32((i->store ? 0xEE10 : 0xEE00) | s >> 1, r << 12 | 0xA10); if (i->store) W(r);
         } break;
     case O_ARITH: {
@@ -701,6 +704,8 @@ static void decode_all(void) {
     for (uint32_t k = 0; k < S.n; k++) S.map[S.in[k].a - S.lo] = (int32_t)k + 1;
 }
 static int falls(uint32_t k) { int o = S.in[k].op; return !(o == O_JMP || o == O_JMPI || o == O_RET || o == O_INT3); }
+int x86_todo;  /* banco: no quitar las escrituras muertas (numeros de linea) */
+static uint8_t *S_vivos;  /* indicadores que cada instruccion espera al entrar (analyze) */
 static int nextof(uint32_t k) { return falls(k) && k + 1 < S.n && S.in[k + 1].a == S.in[k].a + S.in[k].len ? (int)k + 1 : -1; }
 
 static void analyze(void) {
@@ -730,6 +735,7 @@ static void analyze(void) {
         if (i->d.kind == K_REG && i->w == 32 && i->op != O_TEST && !(i->op == O_ALU && i->sub == ACMP) && i->op != O_PUSH) lb[i->d.reg] = -1;
         if (i->op == O_CALL || i->op == O_CALLI) lb[EAX] = lb[ECX] = lb[EDX] = -1;
     }
+    if (x86_todo) nds = 0;
     for (int z = 0; z < nds; z++) {
         for (uint32_t k = 0; k < S.n; k++) { x86ins *i = &S.in[k]; const opnd *o[2] = {&i->d, &i->s};
             for (int j = 0; j < 2; j++) if (o[j]->kind == K_MEM && o[j]->base == ds[z].base && o[j]->v == ds[z].off && !o[j]->fs && !(j == 0 && i->op == O_MOV && i->s.kind == K_IMM && o[j]->index < 0)) ds[z].ok = 0; }
@@ -755,9 +761,12 @@ static void analyze(void) {
             int nx = nextof(k); if (nx >= 0 && (in[nx] && (S.kin[nx] | o) != S.kin[nx])) { S.kin[nx] |= (uint8_t)o; ch = 1; }
             if (i->op == O_JCC || i->op == O_JMP) { int32_t t = idx(i->target); if (t >= 0 && in[t] && (S.kin[t] | o) != S.kin[t]) { S.kin[t] |= (uint8_t)o; ch = 1; } }
         } }
-    free(in);
+    free(S_vivos); S_vivos = in;
 }
 
+/* para el banco: desplazamiento de la instruccion k si es principio de bloque y no espera indicadores; si no, 0 */
+static uint32_t lab(uint32_t k);
+uint32_t x86_bloque(uint32_t k) { return k && S.tgt[k] && !S_vivos[k] && !S.skip[k] ? lab(k) : 0; }
 static uint32_t lab(uint32_t k) { return 2 * S.lpos[k] + S.ia[S.litem[k]]; }  /* direccion de la instruccion x86 k */
 static uint32_t ipos(uint32_t j) { return 2 * S.it[j].pos + S.ia[j]; }
 
@@ -791,6 +800,7 @@ int translate(const gctx *g, uint32_t lo, uint32_t hi, int gml, tresult *r) {
         S.ia[S.nit] = s;
         for (uint32_t j = 0; j < S.nit; j++) { item *i = &S.it[j]; uint32_t a = ipos(j), z = i->size;
             if (i->type == I_BCC) { int32_t d = (int32_t)(lab(i->a) - (a + 4)); if (z < 4 && (d < -256 || d > 254)) z = 4; if (z < 6 && (d < -1048576 || d > 1048574)) z = 6; }
+            else if (i->type == I_B && i->cond == 15) z = 4;
             else if (i->type == I_B) { int32_t d = (int32_t)(lab(i->a) - (a + 4)); if (z < 4 && (d < -2048 || d > 2046)) z = 4; }
             else if (i->type == I_LIT && z < 4) { pool *q = &S.pl[i->a]; uint32_t e = ipos(q->item) + S.it[q->item].size - 4 * q->n + 4 * i->b; int32_t d = (int32_t)(e - ((a + 4) & ~3u)); if (d < 0 || d > 1020) z = 4; }
             if (z != i->size) { i->size = z; ch = 1; } }

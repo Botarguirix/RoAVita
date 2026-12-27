@@ -53,6 +53,12 @@ _x86_done:
         mov [_C + EAX_], eax; mov [_C + ECX_], ecx; mov [_C + EDX_], edx; mov [_C + EBX_], ebx
         mov [_C + ESP_], esp; mov [_C + EBP_], ebp; mov [_C + ESI_], esi; mov [_C + EDI_], edi
         SAVEX(0); SAVEX(1); SAVEX(2); SAVEX(3); SAVEX(4); SAVEX(5); SAVEX(6); SAVEX(7)
+        fnstsw ax                       /* st(0) al volver, si hay */
+        and eax, 0x3800
+        mov [_C + PUSHFP], eax
+        jz 2f
+        fstp qword ptr [_C + FPV]
+2:
         mov eax, 1
         jmp out
 _x86_abort:

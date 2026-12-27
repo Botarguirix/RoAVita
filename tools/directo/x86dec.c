@@ -107,7 +107,7 @@ int x86_decode(const uint8_t *p, uint32_t va, uint32_t left, reloc_fn rf, void *
     case 0xE9: { o->op = O_JMP; uint32_t k = u32(r); o->target = va + r->n + k; } break;
     case 0xEB: { o->op = O_JMP; int8_t k = (int8_t)u8(r); o->target = va + r->n + (int32_t)k; } break;
     case 0xE3: { o->op = O_JCC; o->sub = 16; int8_t k = (int8_t)u8(r); o->target = va + r->n + (int32_t)k; } break;  /* jecxz */
-    case 0x9C: case 0x9D: case 0x9E: case 0xFC: case 0xFD: case 0xF8: case 0xF9: case 0xF5: break;  /* pushf, popf, sahf, cld, std, clc, stc, cmc */
+    case 0x9C: case 0x9D: case 0x9E: case 0xFC: case 0xFD: case 0xF8: case 0xF9: case 0xF5: case 0xD7: break;  /* pushf, popf, sahf, cld, std, clc, stc, cmc, xlat */
     case 0xF6: case 0xF7: { MRM(); int w = b & 1 ? os : 8; o->w = (uint8_t)w; modrm(r, o, &o->d, K_REG, fs);
         switch (REGF) { case 0: case 1: o->op = O_TEST; immn(r, &o->s, w); break; case 2: o->op = O_NOT; break; case 3: o->op = O_NEG; break;
         case 4: if (w == 32) o->op = O_MUL1; break; case 5: if (w == 32) o->op = O_IMUL1; break; } } break;

@@ -176,7 +176,7 @@ Documentos: [TRASPASO.md](TRASPASO.md) (estado al día, cifras y cómo seguir en
 |---|---|---|
 | 8.1 | VPK privado para tu consola | ⬜ |
 | 8.2 | Modelo público (herramientas + tu `.exe` → tu build) | 🔶 Conversor de PC, publicado como alfa en la v0.4.0. `frio.bin` (marcas de velocidad) se publica desde el 22-12, después de esa versión, por decisión del usuario |
-| 8.2b | VPK público que convierte el juego en la propia Vita (pedido el 26-12) | 🔶 Fase 1 a medias (`docs/TRADUCTOR.md`): traduce todo en el PC en 8 s y ocupa 54 MiB; falta medir la velocidad, que lo decide |
+| 8.2b | VPK público que convierte el juego en la propia Vita (pedido el 26-12) | 🔶 Fase 2 a medias (`docs/TRADUCTOR.md`): 🖥️ en Vita3K arranca y juega la demostración de 4 con el código del traductor directo (54 MiB, se hace en un minuto); la partida ya es igual con los dos traductores (hasta el paso 780), y al compararlas salió un fallo del de gcc: `point_direction` hacia la izquierda, mal en todas las versiones publicadas, corregido en el código y sin publicar. Falta medir la velocidad en la consola, que lo decide, y llevar el traductor a la consola (fase 3) |
 | 8.3 | Workshop local | ⬜ |
 | 8.4 | Menú de trucos | ⬜ |
 

@@ -1,0 +1,25 @@
+/* rtn_XXXX que rt_native.h define en linea (o renombra), con simbolo propio para el traductor directo; ver tambien vita_run/rtn_sym.c */
+#include "rt_native.h"
+#define SYM(a) uint64_t sym_##a(uint32_t esp, uint32_t ecx, uint32_t edx) __asm__("rtn_" #a); uint64_t sym_##a(uint32_t esp, uint32_t ecx, uint32_t edx) { return rtn_##a(esp, ecx, edx); }
+SYM(56ac1a0)
+SYM(5628560)
+SYM(5628550)
+SYM(5577260)
+SYM(5557a60)
+SYM(55575c0)
+SYM(5556250)
+SYM(5555f00)
+SYM(554a750)
+SYM(453880)
+SYM(441fd0)
+SYM(441ea0)
+SYM(441d70)
+SYM(441c20)
+SYM(408d20)
+SYM(408610)
+SYM(4084b0)
+SYM(408350)
+SYM(408290)
+SYM(408070)
+SYM(401870)
+uint64_t sym_c(uint32_t esp, uint32_t ecx, uint32_t edx) __asm__("rtn_401680_c"); uint64_t sym_c(uint32_t esp, uint32_t ecx, uint32_t edx) { return rtn_401680(esp, ecx, edx); }

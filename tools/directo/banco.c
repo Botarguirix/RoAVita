@@ -175,25 +175,26 @@ static DWORD WINAPI work(LPVOID z) {
     rs = 12345; for (uint32_t i = 0; i < DATAn; i += 4) if (!LD32((uint32_t)DATA + i)) ST32((uint32_t)DATA + i, val()); memcpy(DATAm, DATA, DATAn);
     CODE = VirtualAlloc(0, 16 << 20, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); AddVectoredExceptionHandler(1, veh); SetUnhandledExceptionFilter(muere); cov = malloc(4 << 20);
     uint32_t teb[16]; for (int i = 0; i < 16; i++) teb[i] = __readfsdword(4 * i);
-    uint32_t desde = getenv("DESDE") ? strtoul(getenv("DESDE"), 0, 0) : 0; FILE *pos = getenv("POS") ? fopen(getenv("POS"), "w") : 0; uint32_t nsk[4] = {0}; uint32_t nfun = 0, nok = 0, nbad = 0, runs = 0, full = 0, skipped = 0, flts = 0; uint64_t covn = 0, covt = 0, steps = 0; tresult r; char m[256];
+    uint32_t interior = getenv("INTERIOR") ? strtoul(getenv("INTERIOR"), 0, 0) : 0; extern int x86_todo; x86_todo = interior != 0; uint32_t desde = getenv("DESDE") ? strtoul(getenv("DESDE"), 0, 0) : 0; FILE *pos = getenv("POS") ? fopen(getenv("POS"), "w") : 0; uint32_t nsk[4] = {0}; uint32_t nfun = 0, nok = 0, nbad = 0, runs = 0, full = 0, skipped = 0, flts = 0; uint64_t covn = 0, covt = 0, steps = 0; tresult r; char m[256];
     for (uint32_t k = 0; k < nf; k++) {
         if (only ? F[k].lo != only : k % parts != part || k < desde) continue;
         if (pos) { rewind(pos); fprintf(pos, "%u %x TOT %u %u %u %u %u %u %u %llu %llu %llu\n", k, F[k].lo, nfun, nok, nbad, runs, full, flts, skipped, covn, covt, steps); fflush(pos); }
         if (translate(&G, F[k].lo, F[k].hi, F[k].gml, &r)) { printf("%x: no se traduce\n", F[k].lo); continue; }
         if (r.len > (16u << 20)) continue; memcpy(CODE, r.code, r.len); RT = &r; cur_lo = F[k].lo; FLO = cur_lo; FHI = F[k].hi; nfun++; memset(cov, 0, r.nins + 1); PK = (uint32_t)emit_packed(); uint32_t em = emit_lahf() ? ~0xff00u : ~0u; patch(k, 0); int bad = 0;
-        uint32_t ns = r.nins > 30000 ? (seeds + 3) / 4 : seeds;
-        for (seed = 1; seed <= ns && !bad; seed++) {
+        uint32_t ns = r.nins > 30000 ? (seeds + 3) / 4 : seeds, ent = 0, eoff = 0, nint = interior;  /* INTERIOR=n: ademas, hasta n entradas en bloques aun sin cubrir */
+        for (seed = 1; seed <= ns + interior && !bad; seed++) {
+            if (seed > ns) { uint32_t t = 0; rs = seed * 77777u + cur_lo; rnd(); if (r.nins < 2) break; for (eoff = 0; t < 40 && !eoff; t++) { ent = rnd() % r.nins; for (uint32_t z = 0; z < 60 && ent < r.nins && !((eoff = x86_bloque(ent)) && !cov[ent]); z++, eoff = 0) ent++; } if (getenv("VERINT")) printf("int s%u ent %u eoff %x n %u\n", seed, ent, eoff, r.nins); if (!eoff) break; }
             rs = seed * 2654435761u + 77; rnd(); { static const uint8_t PP[4] = {180, 250, 235, 215}; PTR = PP[seed & 3]; } fillmem(SBm, SBN); fillmem(STm, STN); memcpy(SB, SBm, SBN); memcpy(ST_, STm, STN);
-            uint32_t r0[8]; for (int i = 0; i < 8; i++) r0[i] = val(); r0[ESP] = ESP0; if (seed & 1) r0[ECX] = (uint32_t)SB + 0x5000; X128 x0[8]; for (int i = 0; i < 8; i++) { x0[i].d[0] = dval(); x0[i].d[1] = dval(); }
+            uint32_t r0[8]; for (int i = 0; i < 8; i++) r0[i] = val(); r0[ESP] = ESP0; if (seed & 1) r0[ECX] = (uint32_t)SB + 0x5000; if (eoff) { r0[ESP] = ESP0 - 0x1800; r0[EBP] = ESP0 - 4; ST32(ESP0, 0xE0000001u); } X128 x0[8]; for (int i = 0; i < 8; i++) { x0[i].d[0] = dval(); x0[i].d[1] = dval(); } if (getenv("ANG")) { float g = (float)(((int)seed * 7 - 900) * atof(getenv("ANG")) * 3.14159265358979 / 180); x0[0].d[0] = g; x0[0].d[1] = 0; for (int i = 0; i < 4; i += 2) { double y = i ? -3.25 * seed : 1.5 * seed; ST32(ESP0 + 4 + 4 * i, 0); if (getenv("ANGF")) { STF(ESP0 + 4 + 2 * i, (float)(i ? seed * 7 - 900.0 : 10)); STF(ESP0 + 8 + 2 * i, (float)(seed * 3.5)); } else STD(ESP0 + 4 + 4 * i, y); } memcpy(STm, ST_, STN); }
             /* ARM */
             memset(&A, 0, sizeof A); fromx(r0); memcpy(A.f.q, x0, 128); A.r[10] = (uint32_t)g_fs; A.r[11] = g_delta; memcpy(g_fs, teb, 64); g_ftop = g_fsw = 0; g_fpucw = 0x27F; memset(g_fpr, 0, sizeof g_fpr); L = LA; nl = &na; na = 0; skip_ = 0; agar = 0;
-            A.r[13] = ESP0 + 4; A.r[14] = 0xE0000001u; A.r[15] = (uint32_t)CODE; static uint32_t kf; kf = 0; int ra; in_arm = 1; if (setjmp(JB)) { ra = 0; if (!slow_) skip_ = 3; slow_ = 0; } else ra = arm_run(&kf); in_arm = 0; steps += A.steps; runs++;
+            A.r[13] = eoff ? r0[ESP] : ESP0 + 4; A.r[14] = 0xE0000001u; A.r[15] = (uint32_t)CODE + eoff; static uint32_t kf; kf = 0; int ra; in_arm = 1; if (setjmp(JB)) { ra = 0; if (!slow_) skip_ = 3; slow_ = 0; } else ra = arm_run(&kf); in_arm = 0; steps += A.steps; runs++;
             if (A.bad && !agar) { printf("%x s%u: ARM no valido (alineacion o bx) %x\n", cur_lo, seed, badk); bad = 1; }
             if (ra < 0) { uint32_t p = A.r[15]; printf("%x s%u: ARM desconocido %04x %04x en +%x (x86 %x)\n", cur_lo, seed, LD16(p), LD16(p + 2), p - (uint32_t)CODE, x86_ins(kf)->a); bad = 1; }
-            uint32_t ar[8]; tox(ar); memcpy(SBa, SB, SBN); memcpy(DATAa, DATA, DATAn); uint32_t stk[64]; memcpy(stk, (void *)(ESP0 + 4), 256); arm A2 = A; uint32_t fs0 = g_fs[0];
+            uint32_t ar[8]; tox(ar); memcpy(SBa, SB, SBN); memcpy(DATAa, DATA, DATAn); uint32_t stk[64]; memcpy(stk, (void *)(ESP0 + 4), 256); arm A2 = A; uint32_t fs0 = g_fs[0]; uint32_t g_ftop0 = g_ftop; double st0 = g_ftop ? ST(0) : 0;
             memcpy(SB, SBm, SBN); memcpy(DATA, DATAm, DATAn); memcpy(ST_, STm, STN); if (g_paso) memcpy(SH, STm, STN); if (skip_ || ra < 0) { if (skip_ == 3 && getenv("VEREX")) printf("%x s%u: excepcion en el banco eip %x dir %x arm+%x\n", cur_lo, seed, exip, exad, A.r[15] - (uint32_t)CODE); skipped++; nsk[skip_ & 3]++; continue; }
             /* x86 */
-            memcpy(C.r, r0, 32); memcpy(C.x, x0, 128); C.eip = cur_lo + g_delta; ST32(ESP0, (uint32_t)x86_done); L = LX; nl = &nx; nx = 0; faulted = 0; xgar = 0; xesp = 0; fault_ip = 0; x_t0 = GetTickCount() | 1; int rx = x86_run(); x_t0 = 0; uint32_t fsx = __readfsdword(0); __writefsdword(0, teb[0]);
+            memcpy(C.r, r0, 32); memcpy(C.x, x0, 128); C.eip = (eoff ? x86_ins(ent)->a : cur_lo) + g_delta; ST32(ESP0, (uint32_t)x86_done); L = LX; nl = &nx; nx = 0; faulted = 0; xgar = 0; xesp = 0; fault_ip = 0; x_t0 = GetTickCount() | 1; int rx = x86_run(); x_t0 = 0; uint32_t fsx = __readfsdword(0); __writefsdword(0, teb[0]);
             if (getenv("TRAZA")) for (uint32_t j = 0; j < na || j < nx; j++) for (int z = 0; z < 2; z++) if (j < (z ? nx : na)) { logent *e = z ? &LX[j] : &LA[j]; printf("  %s %u %x en %x:", z ? "x86" : "ARM", j, e->tgt - g_delta, x86_ins(e->k) ? x86_ins(e->k)->a : 0); for (int i = 0; i < 8; i++) printf(" %x", e->r[i]); printf(" |"); for (uint32_t i = 0; i < e->narg; i++) printf(" %x", e->arg[i]); printf("\n"); }
             if (getenv("TRAZA")) for (uint32_t i = 0, z = 0; i < SBN && z < 24; i += 4) { uint32_t a = LD32((uint32_t)SBa + i), b = LD32((uint32_t)SB + i), o = LD32((uint32_t)SBm + i); if (a != b) { z++; printf("  zona+%x ARM %x x86 %x antes %x\n", i, a, b, o); } }
             /* comparar */
@@ -203,12 +204,14 @@ static DWORD WINAPI work(LPVOID z) {
             if (!w && na != nx) { sprintf(m, "ARM %u llamadas (fin %d en %x), x86 %u (fin %d, fallo %d en %x)", na, ra, x86_ins(kf) ? x86_ins(kf)->a : 0, nx, rx, faulted, fault_ip - g_delta); w = "llamadas"; }
             if (!w && ra == 1 && rx == 1) {
                 full++; for (int i = 0; i < 8 && !w; i++) if (i != ECX && i != EDX && ((ar[i] ^ C.r[i]) & (i ? ~0u : em)) && !vuelta(ar[i], C.r[i])) { sprintf(m, "%s ARM %x y x86 %x", RN[i], ar[i], C.r[i]); w = "final"; }
+                if (!w && getenv("ANG") && memcmp(&A2.f.q[0], &C.x[0], 8)) { double p, q; memcpy(&p, &A2.f.q[0], 8); memcpy(&q, &C.x[0], 8); sprintf(m, "xmm0 ARM %.17g y x86 %.17g", p, q); w = "final"; }
+                if (!w && getenv("ANG") && C.pushfp && g_ftop0) { double q = C.fpv; if (memcmp(&st0, &q, 8)) { sprintf(m, "st0 ARM %.17g y x86 %.17g", st0, q); w = "final"; } }
                 if (!w && fs0 != fsx) { sprintf(m, "fs:0 ARM %x y x86 %x", fs0, fsx); w = "final"; }
                 if (!w && cmpmem((uint8_t *)stk, (void *)(ESP0 + 4), 256, "pila", m)) w = "final"; (void)A2;
             } else if (!w && (ra == 1) != (rx == 1)) { sprintf(m, "ARM fin %d en %x, x86 fin %d fallo %d en %x", ra, x86_ins(kf) ? x86_ins(kf)->a : 0, rx, faulted, fault_ip - g_delta); w = "fin"; }
             else if (!w) { flts++; if (faulted == 1 && ra == 0 && x86_ins(kf) && k_at(fault_ip) != kf && inrange_(fault_ip - g_delta, F[k].lo, F[k].hi)) { sprintf(m, "fallo en ARM %x y en x86 %x", x86_ins(kf)->a, fault_ip - g_delta); w = "fallo"; } }
             if (!w && ra != 2 && !xesp && cmpmem(SBa, SB, SBN, "zona", m)) w = "final"; if (!w && ra != 2 && cmpmem(DATAa, DATA, DATAn, "datos", m)) w = "final";
-            if (w) { printf("%x s%u %s: %s", cur_lo, seed, w, m); if (at) printf(" (llamada en %x)", x86_ins(at) ? x86_ins(at)->a : 0); printf("\n"); bad = 1; }
+            if (w) { printf("%x s%u %s: %s", cur_lo, seed, w, m); if (eoff) printf(" [desde %x]", x86_ins(ent)->a); if (at) printf(" (llamada en %x)", x86_ins(at) ? x86_ins(at)->a : 0); printf("\n"); bad = 1; }
             memcpy(DATA, DATAm, DATAn);
         }
         if (called(k)) patch(k, 1); if (bad) nbad++; else nok++; for (uint32_t j = 0; j < r.nins; j++) covn += cov[j]; covt += r.nins; fflush(stdout);
