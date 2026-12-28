@@ -20,7 +20,7 @@ from ctypes import wintypes
 
 u32, g32 = ctypes.windll.user32, ctypes.windll.gdi32
 u32.FindWindowW.restype = wintypes.HWND
-TITLE = "Rivals (traducido)"
+TITLE = ("Rivals (traducido)", "Rivals of Aether")  # el VPK del conversor de PC y el que se convierte solo
 N = os.environ.get("V3K", "")  # V3K=2: la segunda copia (E:\\Vita3k-rivals2), con su estado, para probar partidas en red
 PID = os.path.join(os.environ.get("TEMP", "."), "v3k_rivals%s.pid" % N)  # solo se cierra el Vita3K que se lanzo aqui (otros proyectos usan el suyo)
 WM_KEYDOWN, WM_KEYUP = 0x100, 0x101

@@ -10,7 +10,7 @@
 
 Port experimental de **Rivals of Aether** para PlayStation Vita. El código del juego (x86 de 32 bits, compilado con GameMaker YYC) se traduce en el PC a C y se compila para la Vita, junto a una capa propia que sustituye a Windows y a Direct3D 11. No es un emulador ni usa YoYo Loader. Todo se genera a partir de **tu propia copia de Steam**.
 
-**Estado: en desarrollo.** Los combates ya corren enteros en la consola, pero aún no se ha probado el juego completo con el mando. **No hay VPK para descargar**: cada uno genera el suyo con su propia copia y el [conversor](#crear-tu-vpk-conversor) (doble clic en `CONVERTIR.bat`). Title ID `RIVRUN001`. Ver [estado y roadmap](docs/ROADMAP.md).
+**Estado: en desarrollo.** Los combates ya corren enteros en la consola, pero aún no se ha probado el juego completo con el mando. Hacen falta tus propios archivos de Steam: con el [conversor de PC](#crear-tu-vpk-conversor) (doble clic en `CONVERTIR.bat`) o, de forma experimental, con el [VPK que se convierte solo](#vpk-que-se-convierte-solo-experimental-desde-la-v060). Title ID `RIVRUN001`. Ver [estado y roadmap](docs/ROADMAP.md).
 
 ### Estado (20-12-2026, visto en una PS Vita PCH-1101 a 444 MHz)
 
@@ -44,7 +44,8 @@ Herramienta: **Claude Code** (app de escritorio). El código generado por IA pue
 
 - **Este proyecto NO apoya, promueve ni facilita la piratería.** Necesitas tu **propia copia legal de Rivals of Aether comprada en Steam**. Aquí no hay enlaces a copias no autorizadas; no pidas ni compartas archivos del juego en este repositorio.
 - El repositorio **no incluye el juego**: ni código original o traducido, ni gráficos, ni música, ni textos, ni el `.exe`. Solo hay herramientas y documentos.
-- El VPK que generan estas herramientas lleva código traducido de tu copia: **es solo para uso personal y no se puede compartir**.
+- El icono y la LiveArea del VPK publicado llevan arte del juego, que es de sus titulares.
+- El VPK que genera el conversor de PC lleva código traducido de tu copia: **es solo para uso personal y no se puede compartir**.
 - Rivals of Aether es propiedad de **Dan Fornace** y sus respectivos titulares. Este es un proyecto de fans sin ánimo de lucro, sin relación con ellos, con Valve ni con Sony.
 
 ### Versión de Steam necesaria
@@ -73,6 +74,16 @@ Las direcciones del código están fijadas para ese `.exe`: con otra build no fu
 - Plugins **DMR** y **CapUnlocker**, y unos 600 MB libres en `ux0:`.
 - En el PC: Windows 10 u 11 de 64 bits, 8 GB de RAM y 6 GB libres en el disco. Lo demás lo prepara el conversor.
 - El juego pide los relojes 444/222 MHz al arrancar. Subirlos más con un plugin es decisión y riesgo tuyos: más calor y más desgaste de la batería.
+
+### VPK que se convierte solo (experimental, desde la v0.6.0)
+
+Sin PC para convertir: la propia consola traduce el juego. ⚠️ **Solo visto en el emulador Vita3K, sin probar en una PS Vita.** Puede ir más lento que el del conversor o no arrancar.
+
+1. Descarga `RivalsVita-v0.6.0.vpk` de [Releases](https://github.com/Botarguirix/RoAVita/releases) e instálalo con VitaShell. Lleva el mismo Title ID que el VPK del conversor: lo sustituye.
+2. Copia **todo el contenido** de tu carpeta `Rivals of Aether` de Steam a `ux0:data/rivals/`. Deja alrededor de 1 GB libre en total.
+3. Enchufa la consola y abre el juego. Comprueba los archivos, traduce el código y convierte texturas y sonidos. Se puede parar con ○ y sigue por donde iba.
+
+El VPK lleva nuestra capa, las fuentes y el arte del icono y la LiveArea; no lleva código ni datos del juego. Lo que se crea en tu consola sí sale de tu copia: no lo compartas.
 
 ### Crear tu VPK (conversor)
 
@@ -131,7 +142,7 @@ Comprobados en la consola: START, ✕, ○, △, la cruceta, los dos sticks, y L
 
 **ULTRA AI VIBECODED!** Experimental port of **Rivals of Aether** to PlayStation Vita. The game's code (32-bit x86, built with GameMaker YYC) is statically translated to C on a PC and compiled for the Vita, together with a custom layer that replaces Windows and Direct3D 11. It is not an emulator and does not use YoYo Loader. Everything is generated from **your own Steam copy**.
 
-**Status: in development.** Fights already run in full on the console, but the whole game has not been played with the buttons yet. **There is no VPK to download**: everyone builds their own from their own copy with the converter (double-click `CONVERTIR.bat`). See the [roadmap](docs/ROADMAP.md) (Spanish).
+**Status: in development.** Fights already run in full on the console, but the whole game has not been played with the buttons yet. You need your own Steam files, either with the PC converter (double-click `CONVERTIR.bat`) or, experimentally, with the self-converting VPK below. See the [roadmap](docs/ROADMAP.md) (Spanish).
 
 ### Status (2026-12-20, seen on a real PCH-1101 at 444 MHz)
 
@@ -159,12 +170,23 @@ The CPU is the bottleneck: the game logic is translated GameMaker code running o
 
 - **This project does NOT condone, promote or facilitate piracy.** You need your **own legal Steam copy of Rivals of Aether**. Do not request or share game files here.
 - The repository **does not include the game** (no original or translated code, graphics, music, text or `.exe`), only tools and documents.
-- The VPK these tools produce contains code translated from your copy: **personal use only, never share it**.
+- The published VPK's icon and LiveArea use game artwork, which belongs to its rights holders.
+- The VPK built by the PC converter contains code translated from your copy: **personal use only, never share it**.
 - Rivals of Aether belongs to **Dan Fornace** and its respective rights holders. Non-profit fan project, not affiliated with them, Valve or Sony.
 
 ### Required Steam version
 
 Steam App ID **383980**, version 2.1.9.1, build **18481652**; hashes in the Spanish table above. Code addresses are tied to that `.exe`: other builds will not work.
+
+### Self-converting VPK (experimental, since v0.6.0)
+
+No PC conversion: the console translates the game itself. ⚠️ **Only seen running on the Vita3K emulator, not tested on a real PS Vita.** It may be slower than the converter's build, or not start at all.
+
+1. Download `RivalsVita-v0.6.0.vpk` from [Releases](https://github.com/Botarguirix/RoAVita/releases) and install it with VitaShell. It uses the same Title ID as the converter's VPK and replaces it.
+2. Copy **everything inside** your Steam `Rivals of Aether` folder to `ux0:data/rivals/`. Allow about 1 GB in total.
+3. Plug the console in and open the game. It checks the files, translates the code and converts textures and sounds. ○ stops it; it continues where it was next time.
+
+The VPK contains our own layer, the fonts and the icon/LiveArea artwork, but none of the game's code or data. What it creates on your console does come from your copy: do not share it.
 
 ### Build your VPK (converter)
 

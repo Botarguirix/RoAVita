@@ -72,7 +72,7 @@ Pendiente: probar la función entera sin trocear ahora que el `switch` está arr
 - `frio.bin`: un par de bits por bloque de código (frío o no), medido en el PC con `cold.py`. Se rehace comparando `work/h2/c` con `work/h2/ccold`. Está en `tools/convertidor/` (publicado por decisión del usuario, 22-12-2026: solo nombres de `.c` generados y dos bits por bloque, nada del juego); si se rehace la traducción hay que rehacerlo. También se busca en `work/convertidor/`; sin él todo el GML va con `-Os` (más lento).
 - Red: `RED_VERSION` en `tools/version.h` decide qué consolas se juntan. **Subirla a mano** cuando cambie algo de la partida o del protocolo.
 
-## Idea: VPK público que convierte en la propia Vita (26-12-2026) 🔶 (fases 1 a 4 en Vita3K)
+## Idea: VPK público que convierte en la propia Vita (26-12-2026) 🔶 (publicada en la v0.6.0; sin ver en consola)
 
 El VPK de ahora no se puede publicar: `eboot.bin` lleva el código del juego traducido. Y el conversor de PC no se puede llevar a la consola: escribe 1,2 GB de C y usa gcc unas 3 horas. Hace falta un traductor directo de x86 a ARM.
 
@@ -94,7 +94,7 @@ El VPK de ahora no se puede publicar: `eboot.bin` lleva el código del juego tra
   - **Memoria:** pico de 187 MiB (el `.exe` entero, una región y las tablas); se reservan 280. Con 200 no llegaba por la fragmentación.
   - **Reanudación:** tras cada región se cierra el archivo y se apunta en `juego.est` con su SHA-256; al volver se comprueba cada región y se sigue por la primera que falte o esté mal. Sin eso, cerrar de golpe dejaba la región sin sus últimos 3,5 KB (visto en Vita3K, que además no implementa `sceIoSyncByFd`). Probado: parar con CÍRCULO y cerrar el emulador de golpe; en el PC, además, cortar con todo escrito y estropear una región. Un `.exe` que falta o de otra versión da un mensaje claro.
   - ⬜ **Falta en la consola:** abrir otro ejecutable con `sceAppMgrLoadExec`, escribir en `ux0:app`, si acepta el resumen sin recalcular del SELF, tiempo y calor.
-  - ⬜ **Antes de publicar:** repasar qué deriva del juego en la plantilla, `fun.bin` y `nat.txt`, y hacer una LiveArea propia.
+  - **Fase 5, publicada en la v0.6.0 (27-12):** se buscaron en la VPK trozos de 32 bytes o más iguales al `.exe` o a `data.win`: solo salen nombres de funciones de Windows y Steam, tablas matemáticas estándar y dos listas cortas de direcciones. `fun.bin` y `nat.txt` son direcciones, sin nombres ni código. Lleva la LiveArea con arte del juego por decisión del usuario. `RED_VERSION` sube a 3: el arreglo de `atan2` cambia la partida.
 - **Fase 4, visto en Vita3K el 27-12** 🖥️ (no en la consola): `datos.c` hace en C lo de `texconv.py`, `texpack.py`, `sndpack.py`, `shdrconv.py`, `datacut.py` y `vitabot.py`. El usuario copia su carpeta de Steam a `ux0:data/rivals` y no necesita el PC para nada más.
   - **Comparado con los de Python:** `sonido.pak`, `paginas.bin`, los 14 shaders, los 4 textos y `data.win` salen idénticos byte a byte. Las 98 páginas de textura, iguales una vez descomprimidas (el LZ4 es propio: `paginas.rvz` mide 20,3 MB en vez de 16,9; la página mayor, 0,65 MB, y `gfx.c` admite 1). `texconv.py` ahora ordena los empates de forma estable: antes dependían de la CPU, y 27 páginas de las publicadas difieren en la paleta o en unos pocos píxeles.
   - **Tiempo:** 13 s en el PC; en Vita3K, todo (código y datos) 197 s con el PC cargado. ⬜ En la consola, sin medir.
