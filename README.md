@@ -12,6 +12,21 @@ Port experimental de **Rivals of Aether** para PlayStation Vita. El código del 
 
 **Estado: en desarrollo.** Los combates ya corren enteros en la consola, pero aún no se ha probado el juego completo con el mando. Hacen falta tus propios archivos de Steam: con el [conversor de PC](#crear-tu-vpk-conversor) (doble clic en `CONVERTIR.bat`) o, de forma experimental, con el [VPK que se convierte solo](#vpk-que-se-convierte-solo-experimental-desde-la-v060). Title ID `RIVRUN001`. Ver [estado y roadmap](docs/ROADMAP.md).
 
+### Versión publicada: v0.6.3 (28-12-2026)
+
+En [Releases](https://github.com/Botarguirix/RoAVita/releases/tag/v0.6.3) hay dos cosas:
+
+| Archivo | Qué es | Lleva |
+|---|---|---|
+| `RivalsVita-v0.6.3.vpk` (público) | [Se convierte solo](#vpk-que-se-convierte-solo-experimental-desde-la-v060) en la consola | Nuestra capa, fuentes y arte del icono y la LiveArea; nada del código ni de los datos del juego |
+| `RivalsConversor.exe` | [Crea tu VPK personal](#rivalsconversorexe-conversor-rápido-de-windows-experimental) en el PC | El programa; la VPK que crea lleva código y archivos de tu juego: **no la compartas** |
+
+Versión admitida: Steam 2.1.9.1 (build 18481652).
+`RivalsofAether.exe` SHA-256 `920e149d3bb6acc0c2148e8814af0de2653952e95b4f03bd6b576adfff8d37d8`
+`data.win` SHA-256 `2d01e1db5d273aebe77d5067399c2b452a0bfab76d2099d92361c3cac3552751`
+
+Visto en una PCH-1001 con esta versión (juego creado en el PC): la carga inicial baja de unos 250 a 140 s y los combates de 4 mejoran apenas un 5 %; siguen lejos de 60 fps. ⬜ El VPK público de la v0.6.3 no se ha probado en consola. Las imágenes propias para la LiveArea aún no se pueden poner.
+
 ### Estado (20-12-2026, visto en una PS Vita PCH-1101 a 444 MHz)
 
 | Parte | Estado |
@@ -147,6 +162,21 @@ Comprobados en la consola: START, ✕, ○, △, la cruceta, los dos sticks, y L
 **ULTRA AI VIBECODED!** Experimental port of **Rivals of Aether** to PlayStation Vita. The game's code (32-bit x86, built with GameMaker YYC) is statically translated to C on a PC and compiled for the Vita, together with a custom layer that replaces Windows and Direct3D 11. It is not an emulator and does not use YoYo Loader. Everything is generated from **your own Steam copy**.
 
 **Status: in development.** Fights already run in full on the console, but the whole game has not been played with the buttons yet. You need your own Steam files, either with the PC converter (double-click `CONVERTIR.bat`) or, experimentally, with the self-converting VPK below. See the [roadmap](docs/ROADMAP.md) (Spanish).
+
+### Published version: v0.6.3 (28 Dec 2026)
+
+In [Releases](https://github.com/Botarguirix/RoAVita/releases/tag/v0.6.3) there are two files:
+
+| File | What it is | Contains |
+|---|---|---|
+| `RivalsVita-v0.6.3.vpk` (public) | Converts your game on the console | Our layer, fonts, icon and LiveArea artwork; no game code or data |
+| `RivalsConversor.exe` | Builds your personal VPK on the PC | The program; the VPK it builds contains your game code and files: **do not share it** |
+
+Supported version: Steam 2.1.9.1 (build 18481652).
+`RivalsofAether.exe` SHA-256 `920e149d3bb6acc0c2148e8814af0de2653952e95b4f03bd6b576adfff8d37d8`
+`data.win` SHA-256 `2d01e1db5d273aebe77d5067399c2b452a0bfab76d2099d92361c3cac3552751`
+
+Seen on a PCH-1001 with this version (game built on PC): first load went from about 250 to 140 s; 4-player matches improve only about 5% and remain far from 60 fps. ⬜ The v0.6.3 public VPK has not been tested on console. Custom LiveArea images are not supported yet.
 
 ### Status (2026-12-20, seen on a real PCH-1101 at 444 MHz)
 
