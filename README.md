@@ -81,9 +81,9 @@ Un solo archivo de 5 MB, sin Python ni compiladores, en [Releases](https://githu
 
 ### VPK que se convierte solo (experimental, desde la v0.6.0)
 
-Sin PC para convertir: la propia consola traduce el juego. ⚠️ **La v0.6.0 no funciona en una PS Vita real: no puede crear el juego en su carpeta.** Desde la v0.6.1 la conversión termina en una PCH-1101 en 7 min 32 s, pero **falta confirmar que el juego convertido abre** (en la primera prueba se cerró al arrancar; lleva un arreglo sin ver en consola).
+Sin PC para convertir: la propia consola traduce el juego. ⚠️ **Hace falta la v0.6.2 o posterior: con la v0.6.0 y la v0.6.1 el juego no llega a abrir en una PS Vita real.** Visto en una PCH-1101: la conversión termina en 7 min 32 s (v0.6.1), y el juego arranca, llega al menú y juega un combate de 4 (v0.6.2). El primer arranque tarda más de 2 minutos y los combates de 4 van más lentos que con el conversor completo de PC.
 
-1. Descarga `RivalsVita-v0.6.1.vpk` de [Releases](https://github.com/Botarguirix/RoAVita/releases) e instálalo con VitaShell. Lleva el mismo Title ID que el VPK del conversor: lo sustituye.
+1. Descarga `RivalsVita-v0.6.2.vpk` de [Releases](https://github.com/Botarguirix/RoAVita/releases) e instálalo con VitaShell. Lleva el mismo Title ID que el VPK del conversor: lo sustituye.
 2. Copia **todo el contenido** de tu carpeta `Rivals of Aether` de Steam a `ux0:data/rivals/`. Deja alrededor de 1 GB libre en total.
 3. Enchufa la consola y abre el juego. Comprueba los archivos, traduce el código y convierte texturas y sonidos. Se puede parar con ○ y sigue por donde iba.
 
@@ -188,11 +188,11 @@ A single 5 MB file from [Releases](https://github.com/Botarguirix/RoAVita/releas
 
 ### Self-converting VPK (experimental, since v0.6.0)
 
-⚠️ **v0.6.0 does not work on a real PS Vita (it cannot write into its own folder). Since v0.6.1 the conversion finishes on a PCH-1101 in 7 min 32 s, but the converted game has not been confirmed to start: it crashed at boot in the first test, and the fix has only been seen in Vita3K.**
+⚠️ **You need v0.6.2 or later: with v0.6.0 and v0.6.1 the game does not start on a real PS Vita.** Seen on a PCH-1101: the conversion finishes in 7 min 32 s (v0.6.1), and the game boots, reaches the menu and plays a 4-player match (v0.6.2). Booting takes over 2 minutes, and 4-player matches run slower than with the full PC converter.
 
 No PC conversion: the console translates the game itself.
 
-1. Download `RivalsVita-v0.6.1.vpk` from [Releases](https://github.com/Botarguirix/RoAVita/releases) and install it with VitaShell. It uses the same Title ID as the converter's VPK and replaces it.
+1. Download `RivalsVita-v0.6.2.vpk` from [Releases](https://github.com/Botarguirix/RoAVita/releases) and install it with VitaShell. It uses the same Title ID as the converter's VPK and replaces it.
 2. Copy **everything inside** your Steam `Rivals of Aether` folder to `ux0:data/rivals/`. Allow about 1 GB in total.
 3. Plug the console in and open the game. It checks the files, translates the code and converts textures and sounds. ○ stops it; it continues where it was next time.
 

@@ -47,7 +47,7 @@ static int vfp(arm *A, uint32_t a, uint32_t b) {
     uint32_t D = a >> 6 & 1, Vn = a & 15, Vd = b >> 12, N = b >> 7 & 1, M = b >> 5 & 1, Vm = b & 15; int dbl = b >> 8 & 1;
     uint32_t dd = D << 4 | Vd, dn = N << 4 | Vn, dm = M << 4 | Vm, sd = Vd << 1 | D, sn = Vn << 1 | N, sm = Vm << 1 | M;
     if ((a & 0xFF20) == 0xED00) {  /* vldr/vstr */
-        uint32_t o = (b & 255) * 4, ad = (Vn == 15 ? (R[15] + 4) & ~3u : R[Vn]) + (a & 0x80 ? o : -o); if (!(b & 0xA00)) return A_UNDEF; int l = a >> 4 & 1; MEMCHK(ad, dbl ? 8 : 4, !l);
+        uint32_t o = (b & 255) * 4, ad = (Vn == 15 ? (R[15] + 4) & ~3u : R[Vn]) + (a & 0x80 ? o : -o); if (!(b & 0xA00)) return A_UNDEF; int l = a >> 4 & 1; MEMCHK(ad, dbl ? 8 : 4, !l); if (ad & 3) A->bad++;  /* la Vita lo rechaza */
         if (dbl) { if (l) memcpy(&A->f.q[dd], (void *)ad, 8); else memcpy((void *)ad, &A->f.q[dd], 8); } else { if (l) memcpy(&A->f.u[sd], (void *)ad, 4); else memcpy((void *)ad, &A->f.u[sd], 4); }
         return A_OK;
     }
@@ -68,7 +68,9 @@ static int vfp(arm *A, uint32_t a, uint32_t b) {
 }
 static int neon(arm *A, uint32_t a, uint32_t b) {
     uint32_t D = a >> 6 & 1, dd = D << 4 | b >> 12, dn = (b >> 7 & 1) << 4 | (a & 15), dm = (b >> 5 & 1) << 4 | (b & 15); int Q = b >> 6 & 1; uint64_t *q = A->f.q;
-    if ((a & 0xFF90) == 0xF900) { int l = a >> 5 & 1; if ((b & 0xFFF) != 0xA0F) return A_UNDEF; uint32_t ad = R[a & 15]; MEMCHK(ad, 16, !l); if (l) memcpy(&q[dd], (void *)ad, 16); else memcpy((void *)ad, &q[dd], 16); return A_OK; }
+    if ((a & 0xFF90) == 0xF980 && (b & 0xF7F) == 0x80F) { int l = a >> 5 & 1; uint32_t ad = R[a & 15], *u = &A->f.u[2 * dd + (b >> 7 & 1)]; MEMCHK(ad, 4, !l); if (l) memcpy(u, (void *)ad, 4); else memcpy((void *)ad, u, 4); return A_OK; }
+    if ((a & 0xFF90) == 0xF900) { int l = a >> 5 & 1; uint32_t ad = R[a & 15]; if ((a & 0xFF90) == 0xF900 && (b & 0xFFF) == 0x70F) { MEMCHK(ad, 8, !l); if (l) memcpy(&q[dd], (void *)ad, 8); else memcpy((void *)ad, &q[dd], 8); return A_OK; }
+        if ((b & 0xFFF) != 0xA0F) return A_UNDEF; MEMCHK(ad, 16, !l); if (l) memcpy(&q[dd], (void *)ad, 16); else memcpy((void *)ad, &q[dd], 16); return A_OK; }
     if ((a & 0xFFB8) == 0xEF80 && (b & 0xFBF) == 0x010) { if (a & 7 || b & 15) return A_UNDEF; q[dd] = 0; if (Q) q[dd + 1] = 0; return A_OK; }
     int n = Q ? 2 : 1; if ((b & 0xF10) == 0x110) {
         uint64_t x[2] = {q[dn], q[dn + n - 1]}, y[2] = {q[dm], q[dm + n - 1]};

@@ -277,8 +277,16 @@ static void vld1(int load, int d, const opnd *o) {
     am a = ea(o, IP); if (a.rm >= 0 || a.off) { a = plain(a, IP, 0); }
     h32((load ? 0xF920 : 0xF900) | (d >> 4) << 6 | a.rn, (d & 15) << 12 | 0xA0F);
 }
+/* operando en memoria de 4 u 8 octetos. El juego guarda decimales en direcciones impares (bloques de su propio gestor): vldr y vstr
+   exigen multiplo de 4 y la Vita cierra el juego (30004; Vita3K no lo mira). Solo se usan con esp y variables globales; si no, vld1/vst1 */
+static void vmem(int load, int dbl, int d, const opnd *o) {
+    if (!(o->v & 3) && o->index < 0 && (o->fs || o->base == ESP || (o->reloc && o->base < 0))) { vls(load, dbl, d, plain(ea(o, IP), IP, 1020)); return; }
+    am a = ea(o, IP); if (a.rm >= 0 || a.off) a = plain(a, IP, 0);
+    if (dbl) h32((load ? 0xF920 : 0xF900) | (d >> 4) << 6 | a.rn, (d & 15) << 12 | 0x70F);
+    else h32((load ? 0xF9A0 : 0xF980) | (d >> 5) << 6 | a.rn, (d >> 1 & 15) << 12 | 0x80F | (d & 1) << 7);
+}
 /* origen SSE en un registro d/s: el propio o cargado en d16 (dbl) / en un s bajo no hay: se usa NEON con d16 */
-static int xsrcd(const opnd *o) { if (o->kind == K_XMM) return DN(o->reg); vls(1, 1, 16, plain(ea(o, IP), IP, 1020)); return 16; }
+static int xsrcd(const opnd *o) { if (o->kind == K_XMM) return DN(o->reg); vmem(1, 1, 16, o); return 16; }
 static int xsrcq(const opnd *o) { if (o->kind == K_XMM) return DN(o->reg); vld1(1, 16, o); return 16; }
 
 /* sahf y fcomi: si detras se lee P, dslow la deja en V (KSAH) */
@@ -574,21 +582,20 @@ static void emit1(uint32_t n) {
     case O_MOVSD: case O_MOVSS: {
         int dbl = i->op == O_MOVSD, x = i->d.reg, q = dbl ? DN(x) : 4 * x;
         if (i->s.kind == K_XMM) { int d = x, s = i->s.reg; if (i->store) { d = s; s = x; } if (dbl) VMOVD(DN(d), DN(s)); else VMOVS(4 * d, 4 * s); break; }
-        a = plain(ea(&i->s, IP), IP, 1020);
         if (!i->store && S.packed && !dbl) vzero(DN(x), 1);
-        vls(!i->store, dbl, q, a); if (!i->store && S.packed && dbl) vzero(DN(x) + 1, 0);
+        vmem(!i->store, dbl, q, &i->s); if (!i->store && S.packed && dbl) vzero(DN(x) + 1, 0);
         } break;
     case O_MOVAPS: {
         int d = DN(i->d.reg); if (i->s.kind == K_MEM) { vld1(!i->store, d, &i->s); break; }
         int s = DN(i->s.reg); if (i->store) { int t = s; s = d; d = t; } if (s != d) neon(0xEF200110, 1, d, s, s);
         } break;
-    case O_MOVLP: case O_MOVHP: vls(!i->store, 1, DN(i->d.reg) + (i->op == O_MOVHP), plain(ea(&i->s, IP), IP, 1020)); break;
+    case O_MOVLP: case O_MOVHP: vmem(!i->store, 1, DN(i->d.reg) + (i->op == O_MOVHP), &i->s); break;
     case O_MOVQ:
         if (i->s.kind == K_XMM) { int d = i->d.reg, s = i->s.reg; if (i->store) { d = i->s.reg; s = i->d.reg; } if (d != s) VMOVD(DN(d), DN(s)); if (S.packed) vzero(DN(d) + 1, 0); break; }
-        vls(!i->store, 1, DN(i->d.reg), plain(ea(&i->s, IP), IP, 1020)); if (!i->store && S.packed) vzero(DN(i->d.reg) + 1, 0); break;
+        vmem(!i->store, 1, DN(i->d.reg), &i->s); if (!i->store && S.packed) vzero(DN(i->d.reg) + 1, 0); break;
     case O_MOVD: {
         int s = 4 * i->d.reg;
-        if (i->s.kind == K_MEM) { a = plain(ea(&i->s, IP), IP, 1020); if (!i->store) vzero(DN(i->d.reg), S.packed); vls(!i->store, 0, s, a); break; }  /* los bits 32-63 siempre a cero: movd + movq + fild (entero sin signo a double) */
+        if (i->s.kind == K_MEM) { if (!i->store) vzero(DN(i->d.reg), S.packed); vmem(!i->store, 0, s, &i->s); break; }  /* los bits 32-63 siempre a cero: movd + movq + fild (entero sin signo a double) */
         int r = get(&i->s, 32, T); if (!i->store) vzero(DN(i->d.reg), S.packed);
         h32((i->store ? 0xEE10 : 0xEE00) | s >> 1, r << 12 | 0xA10); if (i->store) W(r);
         } break;
@@ -598,8 +605,8 @@ static void emit1(uint32_t n) {
         if (w == 64) { int s = xsrcd(&i->s); v3(OP[i->sub], 1, DN(x), DN(x), s); break; }
         if (i->s.kind == K_XMM) { v3(OP[i->sub], 0, 4 * x, 4 * x, 4 * i->s.reg); break; }
         /* sin registros s libres: el operando de memoria se suma en d17 y vuelve al carril bajo */
-        (void)NS; a = plain(ea(&i->s, IP), IP, 1020);
-        { int y = (x + 1) & 7; VMOVD(17, DN(y)); vls(1, 0, 4 * y, a); v3(OP[i->sub], 0, 4 * x, 4 * x, 4 * y); VMOVD(DN(y), 17); }
+        (void)NS; 
+        { int y = (x + 1) & 7; VMOVD(17, DN(y)); vmem(1, 0, 4 * y, &i->s); v3(OP[i->sub], 0, 4 * x, 4 * x, 4 * y); VMOVD(DN(y), 17); }
         } break;
     case O_PARITH: {
         static const uint32_t OP[4] = {0xEE300000, 0xEE300040, 0xEE200000, 0xEE800000}; static const uint32_t NS[3] = {0xEF000D00, 0xEF200D00, 0xFF000D10};
@@ -610,7 +617,7 @@ static void emit1(uint32_t n) {
         int x = i->d.reg;
         if (w == 64) { int s = xsrcd(&i->s); vcv(0xEEB40B40, DN(x), 1, s, 1); }
         else if (i->s.kind == K_XMM) vcv(0xEEB40A40, 4 * x, 0, 4 * i->s.reg, 0);
-        else { a = plain(ea(&i->s, IP), IP, 1020); int y = (x + 1) & 7; VMOVD(17, DN(y)); vls(1, 0, 4 * y, a); vcv(0xEEB40A40, 4 * x, 0, 4 * y, 0); VMOVD(DN(y), 17); }
+        else { int y = (x + 1) & 7; VMOVD(17, DN(y)); vmem(1, 0, 4 * y, &i->s); vcv(0xEEB40A40, 4 * x, 0, 4 * y, 0); VMOVD(DN(y), 17); }
         h32(0xEEF1, 0xFA10);
         } break;
     case O_LOGIC: {
@@ -621,29 +628,29 @@ static void emit1(uint32_t n) {
         } break;
     case O_CVTSI: { int x = i->d.reg, r = get(&i->s, 32, T); h32(0xEE00 | (4 * x) >> 1, r << 12 | 0xA10); if (w == 64) vcv(0xEEB80BC0, DN(x), 1, 4 * x, 0); else vcv(0xEEB80AC0, 4 * x, 0, 4 * x, 0); } break;
     case O_CVTTS: {
-        if (live) h32(0xF3EF, 0x8900);  /* mrs r9 */
+        if (live) h32(0xF3EF, 0x8800);  /* mrs r8; en r9 no: lo pisa el salto intermedio a la rutina de ayuda */
         if (w == 64) { int s = xsrcd(&i->s); if (s != 16) VMOVD(16, s); }
-        else { if (i->s.kind == K_XMM) vcv(0xEEB70AC0, 16, 1, 4 * i->s.reg, 0); else { VMOVD(17, 0); vls(1, 0, 0, plain(ea(&i->s, IP), IP, 1020)); vcv(0xEEB70AC0, 16, 1, 0, 0); VMOVD(0, 17); } }
-        bl_help(H_CVTT); S.k3 = 0; if (live) h32(0xF389, 0x8800); movr(RM[i->d.reg], T);
+        else { if (i->s.kind == K_XMM) vcv(0xEEB70AC0, 16, 1, 4 * i->s.reg, 0); else { VMOVD(17, 0); vmem(1, 0, 0, &i->s); vcv(0xEEB70AC0, 16, 1, 0, 0); VMOVD(0, 17); } }
+        bl_help(H_CVTT); S.k3 = 0; if (live) h32(0xF388, 0x8800); movr(RM[i->d.reg], T);
         } break;
     case O_CVTFF: {
         int x = i->d.reg;
         if (w == 64) { int s = xsrcd(&i->s); vcv(0xEEB70BC0, 4 * x, 0, s, 1); }
-        else if (i->s.kind == K_XMM) vcv(0xEEB70AC0, DN(x), 1, 4 * i->s.reg, 0); else { vls(1, 0, 4 * x, plain(ea(&i->s, IP), IP, 1020)); vcv(0xEEB70AC0, DN(x), 1, 4 * x, 0); }
+        else if (i->s.kind == K_XMM) vcv(0xEEB70AC0, DN(x), 1, 4 * i->s.reg, 0); else { vmem(1, 0, 4 * x, &i->s); vcv(0xEEB70AC0, DN(x), 1, 4 * x, 0); }
         } break;
     case O_CVTPP: {
         int x = i->d.reg;
-        if (w == 32) { int s; if (i->s.kind == K_XMM) s = 4 * i->s.reg; else { vls(1, 1, DN(x), plain(ea(&i->s, IP), IP, 1020)); s = 4 * x; } vcv(0xEEB70AC0, DN(x) + 1, 1, s + 1, 0); vcv(0xEEB70AC0, DN(x), 1, s, 0); }
+        if (w == 32) { int s; if (i->s.kind == K_XMM) s = 4 * i->s.reg; else { vmem(1, 1, DN(x), &i->s); s = 4 * x; } vcv(0xEEB70AC0, DN(x) + 1, 1, s + 1, 0); vcv(0xEEB70AC0, DN(x), 1, s, 0); }
         else { int s = xsrcq(&i->s); vcv(0xEEB70BC0, 4 * x, 0, s, 1); vcv(0xEEB70BC0, 4 * x + 1, 0, s + 1, 1); vzero(DN(x) + 1, 0); }
         } break;
     case O_CVTDQ2PS: { int s = xsrcq(&i->s), d = DN(i->d.reg); h32(0xFFBB | (d >> 4) << 6, (d & 15) << 12 | 0x0640 | (s >> 4) << 5 | (s & 15)); } break;
     case O_CVTDQ2PD: {
-        int x = i->d.reg, s; if (i->s.kind == K_XMM) s = 4 * i->s.reg; else { vls(1, 1, DN(x), plain(ea(&i->s, IP), IP, 1020)); s = 4 * x; }
+        int x = i->d.reg, s; if (i->s.kind == K_XMM) s = 4 * i->s.reg; else { vmem(1, 1, DN(x), &i->s); s = 4 * x; }
         vcv(0xEEB80BC0, DN(x) + 1, 1, s + 1, 0); vcv(0xEEB80BC0, DN(x), 1, s, 0); } break;
     case O_UNPLDQ: {  /* {a0, b0, a1, b1}: vtrn.32 d, d16 */
         int d = DN(i->d.reg); if (i->s.kind == K_XMM) VMOVD(16, DN(i->s.reg)); else xsrcd(&i->s);
         h32(0xFFBA, (d & 15) << 12 | 0x0080 | 1 << 5 | 0); VMOVD(d + 1, 16); } break;
-    case O_UNPLQDQ: { int d = DN(i->d.reg); if (i->s.kind == K_XMM) VMOVD(d + 1, DN(i->s.reg)); else vls(1, 1, d + 1, plain(ea(&i->s, IP), IP, 1020)); } break;
+    case O_UNPLQDQ: { int d = DN(i->d.reg); if (i->s.kind == K_XMM) VMOVD(d + 1, DN(i->s.reg)); else vmem(1, 1, d + 1, &i->s); } break;
     case O_PSHUFD: {
         int d = DN(i->d.reg), s = xsrcq(&i->s), k = i->imm8;
         if (k == 0) { h32(0xFFB4 | (d >> 4) << 6, (d & 15) << 12 | 0x0C40 | (s >> 4) << 5 | (s & 15)); break; }

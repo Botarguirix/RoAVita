@@ -116,7 +116,9 @@ static int arm_run(uint32_t *kf) {
         if (X_KIND(x) == X_HELP && X_IDX(x) != H_ICALL) {
             uint32_t d = A.r[3]; int h = (int)X_IDX(x); A.r[15] += 4;
             if (h == H_TRAP) return 3;
-            if (h == H_CVTT) { A.r[3] = CVTT(A.f.d[16]); continue; }
+            /* ensucian lo mismo que las de dasm.S; r9 lo pisa siempre el salto intermedio (directo.c, isla) */
+            A.r[9] = 0xdeadbee4;
+            if (h == H_CVTT) { A.r[3] = CVTT(A.f.d[16]); A.r[12] = 0xdeadbee2; A.f.q[17] = 0x7ff7dead7ff7deadull; A.n = !A.n; A.z = !A.z; A.c = !A.c; A.v = !A.v; continue; }
             if (h == H_SLOW) { uint32_t w = LD32(A.r[15]); uint32_t esc = w & 0xff, mrm = w >> 8 & 0xff;
                 if (!(w >> 24 & 3) && ((esc >= 0xA4 && esc <= 0xA7) || (esc >= 0xAA && esc <= 0xAF))) {  /* cadenas: todo el tramo tiene que caer en zonas conocidas */
                     uint32_t c = (w >> 28 & 3) ? A.r[2] : 1, q = c * (esc & 1 ? 4 : 1); int src = esc < 0xA8 || esc == 0xAC || esc == 0xAD, dst = esc != 0xAC && esc != 0xAD;
@@ -126,7 +128,7 @@ static int arm_run(uint32_t *kf) {
                 int q = dslow(&s, w, d); slow_ = 0; if (q == 1) return 3; if (q == 2) return 0; memcpy(A.r, s.r, 60); A.n = s.cpsr >> 31; A.z = s.cpsr >> 30 & 1; A.c = s.cpsr >> 29 & 1; A.v = s.cpsr >> 28 & 1; memcpy(A.f.q, s.x, 128); A.r[3] = 0xdeadbeef; A.r[12] = 0xdeadbee1; continue; }
             int n = h == H_FLD64 || h == H_FSTP64 ? 8 : 4; if (!arm_valid(d, (uint32_t)n, h >= H_FSTP64)) return 0;
             switch (h) { case H_FLD64: FPUSH(LDD(d)); break; case H_FLD32: FPUSH(LDF(d)); break; case H_FSTP64: STD(d, ST(0)); FPOP(); break; case H_FSTP32: STF(d, (float)ST(0)); FPOP(); break; }
-            continue;
+            A.r[8] = 0xdeadbee3; A.r[9] = 0xdeadbee4; A.r[12] = 0xdeadbee5; A.f.q[16] = 0x7ff7dead7ff7deadull; continue;
         }
         uint32_t t, ret; int dir = 1;
         if (X_KIND(x) == X_FUNC) { if (F[X_IDX(x)].lo == cur_lo && link) { A.r[15] = (uint32_t)CODE; continue; } t = F[X_IDX(x)].lo + g_delta; }

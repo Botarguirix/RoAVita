@@ -147,6 +147,9 @@ static int game_thread(SceSize args, void *argp) {
     g_fs[2] = (uint32_t)(uintptr_t)stk;
     g_fs[6] = (uint32_t)(uintptr_t)&g_fs[0];       /* fs:[0x18]: el propio bloque */
     g_fs[9] = 1;                                   /* fs:[0x24]: id de hilo */
+    /* fs:[0x30]: PEB. Al salir, la biblioteca de C mira PEB+0x10 -> parametros+8 (bit alto: cerrar con ExitProcess y nada mas)
+       y PEB+0x68; sin esto, "Salir" acababa en un fallo (30004) */
+    { static uint32_t peb[128], par[32]; par[2] = 0x80000000u; peb[4] = (uint32_t)(uintptr_t)par; g_fs[12] = (uint32_t)(uintptr_t)peb; }
     ST32(top, 0xFFFFFFF0u);                        /* direccion de vuelta del punto de entrada */
     xfn entry = dispatch(img.entry + g_delta);
     vr_log("saltando al punto de entrada %08x\n", (unsigned)img.entry);

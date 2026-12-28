@@ -224,12 +224,12 @@ fun h_slow
         mov r2, r8
         bl h_slow_mal
 
-/* r3 = (int)d16 como cvttsd2si; quien llama guarda los indicadores si hacen falta */
+/* r3 = (int)d16 como cvttsd2si; quien llama guarda los indicadores si hacen falta (en r8: no tocarlo aqui). Ensucia ip, d17 e indicadores */
 fun h_cvtt
-        vmov r9, s0
+        vmov.f64 d17, d0
         vcvt.s32.f64 s0, d16
         vmov r3, s0
-        vmov s0, r9
+        vmov.f64 d0, d17
         vcmp.f64 d16, d16
         vmrs APSR_nzcv, fpscr
         it vs
