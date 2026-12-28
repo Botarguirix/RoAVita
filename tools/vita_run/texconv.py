@@ -32,7 +32,7 @@ def to_p8(px):
         pal = np.zeros(256, "<u4"); pal[:len(col)] = col
         return pal, inv.astype(np.uint8), 0, 0.0
     c = col.astype("<u4").view(np.uint8).reshape(-1, 4).astype(np.int32)
-    order = list(np.argsort(-cnt)[:224])
+    order = list(np.argsort(-cnt, kind="stable")[:224])
     d = ((c[:, None] - c[order][None]) ** 2).sum(2).min(1)
     for _ in range(32):  # el color que peor queda, contando cuanto se usa
         k = int(np.argmax(d * np.sqrt(cnt))); order.append(k)

@@ -27,7 +27,7 @@ for v in cero todo; do b=$W/cero.bin; [ $v = todo ] && b=$D/todo.bin
   vita-elf-create $W/j.elf $W/j.velf > $W/velf.log 2>&1; vita-make-fself -a 0x2808000000000000 $W/j.velf $W/$v.self; echo "$v $(( $(date +%s)-t0 )) s"
 done
 exit 0; fi
-arm-vita-eabi-gcc $A ${EXP:-} -O2 -fno-strict-aliasing -w -Wl,-q -Itools -Itools/directo -I$S -o $W/c.elf tools/directo/vita_main.c tools/directo/convierte.c tools/directo/emit.c tools/directo/x86dec.c $S/debugScreen.c -lSceDisplay_stub -lSceCtrl_stub -lScePower_stub -lSceAppMgr_stub
+arm-vita-eabi-gcc $A ${EXP:-} -O2 -fno-strict-aliasing -w -Wl,-q -Itools -Itools/directo -I$S -o $W/c.elf tools/directo/vita_main.c tools/directo/datos.c tools/directo/convierte.c tools/directo/emit.c tools/directo/x86dec.c $S/debugScreen.c -lSceDisplay_stub -lSceCtrl_stub -lScePower_stub -lSceAppMgr_stub -lz -lm
 vita-elf-create $W/c.elf $W/c.velf > $W/velf2.log 2>&1; vita-make-fself -c -a 0x2808000000000000 $W/c.velf $W/eboot.bin
 vita-mksfoex -s APP_VER=01.01 -s TITLE_ID=RIVRUN001 -d ATTRIBUTE2=12 "Rivals (traducido)" $W/param.sfo
 F=(); for f in "$R"/tools/vita_run/fuentes/*.ttf; do F+=(-a "$f=fuentes/$(basename "$f")"); done
