@@ -1,5 +1,6 @@
 /* Traductor directo x86 -> Thumb-2 (roadmap 8.2b, fase 1): una funcion cada vez. Ver docs/TRADUCTOR.md. */
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 #include "x86dec.h"
 
@@ -31,4 +32,4 @@ typedef struct {
 
 int translate(const gctx *g, uint32_t lo, uint32_t hi, int gml, tresult *r);  /* 0 si va bien; r->code y r->fx: memoria interna */
 uint32_t x86_of(uint32_t off); const x86ins *x86_ins(uint32_t k); uint32_t x86_bloque(uint32_t k);  /* sobre la ultima funcion traducida */
-extern const char *const UNH[24];
+extern const char *const UNH[24]; extern void *(*x_realloc)(void *, size_t);

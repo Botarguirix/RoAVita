@@ -30,7 +30,8 @@ static struct {
     uint32_t *ia; uint32_t iacap; uint8_t *out; uint32_t outcap; fixup *fx; uint32_t fxcap;
     struct { uint8_t *p; uint32_t n, item; } dt[64]; uint32_t ndt, dtout;
 } S;
-#define GROW(p, n, cap, k) do { if ((n) + (k) > (cap)) { (cap) = ((n) + (k)) * 2; (p) = realloc((p), (size_t)(cap) * sizeof *(p)); } } while (0)
+void *(*x_realloc)(void *, size_t) = realloc;  /* convierte.c pone una que avisa si no hay memoria */
+#define GROW(p, n, cap, k) do { if ((n) + (k) > (cap)) { (cap) = ((n) + (k)) + ((n) + (k)) / 3 + 64; (p) = x_realloc((p), (size_t)(cap) * sizeof *(p)); } } while (0)
 
 static void unh(int k) { S.r->nunh++; S.r->unh[k]++; }
 static void h16(uint32_t a) { GROW(S.c, S.nc, S.ccap, 1); S.c[S.nc++] = (uint16_t)a; S.est += 2; S.r->narm++; }
@@ -683,7 +684,7 @@ static int cmpins(const void *a, const void *b) { uint32_t x = ((const x86ins *)
 static uint32_t *WL; static uint32_t nwl, wlcap;
 
 static void decode_all(void) {
-    uint32_t sz = S.hi - S.lo; if (sz + 1 > S.mapcap) { S.mapcap = (sz + 1) * 2; S.map = realloc(S.map, 4 * (size_t)S.mapcap); }
+    uint32_t sz = S.hi - S.lo; if (sz + 1 > S.mapcap) { S.mapcap = (sz + 1) * 2; S.map = x_realloc(S.map, 4 * (size_t)S.mapcap); }
     memset(S.map, 0, 4 * (size_t)(sz + 1)); S.n = S.nsw = S.ncs = S.ndt = S.dtout = 0; nwl = 0;
 #define PUSHW(x) do { if (inrange(x) && !S.map[(x) - S.lo]) { GROW(WL, nwl, wlcap, 1); WL[nwl++] = (x); } } while (0)
     PUSHW(S.lo);
@@ -709,8 +710,8 @@ static uint8_t *S_vivos;  /* indicadores que cada instruccion espera al entrar (
 static int nextof(uint32_t k) { return falls(k) && k + 1 < S.n && S.in[k + 1].a == S.in[k].a + S.in[k].len ? (int)k + 1 : -1; }
 
 static void analyze(void) {
-    static uint32_t cap; if (S.n + 1 > cap) { cap = (S.n + 1) * 2; S.fl = realloc(S.fl, cap); S.kin = realloc(S.kin, cap); S.tgt = realloc(S.tgt, cap); S.skip = realloc(S.skip, cap);
-        S.lpos = realloc(S.lpos, 4 * (size_t)cap); S.litem = realloc(S.litem, 4 * (size_t)cap); }
+    static uint32_t cap; if (S.n + 1 > cap) { cap = (S.n + 1) * 2; S.fl = x_realloc(S.fl, cap); S.kin = x_realloc(S.kin, cap); S.tgt = x_realloc(S.tgt, cap); S.skip = x_realloc(S.skip, cap);
+        S.lpos = x_realloc(S.lpos, 4 * (size_t)cap); S.litem = x_realloc(S.litem, 4 * (size_t)cap); }
     memset(S.tgt, 0, S.n + 1); memset(S.skip, 0, S.n + 1); memset(S.fl, 0, S.n + 1); memset(S.kin, 0, S.n + 1); S.packed = 0;
     for (uint32_t k = 0; k < S.n; k++) {
         x86ins *i = &S.in[k]; int32_t t;
@@ -743,7 +744,7 @@ static void analyze(void) {
         for (uint32_t k = 0; k < S.n; k++) { x86ins *i = &S.in[k]; if (i->op == O_MOV && i->d.kind == K_MEM && i->d.base == ds[z].base && i->d.v == ds[z].off) { if (first) first = 0; else S.skip[k] = 1; } }
     }
     /* indicadores vivos (hacia atras) y su clase (hacia delante) */
-    uint8_t *in = calloc(S.n + 1, 1); int ch = 1;
+    uint8_t *in = x_realloc(0, S.n + 1); memset(in, 0, S.n + 1); int ch = 1;
     while (ch) { ch = 0;
         for (uint32_t k = S.n; k-- > 0;) {
             x86ins *i = &S.in[k]; int o = 0, u = 0, d = 0, nx = nextof(k); if (nx >= 0) o |= in[nx];
@@ -789,7 +790,7 @@ int translate(const gctx *g, uint32_t lo, uint32_t hi, int gml, tresult *r) {
     }
     S.lpos[S.n] = S.nc; S.litem[S.n] = S.nit; flush_pool(0);
     flush_data();
-    if (S.nit + 1 > S.iacap) { S.iacap = (S.nit + 1) * 2; S.ia = realloc(S.ia, 4 * (size_t)S.iacap); }
+    if (S.nit + 1 > S.iacap) { S.iacap = (S.nit + 1) * 2; S.ia = x_realloc(S.ia, 4 * (size_t)S.iacap); }
     /* tamanos: se empieza por lo corto y se alarga hasta que cuadra */
     for (int ch = 1; ch;) {
         ch = 0; uint32_t s = 0;
@@ -805,7 +806,7 @@ int translate(const gctx *g, uint32_t lo, uint32_t hi, int gml, tresult *r) {
             else if (i->type == I_LIT && z < 4) { pool *q = &S.pl[i->a]; uint32_t e = ipos(q->item) + S.it[q->item].size - 4 * q->n + 4 * i->b; int32_t d = (int32_t)(e - ((a + 4) & ~3u)); if (d < 0 || d > 1020) z = 4; }
             if (z != i->size) { i->size = z; ch = 1; } }
     }
-    uint32_t len = 2 * S.nc + S.ia[S.nit]; if (len + 8 > S.outcap) { S.outcap = (len + 8) * 2; S.out = realloc(S.out, S.outcap); }
+    uint32_t len = 2 * S.nc + S.ia[S.nit]; if (len + 8 > S.outcap) { S.outcap = (len + 8) * 2; S.out = x_realloc(S.out, S.outcap); }
     uint8_t *o = S.out; uint32_t p = 0, c = 0; r->nfx = 0;
 #define O16(x) do { uint32_t x_ = (x); o[p] = (uint8_t)x_; o[p + 1] = (uint8_t)(x_ >> 8); p += 2; } while (0)
 #define O32(x) do { uint32_t y_ = (x); O16(y_); O16(y_ >> 16); } while (0)
