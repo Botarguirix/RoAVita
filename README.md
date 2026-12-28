@@ -83,7 +83,7 @@ Un solo archivo de 5 MB, sin Python ni compiladores, en [Releases](https://githu
 
 Sin PC para convertir: la propia consola traduce el juego. ⚠️ **Hace falta la v0.6.2 o posterior: con la v0.6.0 y la v0.6.1 el juego no llega a abrir en una PS Vita real.** Visto en una PCH-1101: la conversión termina en 7 min 32 s (v0.6.1), y el juego arranca, llega al menú y juega un combate de 4 (v0.6.2). El primer arranque tarda más de 2 minutos y los combates de 4 van más lentos que con el conversor completo de PC.
 
-1. Descarga `RivalsVita-v0.6.2.vpk` de [Releases](https://github.com/Botarguirix/RoAVita/releases) e instálalo con VitaShell. Lleva el mismo Title ID que el VPK del conversor: lo sustituye.
+1. Descarga `RivalsVita-v0.6.3.vpk` de [Releases](https://github.com/Botarguirix/RoAVita/releases) e instálalo con VitaShell. Lleva el mismo Title ID que el VPK del conversor: lo sustituye.
 2. Copia **todo el contenido** de tu carpeta `Rivals of Aether` de Steam a `ux0:data/rivals/`. Deja alrededor de 1 GB libre en total.
 3. Enchufa la consola y abre el juego. Comprueba los archivos, traduce el código y convierte texturas y sonidos. Se puede parar con ○ y sigue por donde iba.
 
@@ -192,7 +192,7 @@ A single 5 MB file from [Releases](https://github.com/Botarguirix/RoAVita/releas
 
 No PC conversion: the console translates the game itself.
 
-1. Download `RivalsVita-v0.6.2.vpk` from [Releases](https://github.com/Botarguirix/RoAVita/releases) and install it with VitaShell. It uses the same Title ID as the converter's VPK and replaces it.
+1. Download `RivalsVita-v0.6.3.vpk` from [Releases](https://github.com/Botarguirix/RoAVita/releases) and install it with VitaShell. It uses the same Title ID as the converter's VPK and replaces it.
 2. Copy **everything inside** your Steam `Rivals of Aether` folder to `ux0:data/rivals/`. Allow about 1 GB in total.
 3. Plug the console in and open the game. It checks the files, translates the code and converts textures and sounds. ○ stops it; it continues where it was next time.
 

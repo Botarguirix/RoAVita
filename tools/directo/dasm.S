@@ -43,6 +43,10 @@ fun h_entry
         sym r10, g_fs
         sym r9, g_dtab
         str r9, [r10, #DTAB]
+        sym r3, g_mxcsr                 /* stmxcsr y fnstcw las leen en linea (emit.c, rapida) */
+        str r3, [r10, #40]
+        sym r3, g_fpucw
+        str r3, [r10, #60]
         sym r11, g_delta
         ldr r11, [r11]
         ldr r3, [r10, #HSP]

@@ -53,6 +53,7 @@ static int vfp(arm *A, uint32_t a, uint32_t b) {
     }
     if ((a & 0xFFF0) == 0xEC40 && (b & 0xFD0) == 0xB10) { A->f.u[2 * dm] = R[Vd]; A->f.u[2 * dm + 1] = R[Vn]; return A_OK; }
     if (a == 0xEEF1 && b == 0xFA10) { A->n = A->f.u[63] >> 31; return A_UNDEF; }
+    if ((a & 0xFF90) == 0xEE90 && (b & 0xF1F) == 0xB10 && (b & 0x20)) { int x = (a >> 5 & 1) * 2 + (b >> 6 & 1); R[Vd] = (uint32_t)(A->f.q[N << 4 | Vn] >> (16 * x)) & 0xffff; return A_OK; }  /* vmov.u16 */
     if ((a & 0xFFE0) == 0xEE00 && (b & 0xF7F) == 0xA10) { if (a & 16) R[Vd] = A->f.u[sn]; else A->f.u[sn] = R[Vd]; return A_OK; }
     uint32_t op = a & 0xFFB0; double *x = A->f.d; float *s = A->f.s;
     if ((b & 0xE10) != 0xA00) return A_UNDEF;
@@ -64,6 +65,8 @@ static int vfp(arm *A, uint32_t a, uint32_t b) {
     if (Vn == 0 && !N) { if (dbl) A->f.q[dd] = A->f.q[dm]; else A->f.u[sd] = A->f.u[sm]; return A_OK; }
     if (Vn == 7 && N) { if (dbl) s[sd] = (float)x[dm]; else x[dd] = s[sm]; return A_OK; }
     if (Vn == 8 && N) { if (dbl) x[dd] = (int32_t)A->f.u[sm]; else s[sd] = (float)(int32_t)A->f.u[sm]; return A_OK; }
+    if (Vn == 8 && !N) { if (dbl) x[dd] = (double)A->f.u[sm]; else s[sd] = (float)A->f.u[sm]; return A_OK; }
+    if ((Vn == 12 || Vn == 13) && N && dbl) { double v = x[dm]; A->f.u[sd] = Vn == 13 ? (v != v ? 0u : v >= 2147483647.0 ? 0x7fffffffu : v <= -2147483648.0 ? 0x80000000u : (uint32_t)(int32_t)v) : (v != v || v <= 0 ? 0u : v >= 4294967295.0 ? ~0u : (uint32_t)v); return A_OK; }
     return A_UNDEF;
 }
 static int neon(arm *A, uint32_t a, uint32_t b) {
@@ -72,7 +75,11 @@ static int neon(arm *A, uint32_t a, uint32_t b) {
     if ((a & 0xFF90) == 0xF900) { int l = a >> 5 & 1; uint32_t ad = R[a & 15]; if ((a & 0xFF90) == 0xF900 && (b & 0xFFF) == 0x70F) { MEMCHK(ad, 8, !l); if (l) memcpy(&q[dd], (void *)ad, 8); else memcpy((void *)ad, &q[dd], 8); return A_OK; }
         if ((b & 0xFFF) != 0xA0F) return A_UNDEF; MEMCHK(ad, 16, !l); if (l) memcpy(&q[dd], (void *)ad, 16); else memcpy((void *)ad, &q[dd], 16); return A_OK; }
     if ((a & 0xFFB8) == 0xEF80 && (b & 0xFBF) == 0x010) { if (a & 7 || b & 15) return A_UNDEF; q[dd] = 0; if (Q) q[dd + 1] = 0; return A_OK; }
-    int n = Q ? 2 : 1; if ((b & 0xF10) == 0x110) {
+    int n = Q ? 2 : 1;
+    if ((a & 0xEF80) == 0xEF80 && (b & 0x80) && (b & 0x10) && ((b & 0xF00) == 0x000 || (b & 0xF00) == 0x500)) {  /* vshr.u64 y vshl.i64 con constante */
+        int k = a & 63, right = (b & 0xF00) == 0; for (int i = 0; i < n; i++) q[dd + i] = right ? (64 - k > 63 ? 0 : q[dm + i] >> (64 - k)) : q[dm + i] << k; return A_OK; }
+    if ((a & 0xFFB0) == 0xFF20 && (b & 0xF10) == 0x800) { for (int i = 0; i < 2 * n; i++) A->f.u[2 * dd + i] = A->f.u[2 * dn + i] - A->f.u[2 * dm + i]; return A_OK; }  /* vsub.i32 */
+    if ((b & 0xF10) == 0x110) {
         uint64_t x[2] = {q[dn], q[dn + n - 1]}, y[2] = {q[dm], q[dm + n - 1]};
         for (int i = 0; i < n; i++) { uint64_t r; switch (a & 0xFFB0) { case 0xEF20: r = x[i] | y[i]; break; case 0xEF00: r = x[i] & y[i]; break; case 0xEF10: r = x[i] & ~y[i]; break; case 0xFF00: r = x[i] ^ y[i]; break; default: return A_UNDEF; } q[dd + i] = r; }
         return A_OK; }
@@ -116,6 +123,8 @@ static int t32(arm *A, uint32_t a, uint32_t b) {
     } else if ((a & 0xFF80) == 0xFA00 && (b & 0xF0F0) == 0xF000) { uint32_t c, v = shc(A, R[rn], a >> 5 & 3, R[rm] & 255, &c); R[rd] = v; if (a & 16) { nz(A, v); A->c = c; } }
     else if ((a & 0xFF8F) == 0xFA0F && (b & 0xF0F0) == 0xF080) { uint32_t v = R[rm]; switch (a >> 4 & 7) { case 0: v = (uint32_t)SX(v, 16); break; case 1: v &= 0xffff; break; case 4: v = (uint32_t)SX(v, 8); break; case 5: v &= 255; break; default: return A_UNDEF; } R[rd] = v; }
     else if ((a & 0xFFF0) == 0xFB00 && (b & 0xF0F0) == 0xF000) R[rd] = R[rn] * R[rm];
+    else if ((a & 0xFFF0) == 0xFB00 && (b & 0xF0) == 0x10) R[rd] = R[rt] - R[rn] * R[rm];  /* mls */
+    else if ((a & 0xFFF0) == 0xFAB0 && (b & 0xF0F0) == 0xF080) R[rd] = R[rm] ? (uint32_t)__builtin_clz(R[rm]) : 32;
     else if (((a & 0xFFF0) == 0xFB80 || (a & 0xFFF0) == 0xFBA0) && !(b & 0xF0)) { uint64_t v = a & 0x20 ? (uint64_t)R[rn] * R[rm] : (uint64_t)((int64_t)(int32_t)R[rn] * (int32_t)R[rm]); R[rt] = (uint32_t)v; R[rd] = (uint32_t)(v >> 32); }
     else if (a == 0xEEF1 && b == 0xFA10) { A->n = A->f.u[0] * 0; return -1; }
     else if ((a & 0xFFBF) == 0xEEB4 && (b & 0xED0) == 0xA40) return -2;

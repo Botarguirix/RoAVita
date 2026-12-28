@@ -379,8 +379,66 @@ static int kindof(const x86ins *i, int live) {
 static void bl_help(int h) { ext(X_HELP | (uint32_t)h, 1); }
 static void push1(int r) { if (r < 8) h16(0xB400 | 1 << r); else if (r == LR) h16(0xB500); else h32(0xF84D, r << 12 | 0xD04); }
 
+/* Instrucciones que iban al interprete y se ejecutan millones de veces (contadas en Vita3K, 28-12): desplazamientos de 8 y 16 bits
+   y divisiones en el arranque, vectores y bits de la biblioteca matematica en los combates. Solo cuando nadie lee los indicadores
+   que dejan (las de vectores no los tocan). Devuelve 1 si ya esta hecha. */
+static int rapida(const x86ins *i, int live) {
+    int b = i->esc[0], g = i->modrm >> 3 & 7, e = i->modrm & 7, reg = i->modrm >= 0xC0;
+    if (i->op == O_SHIFT && i->w != 32 && !live && (i->sub == SSHL || i->sub == SSAL || i->sub == SSHR || i->sub == SSAR)) {
+        int w = i->w, cl = i->s.kind != K_IMM, k = cl ? 0 : i->s.v & 31, sar = i->sub == SSAR, ty = sar ? 2 : i->sub == SSHR ? 1 : 0, v; am a = {0, -1, 0, 0};
+        if (!cl && !k) return 1;
+        if (cl) dpi(AND, 0, 9, RM[ECX], 31);  /* antes de tocar r3: cl puede ser tambien el destino */
+        if (i->d.kind == K_MEM) { a = ea(&i->d, IP); mem(w == 8 ? (sar ? M_LDRSB : M_LDRB) : (sar ? M_LDRSH : M_LDRH), T, a); }
+        else { v = get(&i->d, w, T); if (v != T) movr(T, v); if (sar) { h16((w == 8 ? 0xB240 : 0xB200) | T << 3 | T); W(T); } }
+        if (cl) { h32(0xFA00 | ty << 5 | T, 0xF000 | T << 8 | 9); W(T); } else shi(ty, 0, T, T, k);
+        put(&i->d, w, T, &a); return 1;
+    }
+    if (i->op != O_SLOW) return 0;
+    if (!i->map && b == 0xF7 && (g == 6 || g == 7) && reg && e != ESP && i->w == 32 && !live) {
+        /* edx:eax / r32 con edx = 0 (o el signo de eax): en coma flotante, exacto para 32 bits. El A9 no divide enteros. Lo demas, al interprete */
+        int sg = g == 7, r = RM[e]; uint32_t j1, j2, j3;
+        if (sg) dpr(SUB, 1, 15, 1, 0, 2, 31); else h16(0x2900);
+        j1 = S.nc; h16(0xD100);
+        cmpi(r, 0); j2 = S.nc; h16(0xD000);
+        VMOVD(17, 0);
+        h32(0xEE00, 0 << 12 | 0xA10); vcv(sg ? 0xEEB80BC0 : 0xEEB80B40, 16, 1, 0, 0);
+        h32(0xEE00, r << 12 | 0xA10); vcv(sg ? 0xEEB80BC0 : 0xEEB80B40, 18, 1, 0, 0);
+        v3(0xEE800000, 1, 16, 16, 18);
+        vcv(sg ? 0xEEBD0BC0 : 0xEEBC0BC0, 0, 0, 16, 1);
+        h32(0xEE10, 8 << 12 | 0xA10); VMOVD(0, 17);
+        h32(0xFB00 | 8, 0 << 12 | 1 << 8 | 0x10 | r);  /* mls edx, r8, src, eax */
+        movr(0, 8);
+        j3 = S.nc; h16(0xE003);  /* por encima del interprete: bl y sus 4 octetos */
+        S.c[j1] |= (uint16_t)(j3 + 1 - (j1 + 2)); S.c[j2] |= (uint16_t)(j3 + 1 - (j2 + 2));
+        slow(i); return 1;
+    }
+    if ((!i->map && b == 0xD9 && g == 7 && !reg) || (i->map == 1 && b == 0xAE && g == 3 && !reg)) {  /* fnstcw y stmxcsr: g_fs[15] y g_fs[10] apuntan a las dos palabras de control */
+        am a = ea(i->d.kind == K_MEM ? &i->d : &i->s, IP);
+        h32(0xF8DA, 9 << 12 | (i->map ? 40 : 60)); mem(i->map ? M_LDR : M_LDRH, 9, (am){9, -1, 0, 0}); mem(i->map ? M_STR : M_STRH, 9, a); return 1;
+    }
+    if (i->map != 1) return 0;
+    if (b == 0x73 && i->pfx == 1 && reg && (g == 2 || g == 6)) {  /* psrlq, psllq con constante */
+        int d = DN(e), n = i->imm8;
+        if (n > 63) vzero(d, 1);
+        else if (n) h32((g == 2 ? 0xFF80 : 0xEF80) | (d >> 4) << 6 | (g == 2 ? 64 - n : n), (d & 15) << 12 | (g == 2 ? 0x00D0 : 0x05D0) | (d >> 4) << 5 | (d & 15));
+        return 1;
+    }
+    if (b == 0xFA && i->pfx == 1) { int d = DN(g), s; if (i->s.kind == K_MEM || i->d.kind == K_MEM) { vld1(1, 16, i->s.kind == K_MEM ? &i->s : &i->d); s = 16; } else s = DN(e); neon(0xFF200800, 1, d, d, s); return 1; }  /* psubd */
+    if (b == 0x15 && i->pfx == 1 && reg) { int d = DN(g); VMOVD(d, d + 1); VMOVD(d + 1, DN(e) + 1); return 1; }  /* unpckhpd */
+    if (b == 0xC5 && i->pfx == 1 && reg && g != ESP) {  /* pextrw: vmov.u16 */
+        int n = DN(e) + (i->imm8 >> 2 & 1), x = i->imm8 & 3, r = RM[g];
+        h32(0xEE90 | (x >> 1) << 5 | (n & 15), r << 12 | 0xB30 | (n >> 4) << 7 | (x & 1) << 6); W(r); return 1;
+    }
+    if (b == 0xBA && reg && e != ESP && g >= 5 && i->w == 32 && !live) { int r = RM[e]; uint32_t m = 1u << (i->imm8 & 31); dpi(g == 5 ? ORR : g == 6 ? BIC : EOR, 0, r, r, m); return 1; }  /* bts, btr, btc */
+    if (b == 0xAB && reg && e != ESP && g != ESP && i->w == 32 && !live) { int r = RM[e]; dpi(AND, 0, 9, RM[g], 31); movi(8, 1, 0); h32(0xFA00 | 8, 0xF000 | 8 << 8 | 9); dpr(ORR, 0, r, r, 8, 0, 0); return 1; }  /* bts r, r */
+    if (b == 0xBD && reg && e != ESP && g != ESP && i->w == 32 && !i->rep && !live) {  /* bsr: con origen 0 el destino no cambia */
+        int r = RM[g]; h32(0xFAB0 | RM[e], 0xF080 | 8 << 8 | RM[e]); cmpi(8, 32); h16(0xD001); dpi(RSB, 0, r, 8, 31); return 1;
+    }
+    return 0;
+}
 static void emit1(uint32_t n) {
     const x86ins *i = &S.in[n]; int live = S.fl[n], w = i->w, safe = !live, c[2]; am a = {0, -1, 0, 0};
+    if (rapida(i, live)) return;
     if (is_slow(i)) { slow(i); return; }
     switch (i->op) {
     case O_NOP: break;
