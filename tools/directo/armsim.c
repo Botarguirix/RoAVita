@@ -62,6 +62,7 @@ static int vfp(arm *A, uint32_t a, uint32_t b) {
     if (op == 0xEE20 && !o6) { if (dbl) x[dd] = x[dn] * x[dm]; else s[sd] = s[sn] * s[sm]; return A_OK; }
     if (op == 0xEE80 && !o6) { if (dbl) x[dd] = x[dn] / x[dm]; else s[sd] = s[sn] / s[sm]; return A_OK; }
     if (op != 0xEEB0 || !o6) return A_UNDEF;
+    if (Vn == 1 && N && dbl) { x[dd] = __builtin_sqrt(x[dm]); return A_OK; }
     if (Vn == 0 && !N) { if (dbl) A->f.q[dd] = A->f.q[dm]; else A->f.u[sd] = A->f.u[sm]; return A_OK; }
     if (Vn == 7 && N) { if (dbl) s[sd] = (float)x[dm]; else x[dd] = s[sm]; return A_OK; }
     if (Vn == 8 && N) { if (dbl) x[dd] = (int32_t)A->f.u[sm]; else s[sd] = (float)(int32_t)A->f.u[sm]; return A_OK; }
@@ -74,8 +75,13 @@ static int neon(arm *A, uint32_t a, uint32_t b) {
     if ((a & 0xFF90) == 0xF980 && (b & 0xF7F) == 0x80F) { int l = a >> 5 & 1; uint32_t ad = R[a & 15], *u = &A->f.u[2 * dd + (b >> 7 & 1)]; MEMCHK(ad, 4, !l); if (l) memcpy(u, (void *)ad, 4); else memcpy((void *)ad, u, 4); return A_OK; }
     if ((a & 0xFF90) == 0xF900) { int l = a >> 5 & 1; uint32_t ad = R[a & 15]; if ((a & 0xFF90) == 0xF900 && (b & 0xFFF) == 0x70F) { MEMCHK(ad, 8, !l); if (l) memcpy(&q[dd], (void *)ad, 8); else memcpy((void *)ad, &q[dd], 8); return A_OK; }
         if ((b & 0xFFF) != 0xA0F) return A_UNDEF; MEMCHK(ad, 16, !l); if (l) memcpy(&q[dd], (void *)ad, 16); else memcpy((void *)ad, &q[dd], 16); return A_OK; }
+    if (a == 0xEFC4 && b == 0x0010) { q[dd] = 0x0000004000000040ull; return A_OK; }  /* vmov.i32 d, #64 */
     if ((a & 0xFFB8) == 0xEF80 && (b & 0xFBF) == 0x010) { if (a & 7 || b & 15) return A_UNDEF; q[dd] = 0; if (Q) q[dd + 1] = 0; return A_OK; }
     int n = Q ? 2 : 1;
+    if ((a & 0xFFBF) == 0xFFBA && (b & 0xFD0) == 0x2C0) { uint64_t x = q[dm], y = q[dm + 1]; A->f.u[2 * dd] = x >> 32 ? ~0u : (uint32_t)x; A->f.u[2 * dd + 1] = y >> 32 ? ~0u : (uint32_t)y; return A_OK; }  /* vqmovn.u64 */
+    if ((a & 0xFFB0) == 0xFF20 && (b & 0xF10) == 0x610) { for (int i = 0; i < 2 * n; i++) { uint32_t x = A->f.u[2 * dn + i], y = A->f.u[2 * dm + i]; A->f.u[2 * dd + i] = x < y ? x : y; } return A_OK; }  /* vmin.u32 */
+    if ((a & 0xFFBF) == 0xFFB9 && (b & 0xF90) == 0x380) { for (int i = 0; i < 2 * n; i++) A->f.u[2 * dd + i] = 0u - A->f.u[2 * dm + i]; return A_OK; }  /* vneg.s32 */
+    if ((a & 0xFFB0) == 0xFF30 && (b & 0xF10) == 0x400) { for (int i = 0; i < n; i++) { int k = (int8_t)q[dn + i]; uint64_t x = q[dm + i]; q[dd + i] = k >= 64 || k <= -64 ? 0 : k >= 0 ? x << k : x >> -k; } return A_OK; }  /* vshl.u64 */
     if ((a & 0xEF80) == 0xEF80 && (b & 0x80) && (b & 0x10) && ((b & 0xF00) == 0x000 || (b & 0xF00) == 0x500)) {  /* vshr.u64 y vshl.i64 con constante */
         int k = a & 63, right = (b & 0xF00) == 0; for (int i = 0; i < n; i++) q[dd + i] = right ? (64 - k > 63 ? 0 : q[dm + i] >> (64 - k)) : q[dm + i] << k; return A_OK; }
     if ((a & 0xFFB0) == 0xFF20 && (b & 0xF10) == 0x800) { for (int i = 0; i < 2 * n; i++) A->f.u[2 * dd + i] = A->f.u[2 * dn + i] - A->f.u[2 * dm + i]; return A_OK; }  /* vsub.i32 */

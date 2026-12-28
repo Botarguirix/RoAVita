@@ -416,7 +416,31 @@ static int rapida(const x86ins *i, int live) {
         am a = ea(i->d.kind == K_MEM ? &i->d : &i->s, IP);
         h32(0xF8DA, 9 << 12 | (i->map ? 40 : 60)); mem(i->map ? M_LDR : M_LDRH, 9, (am){9, -1, 0, 0}); mem(i->map ? M_STR : M_STRH, 9, a); return 1;
     }
+    if (!i->map && b == 0xD9 && g == 5 && !reg) {  /* fldcw */
+        h32(0xF8DA, 9 << 12 | 60); mem(M_LDRH, 8, ea(i->d.kind == K_MEM ? &i->d : &i->s, IP)); mem(M_STR, 8, (am){9, -1, 0, 0}); return 1;
+    }
     if (i->map != 1) return 0;
+    if (i->pfx == 3 && (b == 0x51 || b == 0x5D || b == 0x5F)) {  /* sqrtsd; minsd y maxsd: se queda el origen salvo que el destino gane (con NaN, el origen) */
+        int d = DN(g), s = reg ? DN(e) : xsrcd(i->d.kind == K_MEM ? &i->d : &i->s);
+        if (b == 0x51) { vcv(0xEEB10BC0, d, 1, s, 1); return 1; }
+        if (live) h32(0xF3EF, 0x8800);  /* los indicadores del juego siguen vivos: se guardan en r8 */
+        vcv(0xEEB40B40, d, 1, s, 1); h32(0xEEF1, 0xFA10); h16(b == 0x5F ? 0xDC01 : 0xD401); VMOVD(d, s); if (live) h32(0xF388, 0x8800); return 1;
+    }
+    if (i->pfx == 2 && (b == 0x5D || b == 0x5F)) {  /* minss y maxss. En memoria, el operando pasa por la parte baja de otro xmm, guardada en d17 */
+        int d = 4 * g, x = (g + 1) & 7, sm = 4 * e;
+        if (!reg) { VMOVD(17, DN(x)); vmem(1, 0, 4 * x, i->d.kind == K_MEM ? &i->d : &i->s); sm = 4 * x; }
+        if (live) h32(0xF3EF, 0x8800);
+        vcv(0xEEB40A40, d, 0, sm, 0); h32(0xEEF1, 0xFA10); h16(b == 0x5F ? 0xDC01 : 0xD401); VMOVS(d, sm); if (live) h32(0xF388, 0x8800);
+        if (!reg) VMOVD(DN(x), 17);
+        return 1;
+    }
+    if ((b == 0xD3 || b == 0xF3) && i->pfx == 1) {  /* psrlq, psllq por registro: la cuenta son 64 bits; de 64 en adelante, cero */
+        int d = DN(g), s = 16;
+        if (reg) s = DN(e); else vmem(1, 1, 16, i->d.kind == K_MEM ? &i->d : &i->s);
+        neon(0xFFBA02C0, 0, 17, 0, s); h32(0xEFC4, 0x0010); neon(0xFF200610, 0, 17, 17, 16); neon(0xFFB40C00, 1, 18, 0, 17);
+        if (b == 0xD3) neon(0xFFB90380, 1, 18, 0, 18);
+        neon(0xFF300400, 1, d, 18, d); return 1;
+    }
     if (b == 0x73 && i->pfx == 1 && reg && (g == 2 || g == 6)) {  /* psrlq, psllq con constante */
         int d = DN(e), n = i->imm8;
         if (n > 63) vzero(d, 1);
