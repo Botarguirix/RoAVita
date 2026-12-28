@@ -45,12 +45,14 @@ int main(void) {
     /* datos.ok: hechos aqui. Sin el, pero con todo lo convertido y sin data_steam.win: los trajo ya hechos del PC */
     int dat = hay(DAT "tex/datos.ok") || (hay(DAT "sonido.pak") && hay(DAT "tex/paginas.rvz") && hay(DAT "tex/paginas.bin") && hay(DAT "shdr") && !hay(DAT "data_steam.win") && !hay(DAT "data.t") && chico(DAT "data.win"));
     if (cod && dat) abre();
+    /* con app0: montado la Vita no deja escribir en ux0:app/RIVRUN001 (8001000d; Vita3K si deja). Desmontado se puede, y LoadExec lo vuelve a montar. Desde aqui, app0: no existe */
+    sceAppMgrUmount("app0:");
     scePowerSetArmClockFrequency(444); psvDebugScreenInit(); t0 = sceKernelGetProcessTimeWide(); reg = fopen(DAT "conversor.txt", "w");
     psvDebugScreenSetFont(psvDebugScreenScaleFont2x(psvDebugScreenGetFont()));
     pf("\e[2;1H  Rivals of Aether - primera vez\e[3;1H  Se va a convertir tu copia de Steam (ux0:data/rivals).\e[5;1H  Solo se hace una vez. Enchufa la consola.\e[6;1H  CIRCULO: parar (luego sigue por donde iba).");
-    conv c = {DAT "RivalsofAether.exe", "app0:fun.bin", "app0:nat.txt", "app0:plantilla.bin", APP "juego.bin", APP "juego.est", avance, ""};
+    conv c = {DAT "RivalsofAether.exe", APP "fun.bin", APP "nat.txt", APP "plantilla.bin", APP "juego.bin", APP "juego.est", avance, ""};
     datos_c d = {DAT, DAT, avance_d, ""}; const char *mal = c.error; int r = cod ? 0 : convierte(&c);
-    if (!r && !cod) { char h[CAB]; SceUID f = sceIoOpen("app0:fun.bin", SCE_O_RDONLY, 0); int n = sceIoRead(f, h, CAB); sceIoClose(f); escribe(APP "juego.ok", h, n); }
+    if (!r && !cod) { char h[CAB]; SceUID f = sceIoOpen(APP "fun.bin", SCE_O_RDONLY, 0); int n = sceIoRead(f, h, CAB); sceIoClose(f); escribe(APP "juego.ok", h, n); }
     if (!r && !dat) { mal = d.error; r = datos(&d); if (!r) escribe(DAT "tex/datos.ok", "1", 1); }
     if (reg) { fprintf(reg, "%u s: fin %d %s\n", (unsigned)seg(), r, mal); fclose(reg); }
     if (r) { pf("\e[28;1H  %s\n\n  Pulsa X para salir.\n", r == 2 ? "Parado. La proxima vez sigue desde aqui." : mal); foto(); espera(SCE_CTRL_CROSS); sceKernelExitProcess(0); return 0; }

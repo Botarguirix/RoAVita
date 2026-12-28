@@ -138,8 +138,9 @@ static int game_thread(SceSize args, void *argp) {
     { extern void vr_prof_init(void); vr_prof_init(); }
     { extern void vr_gfx_init(void); vr_gfx_init(); extern void vr_gfxq_init(void); vr_gfxq_init(); extern void vr_snd_init(void); vr_snd_init(); extern void vr_red_boot(void); vr_red_boot(); }  /* vitaGL antes de que el heap tome la CDRAM */
     /* pila emulada: la CRT la usa como la pila de un hilo de Windows; fs:[4]/[8] = sus limites */
-    uint8_t *stk = malloc(EMU_STACK);
-    if (!stk) { vr_log("sin memoria para la pila emulada\n"); fin(3); }
+    /* dentro de la pila del propio hilo: el traductor directo pone sp en ella, y la Vita cierra el juego (parada 0x10006,
+       en una instruccion cualquiera) si interrumpe un hilo con sp fuera de su pila. Vita3K no lo mira. Visto en la .76, 27-12 */
+    uint8_t stk[EMU_STACK] __attribute__((aligned(16)));
     uint32_t top = (uint32_t)(uintptr_t)(stk + EMU_STACK) - 64;
     g_fs[0] = 0xFFFFFFFFu;                         /* fin de la cadena SEH */
     g_fs[1] = (uint32_t)(uintptr_t)(stk + EMU_STACK);
@@ -164,7 +165,7 @@ int main(void) {
            (unsigned)((etext - __executable_start) >> 10));
     mem_report("al arrancar");
     /* hilo con pila grande: el C traducido anida mucho (funciones de miles de instrucciones) */
-    SceUID th = sceKernelCreateThread("rivals", game_thread, 0x10000100, 4u << 20, 0, 0, NULL);
+    SceUID th = sceKernelCreateThread("rivals", game_thread, 0x10000100, EMU_STACK + (4u << 20), 0, 0, NULL);
     if (th < 0) { vr_log("no se pudo crear el hilo (%08x)\n", (unsigned)th); fin(3); }
     sceKernelStartThread(th, 0, NULL);
     sceKernelWaitThreadEnd(th, NULL, NULL);

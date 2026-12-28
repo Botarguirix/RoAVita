@@ -75,11 +75,15 @@ Las direcciones del código están fijadas para ese `.exe`: con otra build no fu
 - En el PC: Windows 10 u 11 de 64 bits, 8 GB de RAM y 6 GB libres en el disco. Lo demás lo prepara el conversor.
 - El juego pide los relojes 444/222 MHz al arrancar. Subirlos más con un plugin es decisión y riesgo tuyos: más calor y más desgaste de la batería.
 
+### RivalsConversor.exe: conversor rápido de Windows (experimental)
+
+Un solo archivo de 5 MB, sin Python ni compiladores, en [Releases](https://github.com/Botarguirix/RoAVita/releases). Doble clic: busca tu copia de Steam (o arrastra la carpeta del juego encima del programa) y en alrededor de un minuto deja `Rivals para la Vita` con `RivalsVita.vpk`, la carpeta `data` para `ux0:` y un `LEEME.txt`. No descarga ni envía nada. ⚠️ **El ejecutable que crea solo se ha visto en el emulador Vita3K, sin confirmar en una PS Vita.** El que sí se ha visto en consola es el de `CONVERTIR.bat`. Se compila con `tools/directo/conversor_pc.sh`.
+
 ### VPK que se convierte solo (experimental, desde la v0.6.0)
 
-Sin PC para convertir: la propia consola traduce el juego. ⚠️ **Solo visto en el emulador Vita3K, sin probar en una PS Vita.** Puede ir más lento que el del conversor o no arrancar.
+Sin PC para convertir: la propia consola traduce el juego. ⚠️ **La v0.6.0 no funciona en una PS Vita real: no puede crear el juego en su carpeta.** Desde la v0.6.1 la conversión termina en una PCH-1101 en 7 min 32 s, pero **falta confirmar que el juego convertido abre** (en la primera prueba se cerró al arrancar; lleva un arreglo sin ver en consola).
 
-1. Descarga `RivalsVita-v0.6.0.vpk` de [Releases](https://github.com/Botarguirix/RoAVita/releases) e instálalo con VitaShell. Lleva el mismo Title ID que el VPK del conversor: lo sustituye.
+1. Descarga `RivalsVita-v0.6.1.vpk` de [Releases](https://github.com/Botarguirix/RoAVita/releases) e instálalo con VitaShell. Lleva el mismo Title ID que el VPK del conversor: lo sustituye.
 2. Copia **todo el contenido** de tu carpeta `Rivals of Aether` de Steam a `ux0:data/rivals/`. Deja alrededor de 1 GB libre en total.
 3. Enchufa la consola y abre el juego. Comprueba los archivos, traduce el código y convierte texturas y sonidos. Se puede parar con ○ y sigue por donde iba.
 
@@ -178,11 +182,17 @@ The CPU is the bottleneck: the game logic is translated GameMaker code running o
 
 Steam App ID **383980**, version 2.1.9.1, build **18481652**; hashes in the Spanish table above. Code addresses are tied to that `.exe`: other builds will not work.
 
+### RivalsConversor.exe: fast Windows converter (experimental)
+
+A single 5 MB file from [Releases](https://github.com/Botarguirix/RoAVita/releases), no Python or compilers. Double-click it: it finds your Steam copy (or drop the game folder on it) and in about a minute writes `RivalsVita.vpk`, the `data` folder for `ux0:` and a `LEEME.txt` (Spanish and English). It downloads and sends nothing. ⚠️ **The game it builds has only been seen in the Vita3K emulator, not confirmed on a PS Vita.** The one seen on a console comes from `CONVERTIR.bat`.
+
 ### Self-converting VPK (experimental, since v0.6.0)
 
-No PC conversion: the console translates the game itself. ⚠️ **Only seen running on the Vita3K emulator, not tested on a real PS Vita.** It may be slower than the converter's build, or not start at all.
+⚠️ **v0.6.0 does not work on a real PS Vita (it cannot write into its own folder). Since v0.6.1 the conversion finishes on a PCH-1101 in 7 min 32 s, but the converted game has not been confirmed to start: it crashed at boot in the first test, and the fix has only been seen in Vita3K.**
 
-1. Download `RivalsVita-v0.6.0.vpk` from [Releases](https://github.com/Botarguirix/RoAVita/releases) and install it with VitaShell. It uses the same Title ID as the converter's VPK and replaces it.
+No PC conversion: the console translates the game itself.
+
+1. Download `RivalsVita-v0.6.1.vpk` from [Releases](https://github.com/Botarguirix/RoAVita/releases) and install it with VitaShell. It uses the same Title ID as the converter's VPK and replaces it.
 2. Copy **everything inside** your Steam `Rivals of Aether` folder to `ux0:data/rivals/`. Allow about 1 GB in total.
 3. Plug the console in and open the game. It checks the files, translates the code and converts textures and sounds. ○ stops it; it continues where it was next time.
 
