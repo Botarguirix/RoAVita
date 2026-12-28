@@ -25,7 +25,7 @@ Versión admitida: Steam 2.1.9.1 (build 18481652).
 `RivalsofAether.exe` SHA-256 `920e149d3bb6acc0c2148e8814af0de2653952e95b4f03bd6b576adfff8d37d8`
 `data.win` SHA-256 `2d01e1db5d273aebe77d5067399c2b452a0bfab76d2099d92361c3cac3552751`
 
-Visto en una PCH-1001 con esta versión (juego creado en el PC): la carga inicial baja de unos 250 a 140 s y los combates de 4 mejoran apenas un 5 %; siguen lejos de 60 fps. ⬜ El VPK público de la v0.6.3 no se ha probado en consola. Las imágenes propias para la LiveArea aún no se pueden poner.
+Visto en una PCH-1001 con esta versión (juego creado en el PC): la carga inicial baja de unos 250 a 140 s y los combates de 4 mejoran apenas un 5 %; siguen lejos de 60 fps. ✅ El VPK público de la v0.6.3 convierte en la consola en 9 min 49 s y el juego resultante rinde igual que el creado en el PC. Las imágenes propias para la LiveArea aún no se pueden poner.
 
 ### Estado (20-12-2026, visto en una PS Vita PCH-1101 a 444 MHz)
 
@@ -176,7 +176,7 @@ Supported version: Steam 2.1.9.1 (build 18481652).
 `RivalsofAether.exe` SHA-256 `920e149d3bb6acc0c2148e8814af0de2653952e95b4f03bd6b576adfff8d37d8`
 `data.win` SHA-256 `2d01e1db5d273aebe77d5067399c2b452a0bfab76d2099d92361c3cac3552751`
 
-Seen on a PCH-1001 with this version (game built on PC): first load went from about 250 to 140 s; 4-player matches improve only about 5% and remain far from 60 fps. ⬜ The v0.6.3 public VPK has not been tested on console. Custom LiveArea images are not supported yet.
+Seen on a PCH-1001 with this version (game built on PC): first load went from about 250 to 140 s; 4-player matches improve only about 5% and remain far from 60 fps. ✅ The v0.6.3 public VPK converts on the console in 9 min 49 s and the result performs the same as the PC-built game. Custom LiveArea images are not supported yet.
 
 ### Status (2026-12-20, seen on a real PCH-1101 at 444 MHz)
 
