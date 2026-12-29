@@ -62,6 +62,10 @@ static int vfp(arm *A, uint32_t a, uint32_t b) {
     if (op == 0xEE20 && !o6) { if (dbl) x[dd] = x[dn] * x[dm]; else s[sd] = s[sn] * s[sm]; return A_OK; }
     if (op == 0xEE80 && !o6) { if (dbl) x[dd] = x[dn] / x[dm]; else s[sd] = s[sn] / s[sm]; return A_OK; }
     if (op != 0xEEB0 || !o6) return A_UNDEF;
+    if (Vn == 1 && !N) { if (dbl) x[dd] = -x[dm]; else s[sd] = -s[sm]; return A_OK; }  /* vneg */
+    if (Vn == 0 && N) { if (dbl) x[dd] = __builtin_fabs(x[dm]); else s[sd] = __builtin_fabsf(s[sm]); return A_OK; }  /* vabs */
+    if (Vn == 1 && N && !dbl) { s[sd] = __builtin_sqrtf(s[sm]); return A_OK; }
+    if (Vn == 13 && !N && dbl) { double v = __builtin_nearbyint(x[dm]); A->f.u[sd] = v != v ? 0u : v >= 2147483647.0 ? 0x7fffffffu : v <= -2147483648.0 ? 0x80000000u : (uint32_t)(int32_t)v; return A_OK; }  /* vcvtr */
     if (Vn == 1 && N && dbl) { x[dd] = __builtin_sqrt(x[dm]); return A_OK; }
     if (Vn == 0 && !N) { if (dbl) A->f.q[dd] = A->f.q[dm]; else A->f.u[sd] = A->f.u[sm]; return A_OK; }
     if (Vn == 7 && N) { if (dbl) s[sd] = (float)x[dm]; else x[dd] = s[sm]; return A_OK; }

@@ -382,6 +382,7 @@ static void push1(int r) { if (r < 8) h16(0xB400 | 1 << r); else if (r == LR) h1
 /* Instrucciones que iban al interprete y se ejecutan millones de veces (contadas en Vita3K, 28-12): desplazamientos de 8 y 16 bits
    y divisiones en el arranque, vectores y bits de la biblioteca matematica en los combates. Solo cuando nadie lee los indicadores
    que dejan (las de vectores no los tocan). Devuelve 1 si ya esta hecha. */
+static int x87(const x86ins *i, int live);
 static int rapida(const x86ins *i, int live) {
     int b = i->esc[0], g = i->modrm >> 3 & 7, e = i->modrm & 7, reg = i->modrm >= 0xC0;
     if (i->op == O_SHIFT && i->w != 32 && !live && (i->sub == SSHL || i->sub == SSAL || i->sub == SSHR || i->sub == SSAR)) {
@@ -419,7 +420,19 @@ static int rapida(const x86ins *i, int live) {
     if (!i->map && b == 0xD9 && g == 5 && !reg) {  /* fldcw */
         h32(0xF8DA, 9 << 12 | 60); mem(M_LDRH, 8, ea(i->d.kind == K_MEM ? &i->d : &i->s, IP)); mem(M_STR, 8, (am){9, -1, 0, 0}); return 1;
     }
+    if (!i->map && b >= 0xD8 && b <= 0xDF) return x87(i, live);
     if (i->map != 1) return 0;
+    if (i->pfx == 2 && b == 0x2D && g != ESP) {  /* cvtss2si: al mas cercano; lo que no cabe y NaN dan 0x80000000 */
+        int r = RM[g];
+        if (reg) vcv(0xEEB70AC0, 16, 1, 4 * e, 0); else { VMOVD(17, 0); vmem(1, 0, 0, i->d.kind == K_MEM ? &i->d : &i->s); vcv(0xEEB70AC0, 16, 1, 0, 0); VMOVD(0, 17); }
+        if (live) h32(0xF3EF, 0x8800);
+        movi(9, 0x41E00000u, 0); movi(IP, 0, 0); h32(0xEC40 | 9, IP << 12 | 0xB10 | 1 << 5 | 3);  /* d19 = 2^31 */
+        VMOVD(17, 0); vcv(0xEEBD0B40, 0, 0, 16, 1); h32(0xEE10, r << 12 | 0xA10); VMOVD(0, 17);
+        vcv(0xEEB40B40, 16, 1, 19, 1); h32(0xEEF1, 0xFA10); h16(0xD401); movi(r, 0x80000000u, 0); W(r);
+        if (live) h32(0xF388, 0x8800);
+        return 1;
+    }
+    if (i->pfx == 0 && b == 0x51 && reg) { for (int j = 0; j < 4; j++) vcv(0xEEB10AC0, 4 * g + j, 0, 4 * e + j, 0); return 1; }  /* sqrtps */
     if (i->pfx == 3 && (b == 0x51 || b == 0x5D || b == 0x5F)) {  /* sqrtsd; minsd y maxsd: se queda el origen salvo que el destino gane (con NaN, el origen) */
         int d = DN(g), s = reg ? DN(e) : xsrcd(i->d.kind == K_MEM ? &i->d : &i->s);
         if (b == 0x51) { vcv(0xEEB10BC0, d, 1, s, 1); return 1; }
@@ -458,6 +471,82 @@ static int rapida(const x86ins *i, int live) {
     if (b == 0xBD && reg && e != ESP && g != ESP && i->w == 32 && !i->rep && !live) {  /* bsr: con origen 0 el destino no cambia */
         int r = RM[g]; h32(0xFAB0 | RM[e], 0xF080 | 8 << 8 | RM[e]); cmpi(8, 32); h16(0xD001); dpi(RSB, 0, r, 8, 31); return 1;
     }
+    return 0;
+}
+/* ---- x87 en linea: g_fs[3] apunta a g_ftop, g_fs[5] es g_fpr y g_fs[7] apunta a g_fsw (los pone h_entry). Solo r8, r9, ip y d16-d18;
+   los indicadores de ARM no se tocan salvo donde se guardan en r8. Lo mismo que dslow.c, sin pasar por el ---- */
+static void fsl(int rt, int off) { mem(M_LDR, rt, (am){10, -1, 0, off}); }
+static void sti(int r, int i) {  /* r = &ST(i) */
+    fsl(r, 12); mem(M_LDR, r, (am){r, -1, 0, 0});
+    if (i) { dpi(ADD, 0, r, r, (uint32_t)i); dpi(AND, 0, r, r, 7); }
+    fsl(IP, 20); dpr(ADD, 0, r, IP, r, 0, 3);
+}
+static void vd(int load, int d, int r) { vls(load, 1, d, (am){r, -1, 0, 0}); }
+static void fpushd(int d) {  /* FPUSH(d) */
+    fsl(IP, 12); mem(M_LDR, 9, (am){IP, -1, 0, 0}); dpi(SUB, 0, 9, 9, 1); dpi(AND, 0, 9, 9, 7); mem(M_STR, 9, (am){IP, -1, 0, 0});
+    fsl(IP, 20); dpr(ADD, 0, 8, IP, 9, 0, 3); vd(0, d, 8);
+}
+static void fpop(void) { fsl(IP, 12); mem(M_LDR, 9, (am){IP, -1, 0, 0}); dpi(ADD, 0, 9, 9, 1); dpi(AND, 0, 9, 9, 7); mem(M_STR, 9, (am){IP, -1, 0, 0}); }
+static void fcomd(int a, int b, int live) {  /* FCOM(d[a], d[b]) */
+    if (live) h32(0xF3EF, 0x8800);
+    fsl(IP, 28); mem(M_LDR, 9, (am){IP, -1, 0, 0}); dpi(BIC, 0, 9, 9, 0x4500);
+    vcv(0xEEB40B40, a, 1, b, 1); h32(0xEEF1, 0xFA10);
+    h16(0xD607); h16(0xD403); h16(0xD107); dpi(ORR, 0, 9, 9, 0x4000); h16(0xE004); dpi(ORR, 0, 9, 9, 0x100); h16(0xE001); dpi(ORR, 0, 9, 9, 0x4500);
+    mem(M_STR, 9, (am){IP, -1, 0, 0}); if (live) h32(0xF388, 0x8800);
+}
+static void farit(int g, int d, int a, int b) {  /* d = fop(g, a, b) */
+    static const uint32_t OP[8] = {0xEE300B00, 0xEE200B00, 0, 0, 0xEE300B40, 0xEE300B40, 0xEE800B00, 0xEE800B00};
+    int inv = g == 5 || g == 7; v3(OP[g] & ~0xF00u, 1, d, inv ? b : a, inv ? a : b);
+}
+static void fmem(int kind, const opnd *o) {  /* d16 = operando de memoria: 0 float, 1 double, 2 entero de 32 */
+    if (kind == 1) { vmem(1, 1, 16, o); return; }
+    VMOVD(17, 0); vmem(1, 0, 0, o); vcv(kind ? 0xEEB80BC0 : 0xEEB70AC0, 16, 1, 0, 0); VMOVD(0, 17);
+}
+static void fsw_r8(void) {  /* r8 = palabra de estado con la cima */
+    fsl(IP, 28); mem(M_LDR, 8, (am){IP, -1, 0, 0}); dpi(BIC, 0, 8, 8, 0x3800); fsl(IP, 12); mem(M_LDR, 9, (am){IP, -1, 0, 0}); dpr(ORR, 0, 8, 8, 9, 0, 11);
+}
+static int x87(const x86ins *i, int live) {
+    int b = i->esc[0], mr = i->modrm, g = mr >> 3 & 7, k = mr & 7;
+    const opnd *o = i->d.kind == K_MEM ? &i->d : &i->s;
+    if (mr < 0xC0) {
+        if (o->kind != K_MEM) return 0;
+        if (b == 0xD8 || b == 0xDC) {
+            fmem(b == 0xDC, o); sti(8, 0); vd(1, 18, 8);
+            if (g == 2 || g == 3) { fcomd(18, 16, live); if (g == 3) fpop(); }
+            else { farit(g, 18, 18, 16); vd(0, 18, 8); }
+            return 1;
+        }
+        if (b == 0xD9 && g == 2) { sti(8, 0); vd(1, 16, 8); VMOVD(17, 0); vcv(0xEEB70BC0, 0, 0, 16, 1); vmem(0, 0, 0, o); VMOVD(0, 17); return 1; }  /* fst m32 */
+        if (b == 0xDD && g == 2) { sti(8, 0); vd(1, 16, 8); vmem(0, 1, 16, o); return 1; }  /* fst m64 */
+        if (b == 0xDB && g == 0) { fmem(2, o); fpushd(16); return 1; }  /* fild m32 */
+        if (b == 0xDD && g == 7) { fsw_r8(); mem(M_STRH, 8, ea(o, IP)); return 1; }  /* fnstsw m16 */
+        return 0;
+    }
+    if (b == 0xD8) {
+        sti(8, k); vd(1, 16, 8); sti(8, 0); vd(1, 18, 8);
+        if (g == 2 || g == 3) { fcomd(18, 16, live); if (g == 3) fpop(); }
+        else { farit(g, 18, 18, 16); vd(0, 18, 8); }
+        return 1;
+    }
+    if (b == 0xDC || b == 0xDE) {
+        if (b == 0xDE && mr == 0xD9) { sti(8, 1); vd(1, 16, 8); sti(8, 0); vd(1, 18, 8); fcomd(18, 16, live); fpop(); fpop(); return 1; }  /* fcompp */
+        if (g == 2 || g == 3) return 0;
+        static const uint8_t G[8] = {0, 1, 0, 0, 5, 4, 7, 6};  /* aqui el destino es ST(i) y resta y division van al reves */
+        sti(8, 0); vd(1, 18, 8); sti(8, k); vd(1, 16, 8); farit(G[g], 16, 16, 18); vd(0, 16, 8); if (b == 0xDE) fpop(); return 1;
+    }
+    if (b == 0xDD) {
+        if (g == 0) return 1;
+        if (g == 2 || g == 3) { sti(8, 0); vd(1, 16, 8); sti(8, k); vd(0, 16, 8); if (g == 3) fpop(); return 1; }  /* fst, fstp st(i) */
+        if (g == 4 || g == 5) { sti(8, k); vd(1, 16, 8); sti(8, 0); vd(1, 18, 8); fcomd(18, 16, live); if (g == 5) fpop(); return 1; }
+        return 0;
+    }
+    if (b == 0xDA && mr == 0xE9) { sti(8, 1); vd(1, 16, 8); sti(8, 0); vd(1, 18, 8); fcomd(18, 16, live); fpop(); fpop(); return 1; }
+    if (b == 0xDF && mr == 0xE0) { opnd ax = *o; ax.kind = K_REG; ax.reg = 0; fsw_r8(); put(&ax, 16, 8, 0); return 1; }  /* fnstsw ax */
+    if (b != 0xD9) return 0;
+    if (mr < 0xC8) { sti(8, k); vd(1, 16, 8); fpushd(16); return 1; }  /* fld st(i) */
+    if (mr < 0xD0) { sti(8, 0); sti(9, k); vd(1, 16, 8); vd(1, 18, 9); vd(0, 18, 8); vd(0, 16, 9); return 1; }  /* fxch */
+    if (mr == 0xE0 || mr == 0xE1) { sti(8, 0); vd(1, 16, 8); vcv(mr == 0xE0 ? 0xEEB10B40 : 0xEEB00BC0, 16, 1, 16, 1); vd(0, 16, 8); return 1; }  /* fchs, fabs */
+    if (mr == 0xE8 || mr == 0xEE) { movi(8, 0, 0); movi(9, mr == 0xE8 ? 0x3FF00000u : 0, 0); h32(0xEC40 | 9, 8 << 12 | 0xB10 | 1 << 5 | 0); fpushd(16); return 1; }  /* fld1, fldz */
     return 0;
 }
 static void emit1(uint32_t n) {

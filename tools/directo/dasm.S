@@ -47,6 +47,12 @@ fun h_entry
         str r3, [r10, #40]
         sym r3, g_fpucw
         str r3, [r10, #60]
+        sym r3, g_ftop                  /* x87 en linea */
+        str r3, [r10, #12]
+        sym r3, g_fpr
+        str r3, [r10, #20]
+        sym r3, g_fsw
+        str r3, [r10, #28]
         sym r11, g_delta
         ldr r11, [r11]
         ldr r3, [r10, #HSP]
